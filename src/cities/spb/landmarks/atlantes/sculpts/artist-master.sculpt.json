@@ -1,0 +1,33 @@
+{
+  "name": "artist-master",
+  "title": "Новый Эрмитаж, статуи художников на стенах (цинк, 1840-е): старый мастер в берете с книгой",
+  "source": "scripts/monuments/roof/hermitage.js, part master (node scripts/monuments/roof/bake.mjs artist-master)",
+  "height": 2.36,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.221,
+        1.94,
+        -0.136,
+        0.211,
+        2.372,
+        0.295
+      ],
+      "tris": {
+        "near": 255,
+        "lite": 139,
+        "mid": 29,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1500,
+    "lite": 820,
+    "mid": 190,
+    "far": 16
+  }
+}

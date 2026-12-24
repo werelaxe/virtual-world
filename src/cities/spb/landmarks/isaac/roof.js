@@ -19,8 +19,10 @@ export const BLOCKS = {
   apex: (f) => ({ x: 0, z: f.zf - 0.95, w: 2.9, d: 2.3, y0: f.apex - 1.6, top: f.apex + 0.9 }),
   end: (f, s) => ({ x: s * (f.hw - 1.0), z: f.zf - 0.75, w: 1.75, d: 1.75, y0: f.y, top: f.y + 2.75 }),
 };
-/** The angels with the lamps: their place on the diagonal of a corner of the attic, on a plinth `LAMP.up` high. */
-export const LAMP = { x: HX - 3.1, z: HZ - 3.1, up: 1.0 };
+/** The angels with the lamps: their place on the diagonal of a corner of the attic, on a plinth `LAMP.up` high with a second step on it. */
+export const LAMP = { x: HX - 3.1, z: HZ - 3.1, up: 0.7, step: 0.5 };
+/** The eight angels that stand on the main cornice against the attic, one on each face of its four corners: how far from the corner, before the wall, height. */
+export const CORNER = { in: 1.55, out: 0.52, y: PODIUM + COL_H + ENT_H + 0.02 };
 /** The angels of the balustrade over the colonnade: ring, height of the pedestals, number. */
 export const RING = { r: 16.0 + (1.42 * 0.85) / 2 - 0.3, y: 43 + 14 + 2.2 + 1.5, n: 24 };
 /**

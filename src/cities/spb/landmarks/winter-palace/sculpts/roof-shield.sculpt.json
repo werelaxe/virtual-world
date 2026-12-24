@@ -1,0 +1,15 @@
+{
+  "name": "roof-shield",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): золочёный картуш фронтона",
+  "source": "scripts/monuments/roof/winter.js, part shield (node scripts/monuments/roof/bake.mjs roof-shield)",
+  "height": 3.038,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [],
+  "levels": {
+    "near": 850,
+    "lite": 560,
+    "mid": 165,
+    "far": 16
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "roof-arms",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): картуш с трофеями в большом фронтоне",
+  "source": "scripts/monuments/roof/winter.js, part arms (node scripts/monuments/roof/bake.mjs roof-arms)",
+  "height": 3.038,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [],
+  "levels": {
+    "near": 1900,
+    "lite": 1100,
+    "mid": 370,
+    "far": 30
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "artist-sculptor",
+  "title": "Новый Эрмитаж, статуи художников на стенах (цинк, 1840-е): ваятель древности с молотом и бюстом",
+  "source": "scripts/monuments/roof/hermitage.js, part sculptor (node scripts/monuments/roof/bake.mjs artist-sculptor)",
+  "height": 2.365,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.177,
+        1.943,
+        -0.171,
+        0.255,
+        2.375,
+        0.26
+      ],
+      "tris": {
+        "near": 255,
+        "lite": 139,
+        "mid": 29,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1500,
+    "lite": 820,
+    "mid": 190,
+    "far": 16
+  }
+}

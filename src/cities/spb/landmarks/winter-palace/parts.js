@@ -27,8 +27,8 @@ export function cartouche(k, g, x, y, z, w, h, depth = 0.12) {
 
 /** A scallop shell fanning upwards (radius r) on the wall plane z, centred on x, its hinge on y. */
 export function shell(k, g, x, y, z, r) {
-  g.push().at(x, y, z).rotX(-90);
-  k.lathe(g, { profile: [[r, 0], [0, r * 0.26]], sweep: 180, start: -90, segments: 7, lobes: 7, lobeDepth: 0.14 });
+  g.push().at(x, y, z).rotX(90);
+  k.lathe(g, { profile: [[r, 0], [0, r * 0.26]], sweep: 180, start: 90, segments: 7, lobes: 7, lobeDepth: 0.14 });
   g.pop();
 }
 
@@ -150,13 +150,16 @@ export function gate(k, g, M, w, h, open = false) {
   g.pop();
 }
 
-/** A white rendered chimney stack on the roof, with a cornice cap and a dark top. */
-export function chimney(k, g, M, x, y, z, rotY) {
-  g.push().at(x, y, z).rotY(rotY);
-  g.mat(M.trim).flood(0);
-  k.box(g, { w: 1.1, h: 2.0, d: 0.75, open: 'b' });
-  k.box(g, { w: 1.3, h: 0.18, d: 0.95, y: 2.0 });
-  g.mat(M.iron);
-  k.box(g, { w: 0.9, h: 0.06, d: 0.55, y: 2.18 });
+/** A group of chimneys as they stand on this roof: green walls between white corners, a white cornice, a lid of green iron on legs. `n` sets its size. */
+export function chimney(k, g, M, x, y, z, rotY, { wall, trim, roof, n = 0 }) {
+  const w = [2.6, 1.5, 3.2, 1.4][n % 4], h = 2.7 + 0.35 * ((n * 7) % 3), d = 1.25;
+  g.push().at(x, y, z).rotY(rotY).mat(wall).flood(0.3);
+  k.box(g, { w, h, d, open: 'bt' });
+  g.mat(trim);
+  if (g.near) for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(g, { w: 0.2, h, d: 0.2, x: sx * (w / 2 - 0.08), z: sz * (d / 2 - 0.08), open: 'bt' });
+  k.box(g, { w: w + 0.4, h: 0.28, d: d + 0.4, y: h });
+  g.mat(roof);
+  k.box(g, { w: w + 0.1, h: 0.3, d: d + 0.1, y: h + 0.28, open: 'bt' });
+  k.box(g, { w: w + 0.6, h: 0.12, d: d + 0.6, y: h + 0.58 });
   g.pop();
 }

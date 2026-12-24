@@ -18,14 +18,14 @@ import { saint } from '../lib/saint.js';
 
 const DEEP = 0.62;
 /** All that is above the floor of the pediment. */
-const GROUND = Object.assign((x, y) => 0.01 - y, { b: [-30, 0, -9, 30, 30, 9], slack: 0 });
+export const GROUND = Object.assign((x, y) => 0.01 - y, { b: [-30, 0, -9, 30, 30, 9], slack: 0 });
 export async function build({ part = 'south' } = {}) {
   return scene(await { south, west, north, east }[part](), 18.2);
 }
 /** Figures and things on a ledge `half` metres to each side. */
 export const scene = ({ list, extra }, half) => intersect(union(0.01, ...list.map(place), ...extra.map(flat), box([0, 0.16, 0.02], [half, 0.17, 0.42], 0.03)), GROUND);
-const flat = (f) => { const g = (x, y, z) => f(x, y, z / DEEP) * DEEP; g.b = [f.b[0], f.b[1], f.b[2] * DEEP, f.b[3], f.b[4], f.b[5] * DEEP]; g.slack = f.slack || 0; return g; };
-function place(q) {
+export const flat = (f) => { const g = (x, y, z) => f(x, y, z / DEEP) * DEEP; g.b = [f.b[0], f.b[1], f.b[2] * DEEP, f.b[3], f.b[4], f.b[5] * DEEP]; g.slack = f.slack || 0; return g; };
+export function place(q) {
   const { x, y = 0.3, z = 0, s, yaw = 0, flip, wings, train, ...o } = q;
   const n = marks.length;
   let { f, b } = saint({ sleeve: 0.8, ...o });

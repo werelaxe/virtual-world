@@ -32,7 +32,7 @@ const WEAR = { curls: () => crop(), bald: tonsure, long: longHair, waves: () => 
 /**
  * @param {Object} o joints of `body` where they differ from the pose, and
  *   `pose` stand | step | sit | kneel | adore | bow | lie, `dress` robe | half (bare to the hips) | armour | nude, `mantle` L | R | cape | none,
- *   `hair` key of WEAR or a field, `beard` metres, `low` hem of the robe, `sleeve` how wide, `props` fields in the figure's metres, `seed`
+ *   `noDrop` no cloth between the legs under the hips (for one who flies), `hair` key of WEAR or a field, `beard` metres, `low` hem of the robe, `sleeve` how wide, `props` fields in the figure's metres, `seed`
  * @returns {{f: Function, b: Object}} the clay and the body's key points
  */
 export function saint(o = {}) {
@@ -41,7 +41,7 @@ export function saint(o = {}) {
   const b = body(q), T = (x, u, z) => V.add(b.at, V.add(V.add(V.mul(b.Sc, x), V.mul(b.up, u)), V.mul(b.Fc, z))), Rt = M3.fromAxes(b.Sc, b.up, b.Fc), fem = o.female, L = [];
   const trunk = [ellipsoid(T(0, 0.38, 0.0), [0.17, 0.19, 0.125], Rt), ellipsoid(T(0, 0.14, 0.0), [0.155, 0.2, 0.12], Rt), limb([[...b.sh.L, 0.07], [...T(0, 0.5, -0.01), 0.075], [...b.sh.R, 0.07]]), ...(fem ? [1, -1].map((s) => ellipsoid(T(0.078 * s, 0.36, 0.115), [0.06, 0.058, 0.05], Rt)) : [])];
   const seat = ellipsoid(b.at, [0.175, 0.15, 0.15], Rt), legs = [b.m.legs.L.field, b.m.legs.R.field], n3 = (x, y, z, k = 5) => noise3(x * k + seed, y * k, z * k);
-  const low = o.low ?? P.low, lying = o.pose === 'lie', drop = lying ? [] : [ellipsoid([b.at[0], Math.max(0.12, b.at[1] * 0.45), b.at[2] - 0.02], [0.15, b.at[1] * 0.5, 0.12])];
+  const low = o.low ?? P.low, lying = o.pose === 'lie', drop = lying || o.noDrop ? [] : [ellipsoid([b.at[0], Math.max(0.12, b.at[1] * 0.45), b.at[2] - 0.02], [0.15, b.at[1] * 0.5, 0.12])];
   // folds: they run with the thighs in a lap and hang where the leg stands
   const ax = lying ? V.norm(b.up) : [0, 1, 0], ph = (x, y, z) => { const s = V.dot([x - b.at[0], y - b.at[1], z - b.at[2]], b.S), u = V.dot([x - b.at[0], y - b.at[1], z - b.at[2]], ax); return Math.atan2(s, 0.25 + Math.abs(u) * 0.5 + 0.3 * Math.max(0, z)) * 4.2 + 0.7 * s * u + 0.5 * n3(x, y * 0.6, z); };
   if (dress === 'robe' || dress === 'half') {

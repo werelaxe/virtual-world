@@ -3,8 +3,8 @@
  * pedestals of grey-pink granite, and the stucco of I. I. Terebenev on the wall: the band of trophies with the two-headed eagle under the great arch, the fasces
  * in laurel on its piers, the panels of three wreaths.
  *
- * Clay in code after photographs (scripts/monuments/nymphs.js, scripts/monuments/gate.js), baked once (landmark/sculpt.js). The two groups are casts of one
- * another in outline and turn: the same model stands twice. The tower with the arch is `admiralty.js`, the measures of the gate `admiralty/gate.js`,
+ * Clay in code after photographs (scripts/monuments/nymphs.js, scripts/monuments/gate.js), baked once (landmark/sculpt.js). The women of the two groups are
+ * alike, turned the same way and not mirrored; the globes differ: the bands fall to the right on the left hand of the arch and rise to the right on the other. The tower with the arch is `admiralty.js`, the measures of the gate `admiralty/gate.js`,
  * the sculpture above `admiralty-sculpture.js`. A model of its own, because its near level is wanted only within the forecourt.
  *
  * Local frame: that of `admiralty.js` (the middle of the arch at x = CUBE.cx, the wall at z = CUBE.front, +z towards the garden).
@@ -14,12 +14,13 @@ import { hash01 } from '../../../world/landmark/ext/nevsky/russian.js';
 import { CUBE } from './admiralty/tower.js';
 import { GATE } from './admiralty/gate.js';
 import nymphs from './admiralty-nymphs/sculpts/nymphs.far.js';
+import left from './admiralty-nymphs/sculpts/nymphs-left.far.js';
 import trophies from './admiralty-nymphs/sculpts/trophies.far.js';
 import fasces from './admiralty-nymphs/sculpts/fasces.far.js';
 import wreaths from './admiralty-nymphs/sculpts/wreaths.far.js';
 
-const FAR = { nymphs, trophies, fasces, wreaths };
-const { x: NX, z: NZ, unit: U } = GATE.nymphs, WALL = CUBE.front, TOP = GATE.spring;
+const FAR = { nymphs, 'nymphs-left': left, trophies, fasces, wreaths };
+const { x: NX, z: NZ, unit: U } = GATE.nymphs, C = GATE.clay, WALL = CUBE.front, TOP = GATE.spring;
 
 export const meta = {
   id: 'admiralty-nymphs',
@@ -29,7 +30,7 @@ export const meta = {
   facing: 142.53,
   ground: 'curb',
   radius: 18,
-  height: 15.5,
+  height: 14,
   nearTo: 62,
   midTo: 300,
   clear: [-1, 1].map((s) => ({ x: CUBE.cx + s * NX, z: WALL + NZ, r: 2.2, props: true })),
@@ -43,8 +44,8 @@ export const sculpts = (q) => sculptFiles(Object.keys(FAR), q, (name) => new URL
  * The pedestal from the pavement up: the plinth, the die of large blocks, a hollow that carries the cornice, the plain block course on it, and the pale slab of the group.
  * Half widths in front and at the sides; the back stands in the wall.
  */
-const PED = { plinth: [1.44, 0.5], die: 1.29, cove: 0.2, cornice: [1.525, 0.13], top: [1.35, 0.36], slab: [1.23, 0.26] };
-const DIE = TOP - PED.slab[1] - PED.top[1] - PED.cornice[1] - PED.cove, COURSES = [0.5, 1.6, 2.45, 3.55, 4.4, 5.5, DIE];
+const PED = { plinth: [1.52, 0.5], die: 1.36, cove: 0.2, cornice: [1.61, 0.13], top: [1.43, 0.34], slab: [1.31, 0.24] };
+const DIE = TOP - PED.slab[1] - PED.top[1] - PED.cornice[1] - PED.cove, COURSES = [0.5, 1.5, 2.3, 3.3, DIE];
 
 /** Three sides of a square ring (front, right, left) from half width `a` at `y0` to `b` at `y1`. */
 function skirt(g, a, y0, b, y1) {
@@ -70,7 +71,7 @@ function pedestal(g, k, seed) {
     g.mat(M(pink)); skirt(g, plinth[0], plinth[1], die + 0.02, plinth[1] + 0.05);
     for (let i = 0; i + 1 < COURSES.length; i++) course(die, COURSES[i], COURSES[i + 1], i % 2 ? [0.28] : [-0.24], i % 2 ? [0.42] : [0.6]);
     // a fillet and a hollow that throws the top course out
-    g.mat(M(pink)); skirt(g, die, DIE, die + 0.03, DIE); skirt(g, die + 0.03, DIE, die + 0.03, DIE + 0.035);
+    g.mat(M(pink)); skirt(g, die - 0.02, DIE - 0.004, die + 0.03, DIE - 0.004); skirt(g, die + 0.03, DIE - 0.004, die + 0.03, DIE); skirt(g, die + 0.03, DIE, die + 0.03, DIE + 0.035);
     let p = [die + 0.03, DIE + 0.035];
     for (let i = 1; i <= 5; i++) { const t = (i / 5) * Math.PI / 2, q = [die + 0.03 + (cornice[0] - die - 0.05) * (1 - Math.cos(t)), DIE + 0.035 + (cove - 0.035) * Math.sin(t)]; skirt(g, p[0], p[1], q[0], q[1]); p = q; }
     skirt(g, p[0], p[1], cornice[0], DIE + cove);
@@ -99,14 +100,14 @@ function standIn(g, seed) {
 
 export function build(k, env) {
   const g = k.geo(env), Q = k.KIND, stone = k.mat(Q.porous, '#E6DBC3', { flood: 1.2 }), stucco = k.mat(Q.porous, '#E4E0D6', { flood: 1.1 });
-  const put = (name) => drawSculpt(g, env, name, { far: FAR[name], height: name === 'nymphs' ? 2.5 : 3 });
+  const put = (name) => drawSculpt(g, env, name, { far: FAR[name], height: name.startsWith('nymphs') ? 2.5 : 3 });
   for (const s of [-1, 1]) {
     g.push().at(CUBE.cx + s * NX, 0, WALL + NZ);
     pedestal(g, k, s + 5);
     g.mat(stone);
     g.push().at(0, TOP, 0);
     g.push().scale(U);
-    const ok = put('nymphs');
+    const ok = put(s < 0 ? 'nymphs-left' : 'nymphs');
     g.pop();
     if (!ok) standIn(g, 40 + s);
     // the iron tie to the wall behind the women
@@ -114,16 +115,16 @@ export function build(k, env) {
     g.pop();
     g.pop();
     g.mat(stucco);
-    g.push().at(CUBE.cx + s * GATE.panel.x, GATE.panel.y, WALL + 0.02);
-    if (!put('wreaths')) g.box({ w: GATE.panel.w, h: GATE.panel.h, d: 0.1, z: 0.03, open: 'k' });
+    g.push().at(CUBE.cx + s * GATE.panel.x, GATE.panel.y, WALL + 0.02).scale(C.wreaths);
+    if (!put('wreaths')) g.box({ w: 3.4, h: 1.42, d: 0.1, z: 0.03, open: 'k' });
     g.pop();
-    g.push().at(CUBE.cx + s * GATE.fasces.x, GATE.fasces.y, WALL - GATE.deep);
-    if (!put('fasces')) g.box({ w: 0.42, h: GATE.fasces.h - 0.6, d: 0.16, z: 0.06, open: 'k' });
+    g.push().at(CUBE.cx + s * GATE.fasces.x, GATE.fasces.y, WALL - GATE.deep).scale(C.fasces);
+    if (!put('fasces')) g.box({ w: 0.42, h: 4.5, d: 0.16, z: 0.06, open: 'k' });
     g.pop();
   }
   g.mat(stucco);
-  g.push().at(CUBE.cx, TOP, WALL - GATE.deep);
-  if (!put('trophies')) g.arch({ w: GATE.band[0] * 2, rise: GATE.band[0], thick: GATE.band[1] - GATE.band[0], depth: 0.15, z: 0.15, faces: 'fse' });
+  g.push().at(CUBE.cx, TOP, WALL - GATE.deep).scale(C.trophies);
+  if (!put('trophies')) g.arch({ w: 6, rise: 3, thick: 1.06, depth: 0.15, z: 0.15, faces: 'fse' });
   g.pop();
   return g;
 }

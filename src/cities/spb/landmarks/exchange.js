@@ -9,6 +9,7 @@
  * and two carriage ramps cut into each long side (they climb from the corners to the middle); the peristyle of 44
  * unfluted Greek Doric columns without bases, 11.35 m, standing on the podium (10 on each end, 14 on each side,
  * the centres read from the parts), its entablature with triglyphs to 17.7 m and the attic over it to 19.6 m;
+ * under it the walls of the cella in bays of rusticated stone between flat pilasters, each with a window in a blind arch and a small square one over it (`bayPart`);
  * the cella 44.4 x 68.8 m rising above it to the cornice at 24.8 m, the low green gable roof to 31.9 m with the
  * skylight of the hall; on each end the huge semicircular window (12.8 m, in a ring of wedge stones 20 m across) in a broad arch of
  * voussoirs, and in front of it on the attic a sculpture group: east, Neptune with two pairs of sea horses between
@@ -46,14 +47,15 @@ function palette(k) {
     granitePlain: k.mat(KIND.stone, '#A8938B'),
     steps: k.mat(KIND.stone, '#9C8A83'),
     wall: k.mat(KIND.plaster, '#D8D5CB'),
-    wallRustic: k.M.rustic('#D8D5CB', 0.55),
-    field: k.M.rustic('#C6C8BF', 0.42), // the masonry of the gable between the white wedge stones, a grey with a breath of green
+    field: k.mat(KIND.plaster, '#C6C8BF', { pattern: PATTERN.ashlar, param: 24 }), // the fine masonry of the gable between the white wedge stones, a grey with a breath of green
+    bay: k.M.rustic('#C2C5BA', 0.48), // the coursed wall under the colonnade
+    bayPlain: k.mat(KIND.plaster, '#C2C5BA'),
+    oak: k.M.wood('#5A3322'),
     column: k.mat(KIND.plaster, '#E4E1D8'),
     roof: k.M.roof('#6B8076'),
     glass: k.M.glass,
     frame: k.mat(KIND.flat, '#E9E6DE'),
     statue: k.mat(KIND.porous, '#B9B0A2'), // Pudost stone, stained
-    door: k.M.wood('#4A3426'),
     dark: k.M.flat('#2A2B2C'),
   };
 }
@@ -98,9 +100,15 @@ export function build(k, env) {
   const ring = k.rectPath(2 * PX, 2 * PZ);
   if (!g.near) g.prism({ pts: ring, holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_Y, y1: ATTIC, bottom: true });
   else {
-    g.entablature({ path: ring, closed: true, y: ENT_Y, h: ENT_TOP - ENT_Y, order: 'greekDoric', triglyphs: true, proj: 0.55, depth: 0 });
+    g.entablature({ path: ring, closed: true, y: ENT_Y, h: ENT_TOP - ENT_Y, order: 'greekDoric', triglyphs: true, proj: 1.15, depth: 0 });
+    // the flat blocks under the cornice, one over each triglyph and one between
+    for (let i = 0; i < 4; i++) {
+      const half = i % 2 ? PZ : PX, z = i % 2 ? PX : PZ, n = Math.round((2 * half) / 2.02);
+      g.push().rotY(i * 90);
+      for (let j = 0; j <= n; j++) g.box({ w: 0.95, h: 0.2, d: 0.85, x: -half + (2 * half * j) / n, y: ENT_TOP - 1.06, z: z + 0.5, open: 'kt' });
+      g.pop();
+    }
     g.prism({ pts: k.rectPath(2 * PX - 0.2, 2 * PZ - 0.2), holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_Y, y1: ENT_TOP, sides: false, top: false });
-    g.mat(Q.wallRustic);
     g.prism({ pts: k.rectPath(2 * PX - 0.6, 2 * PZ - 0.6), holes: [k.rectPath(2 * CX, 2 * CZ)], y0: ENT_TOP, y1: ATTIC, bottom: false });
   }
 
@@ -158,34 +166,71 @@ function cella(g, k, Q, cols) {
   // along the sides and a step round the corners: nothing crosses the great window
   const turn = CX - 1.1;
   for (const s of [1, -1]) g.sweep({ path: [[s * turn, s * CZ], [s * CX, s * CZ], [s * CX, -s * CZ], [s * turn, -s * CZ]], y: EAVE - 1.0, profile: [[0, 0], [0.15, 0.1], [0.2, 0.35], [0.45, 0.5], [0.75, 0.8], [0.75, 1.0], [0, 1.0]] });
-  // pilasters and windows on the long sides, under the peristyle roof
-  if (!g.near) return;
-  // flat windows on the wall face (the wall is a plain box; under the peristyle they are seen through the columns)
-  const W = { w: 2.2, h: 5.0, head: 'flat', surround: 'band', lit: 0.25 };
-  const win = (o) => g.withLod('mid', () => g.window(o));
-  for (const [x, z] of cols) {
-    if (Math.abs(Math.abs(x) - 27.2) < 1.5 && Math.abs(z) < 36) {
-      const s = Math.sign(x);
-      g.push().rotY(s > 0 ? 90 : -90);
-      g.pilaster({ order: 'tuscan', h: 10.9, w: 1.3, x: s > 0 ? -z : z, y: PODIUM, z: CX, proj: 0.2 });
-      g.pop();
+  // the walls under the colonnade: a bay between each two columns, a flat pilaster behind each column
+  const window = bayPart(g, k, Q, false), door = bayPart(g, k, Q, true), pil = g.near ? g.part((p) => p.mat(Q.column).pilaster({ order: 'tuscan', h: PIL, w: 1.5, y: PODIUM, proj: 0.16 })) : null;
+  for (let i = 0; i < 4; i++) {
+    const end = i % 2 === 0, z = end ? CZ : CX, half = end ? CX : CZ;
+    const at = [...new Set(cols.filter(([x, w]) => (end ? Math.abs(Math.abs(w) - 39.45) < 1.5 : Math.abs(Math.abs(x) - 27.2) < 1.5)).map(([x, w]) => Math.round((end ? x : w) * 10) / 10))].sort((a, b) => a - b).filter((u, n, l) => Math.abs(u) < half - 0.4 && (n === 0 || u - l[n - 1] > 1));
+    g.push().rotY(i * 90);
+    if (pil) for (const u of at) g.put(pil, u, 0, z);
+    for (let n = 0; n + 1 < at.length; n++) {
+      const u = (at[n] + at[n + 1]) / 2;
+      if (at[n + 1] - at[n] < 7) g.put(end && Math.abs(u) < 2 ? door : window, u, PODIUM, z);
     }
-  }
-  for (const s of [-1, 1]) {
-    g.push().rotY(s > 0 ? 90 : -90);
-    for (let i = 0; i < 11; i++) {
-      const u = -30.35 + i * 6.07;
-      win({ ...W, x: u, y: PODIUM + 2.6, z: CX });
-    }
+    g.mat(Q.column);
+    if (g.near) g.box({ w: 2 * half, h: ENT_Y - PODIUM - PIL, d: 0.34, y: PODIUM + PIL, z: z + 0.1, open: 'kt' });
     g.pop();
   }
-  // doors on the end walls under the colonnade
-  for (const t of [-1, 1]) {
-    g.push().rotY(t > 0 ? 0 : 180);
-    g.door({ w: 3.4, h: 6.2, x: 0, y: PODIUM, z: CZ, head: 'flat', mat: Q.door, surround: { type: 'architrave', w: 0.4 }, panels: [2, 4] });
-    for (const x of [-12, 12]) win({ ...W, x, y: PODIUM + 2.6, z: CZ });
-    g.pop();
-  }
+}
+
+/** Height of the pilasters behind the columns. */
+const PIL = 9.9;
+/**
+ * One bay of the wall under the colonnade, 4.5 m of coursed stone; measured on a frontal photograph of the east side (one metre = 27.7 pixels there): a window of
+ * 1.55 x 3.4 m under a fan of five white wedge stones, round it a blind arch 3.5 m wide with a keystone, over it a window 1.35 m square. In the
+ * middle of the ends an oak door stands in place of the window. Origin: the middle of the bay on the podium, the wall at z = 0.
+ */
+function bayPart(g, k, Q, door) {
+  return g.part((p) => {
+    const glass = { ...Q.glass, aux: p.litAux(0.2) }, W = 4.54 / 2, spring = 4.65, R = 1.75;
+    const pane = (x0, y0, x1, y1, z) => p.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]);
+    if (!p.near) {
+      p.mat(Q.bay); pane(-W, 0.3, W, PIL, 0.03);
+      p.mat(door ? Q.oak : glass); pane(-0.8, 0.3, 0.8, 3.7, 0.06);
+      p.mat(glass); pane(-0.68, 7.65, 0.68, 8.95, 0.06);
+      p.mat(Q.column); p.extrude({ pts: [[-0.55, 3.75], [0.55, 3.75], [1.05, 5.1], [-1.05, 5.1]], z0: 0, z1: 0.08, back: false });
+      return;
+    }
+    p.mat(Q.bay); pane(-W, 0, W, PIL, 0.05);
+    // the niche of the arch: a smooth field, its frame, the keystone; the jambs of the arch are blocks, long and short
+    const arc = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (1 - i / 10); return [Math.cos(a) * 1.4, spring + Math.sin(a) * 1.4]; });
+    p.mat(Q.bayPlain); p.face([[-1.4, 0.05, 0.06], [1.4, 0.05, 0.06], ...arc.reverse().map(([x, y]) => [x, y, 0.06])]);
+    p.mat(Q.column); p.arch({ w: 2.8, rise: 1.4, thick: R - 1.4, depth: 0.12, y: spring, z: 0.17, faces: 'fe', segments: 10 });
+    p.extrude({ pts: [[-0.3, 6.0], [0.3, 6.0], [0.44, 7.25], [-0.44, 7.25]], z0: 0.05, z1: 0.24, back: false });
+    p.mat(Q.bayPlain);
+    for (const s of [-1, 1]) for (let i = 0; i < 9; i++) { const w = i % 2 ? 0.62 : 0.42; p.box({ w, h: 0.46, d: 0.1, x: s * (1.4 + w / 2), y: 0.25 + i * 0.49, z: 0.1, open: 'k' }); }
+    // the window or the door, over it the fan
+    const half = door ? 1.15 : 0.775;
+    p.mat(Q.frame);
+    for (const [w, h, x, y] of [[0.16, 3.4, -half - 0.08, 0.3], [0.16, 3.4, half + 0.08, 0.3], [2 * half + 0.7, 0.18, 0, 0.12]]) p.box({ w, h, d: 0.12, x, y, z: 0.12, open: 'k' });
+    if (door) {
+      p.mat(Q.oak); pane(-half, 0.05, half, 3.7, 0.08);
+      for (const x of [-0.57, 0.57]) { p.box({ w: 1.06, h: 0.95, d: 0.06, x, y: 0.2, z: 0.1, open: 'k' }); p.box({ w: 1.06, h: 0.14, d: 0.06, x, y: 2.85, z: 0.1, open: 'k' }); p.mat(glass); pane(x - 0.33, 1.3, x + 0.33, 2.75, 0.12); p.mat(Q.oak); }
+      p.box({ w: 2.7, h: 0.28, d: 0.42, y: 3.0, z: 0.25, open: 'k' });
+      p.mat(glass); pane(-half + 0.1, 3.3, half - 0.1, 3.66, 0.1);
+    } else {
+      p.mat(glass); pane(-half, 0.3, half, 3.7, 0.08);
+      p.mat(Q.frame);
+      p.box({ w: 0.09, h: 3.4, d: 0.05, y: 0.3, z: 0.1, open: 'kbt' });
+      for (const y of [1.1, 1.95, 2.8]) p.box({ w: 2 * half, h: 0.07, d: 0.05, y, z: 0.1, open: 'klr' });
+    }
+    p.mat(Q.column);
+    for (let i = -2; i <= 2; i++) { const a = half * 2 / 5 * 1.02, b = 0.45 + (door ? 0.08 : 0), y1 = 5.2 - 0.18 * (Math.abs(i) % 2); p.extrude({ pts: [[(i - 0.48) * a, 3.72], [(i + 0.48) * a, 3.72], [(i + 0.48) * b, y1], [(i - 0.48) * b, y1]], z0: 0.05, z1: i ? 0.17 : 0.22, back: false }); }
+    // the small one above
+    p.mat(glass); pane(-0.68, 7.65, 0.68, 8.95, 0.08);
+    p.mat(Q.frame); p.box({ w: 0.08, h: 1.3, d: 0.05, y: 7.65, z: 0.1, open: 'kbt' }); p.box({ w: 1.36, h: 0.07, d: 0.05, y: 8.25, z: 0.1, open: 'klr' });
+    p.mat(Q.column); p.box({ w: 1.8, h: 0.14, d: 0.16, y: 7.48, z: 0.12, open: 'k' });
+  });
 }
 
 /**
@@ -263,7 +308,7 @@ function roof(g, k, Q) {
 /**
  * Sculpture over the colonnade at the end `t` (+1 east, −1 west), Pudost stone on a stepped plinth of the attic: Neptune with the trident
  * and two rivers, Navigation with Mercury and two rivers. Sculpted by scripts/monuments/roof/exchange.js; on the photographs
- * the group is as wide as 1.8 radii of the window behind it: 11.8 m, the god 3.7 m from his feet to his crown (`GROUP` brings the clay to that).
+ * the group is as wide as 1.8 radii of the window behind it: 11.8 m, the god 3.4 m from his feet to his crown, the trident 6.3 m high over the plinth (`GROUP` brings the clay to that).
  */
 const GROUP = 0.7;
 function group(g, k, Q, env, t) {
@@ -275,7 +320,7 @@ function group(g, k, Q, env, t) {
     g.box({ w: 6.9, h: 0.3, d: 2.4, y: y + 0.8, z, open: 'b' });
   }
   // stained by rain and soot: a grey-brown darker than the walls
-  g.mat(Q.statue).flood(1.1).at(0, y + (g.far ? 0 : 0.78), z).scale(GROUP);
+  g.mat(Q.statue).flood(1.1).at(0, y + (g.far ? 0 : 0.78), z + 0.4).scale(GROUP);
   if (!drawSculpt(g, env, `exchange-${name}`, { far: FAR[name], height: 8 }) && !g.far) {
     // until the sculpture has come: a seated figure with a staff between two lying ones
     g.withLod('mid', () => {

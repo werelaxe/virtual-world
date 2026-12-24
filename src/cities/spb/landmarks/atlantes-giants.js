@@ -65,17 +65,38 @@ function rub(g, first, x, z, ry) {
   }
 }
 
+/**
+ * Ten masons finished ten heads after one model and no two are held quite alike: the head of the clay turned on its neck by `yaw` and tipped sideways by `roll`
+ * degrees (a few only: the locks lie against the hands behind them). What is not the head stays where it is, the neck goes half the way.
+ */
+function headed(mesh, yaw, roll) {
+  const step = (a, b, t) => { const u = Math.min(1, Math.max(0, (t - a) / (b - a))); return u * u * (3 - 2 * u); };
+  const pos = Float32Array.from(mesh.pos), nrm = Float32Array.from(mesh.nrm), D = Math.PI / 180, C = [0.005, 1.5, 0.06];
+  for (let i = 0; i < mesh.count; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], w = step(1.45, 1.57, y) * (1 - step(0.115, 0.17, Math.abs(x - 0.005))) * step(-0.02, 0.06, z);
+    if (w <= 0) continue;
+    const a = yaw * w * D, b = roll * w * D, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    const turn = (v) => { const X = v[0] * cb - v[1] * sb, Y = v[0] * sb + v[1] * cb; return [X * ca + v[2] * sa, Y, v[2] * ca - X * sa]; };
+    const p = turn([x - C[0], y - C[1], z - C[2]]), n = turn([nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]]);
+    for (let c = 0; c < 3; c++) { pos[i * 3 + c] = p[c] + C[c]; nrm[i * 3 + c] = n[c]; }
+  }
+  return { ...mesh, pos, nrm };
+}
+/** Yaw and roll of the ten heads, and how light the block is that each was cut from. */
+const HEADS = [[5, 2, 1], [-4, 1, 0.93], [2, -3, 1.07], [-6, -2, 0.97], [0, 3, 1.04], [4, -1, 0.95], [-3, 3, 1.06], [6, 0, 0.98], [-1, -3, 0.92], [3, 2, 1.03]];
+
 export function build(k, env) {
   const g = k.geo(env);
-  const granite = k.mat(k.KIND.polished, '#565C62');
+  const granite = k.mat(k.KIND.polished, '#5F656B', { param: 3 }), got = env.sculpt && !g.far ? env.sculpt('atlas') : null;
   const kit = [];
-  for (const o of GIANTS) {
+  GIANTS.forEach((o, n) => {
+    const [yaw, roll, tone] = HEADS[n % HEADS.length], one = got ? { sculpt: () => ({ level: got.level, mesh: headed(got.mesh, yaw, roll) }) } : env;
     const [x, z] = before(o, P.back), first = g.nv;
-    g.push().at(x, SOLE, z - MZ).rotY(o.ry).mat(granite).ao(1);
+    g.push().at(x, SOLE, z - MZ).rotY(o.ry).mat({ ...granite, rgb: granite.rgb.map((v) => Math.round(v * tone)) }).ao(1);
     g.push().scale(P.scale);
-    const got = drawSculpt(g, env, 'atlas', { far, height: 4.9 });
+    const drawn = drawSculpt(g, one, 'atlas', { far, height: 4.9 });
     g.pop();
-    if (!got) {
+    if (!drawn) {
       // the kit's giant while the file is on its way
       if (g.far) g.box({ w: 1.0, h: 4.5, d: 0.7, open: 'b' });
       else {
@@ -84,7 +105,7 @@ export function build(k, env) {
       }
     } else if (g.near) rub(g, first, x, z - MZ, o.ry);
     g.pop();
-  }
+  });
   return g;
 }
 

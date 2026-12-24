@@ -1,0 +1,33 @@
+{
+  "name": "artist-painter",
+  "title": "Новый Эрмитаж, статуи художников на стенах (цинк, 1840-е): молодой живописец в плаще",
+  "source": "scripts/monuments/roof/hermitage.js, part painter (node scripts/monuments/roof/bake.mjs artist-painter)",
+  "height": 2.362,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.177,
+        1.943,
+        -0.18,
+        0.255,
+        2.375,
+        0.252
+      ],
+      "tris": {
+        "near": 255,
+        "lite": 139,
+        "mid": 29,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1500,
+    "lite": 820,
+    "mid": 190,
+    "far": 16
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "isaac-gospel",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): ангел аттика с книгой",
+  "source": "scripts/monuments/roof/isaac.js, part gospel (node scripts/monuments/roof/bake.mjs isaac-gospel)",
+  "height": 3.675,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.34,
+        3.067,
+        -0.093,
+        0.34,
+        3.747,
+        0.587
+      ],
+      "tris": {
+        "near": 221,
+        "lite": 122,
+        "mid": 30,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1700,
+    "lite": 935,
+    "mid": 255,
+    "far": 24
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "isaac-passion",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): ангел аттика с терновым венцом и пальмовой ветвью",
+  "source": "scripts/monuments/roof/isaac.js, part passion (node scripts/monuments/roof/bake.mjs isaac-passion)",
+  "height": 3.836,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.292,
+        3.141,
+        -0.298,
+        0.388,
+        3.821,
+        0.382
+      ],
+      "tris": {
+        "near": 221,
+        "lite": 122,
+        "mid": 30,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1700,
+    "lite": 935,
+    "mid": 255,
+    "far": 24
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "roof-leano",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): бородатый муж на склоне фронтона",
+  "source": "scripts/monuments/roof/winter.js, part leano (node scripts/monuments/roof/bake.mjs roof-leano)",
+  "height": 1.778,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        0.063,
+        0.707,
+        -0.121,
+        0.403,
+        1.047,
+        0.219
+      ],
+      "tris": {
+        "near": 168,
+        "lite": 115,
+        "mid": 30,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1200,
+    "lite": 820,
+    "mid": 235,
+    "far": 24
+  }
+}

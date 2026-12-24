@@ -121,13 +121,13 @@ export function rivers(which) {
       g.push().rotY(turn).at(0, H.slab - DROP[who] * CLAY, PED).mat(stone).flood(1).ao(1);
       g.push().scale(CLAY);
       const got = drawSculpt(g, env, who, { far: FAR[who], height: TALL[who] });
-      if (OARS[who] && got) { g.at(0, DROP[who], 0).mat(green).flood(0.9); oar(g, OARS[who]); }
+      if (OARS[who] && got) { g.at(0, DROP[who], 0).mat(green).flood(0.45); oar(g, OARS[who]); }
       g.pop();
       if (!got) standIn(g, who);
       g.pop();
     }
     for (const turn of [0, 180]) {
-      g.push().rotY(turn).at(0, H.slab, PED).mat(green).flood(0.9).ao(1);
+      g.push().rotY(turn).at(0, H.slab, PED).mat(green).flood(0.45).ao(1);
       g.push().scale(SIREN);
       const got = drawSculpt(g, env, 'siren', { far: FAR.siren, height: TALL.siren });
       g.pop();
@@ -135,7 +135,7 @@ export function rivers(which) {
       g.pop();
     }
     for (const t of TIERS) for (const turn of [0, 180]) {
-      g.push().rotY(t.turn + turn).at(0, t.y, radiusAt(t.y)).mat(green).flood(0.9).ao(1);
+      g.push().rotY(t.turn + turn).at(0, t.y, radiusAt(t.y)).mat(green).flood(0.45).ao(1);
       g.push().scale(SIREN);
       const got = drawSculpt(g, env, `rostrum-${t.kind}`, { far: FAR[`rostrum-${t.kind}`], height: TALL[`rostrum-${t.kind}`] });
       g.pop();

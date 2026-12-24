@@ -40,18 +40,18 @@ export const GLOBE = { c: [0.045, 1.951, 0.045], r: 0.5 };
 export const outward = (p) => V.norm(V.sub(p, GLOBE.c));
 export const onGlobe = (p, d = 0) => V.mad(GLOBE.c, outward(p), GLOBE.r + d);
 
-/** The globe: two bands between double lines that cross low at the back, and the square patches with a bolt in them. */
-export function globe() {
-  const { c, r } = GLOBE, cut = [];
+/** The globe: two bands between double lines that cross low at the back, and the square patches with a bolt in them; `turn` degrees about the vertical. */
+export function globe(turn = 0) {
+  const { c, r } = GLOBE, cut = [], Q = M3.rotY(turn);
   const on = (cam, x, y) => { const q = cam.onto(sphere(c, r), x, y, 0, 40); if (!q) throw new Error(`the globe is not at ${x}, ${y}`); return q; };
   // a ring is the cut of a plane: normal and distance fitted to nine points of two photographs (error 8 mm); the other group has the same globe turned about the vertical
   for (const [N, k] of [[[-0.42, 0.75, -0.51], -0.118], [[-0.42, 0.75, -0.51], -0.162], [[-0.5, 0.79, -0.35], -0.226], [[-0.5, 0.79, -0.35], -0.264]]) {
-    const n = V.norm(N), q = Math.sqrt(r * r - k * k), o = V.mad(c, n, k), X = V.norm(V.cross(n, [0.3, 1, 0.2])), Y = V.cross(n, X);
+    const n = V.norm(M3.apply(Q, N)), q = Math.sqrt(r * r - k * k), o = V.mad(c, n, k), X = V.norm(V.cross(n, [0.3, 1, 0.2])), Y = V.cross(n, X);
     cut.push([tube(Array.from({ length: 73 }, (_, i) => { const t = i / 72 * 2 * Math.PI; return [...V.add(o, V.add(V.mul(X, Math.cos(t) * q), V.mul(Y, Math.sin(t) * q))), 0.0052]; })), 0.003]);
   }
   const f = carve(sphere(c, r), cut), pits = [], bolts = [];
   for (const [cam, x, y, w] of [[R, 433, 392, 0.036], [L, 485, 243, 0.015], [L, 598, 285, 0.018], [L, 438, 406, 0.016], [L, 800, 402, 0.016], [N2, 945, 380, 0.02], [N7, 755, 165, 0.02], [N7, 630, 324, 0.022], [N7, 600, 590, 0.021], [N7, 712, 816, 0.014]]) {
-    const p = on(cam, x, y), n = outward(p), z = V.norm(V.mad([0.1, 1, 0], n, -V.dot([0.1, 1, 0], n))), X = V.cross(z, n);
+    const p = V.add(c, M3.apply(Q, V.sub(on(cam, x, y), c))), n = outward(p), z = V.norm(V.mad([0.1, 1, 0], n, -V.dot([0.1, 1, 0], n))), X = V.cross(z, n);
     const g = (a, b, d) => { const q = V.sub([a, b, d], p); return Math.max(Math.abs(V.dot(q, X)) - w, Math.abs(V.dot(q, z)) - w, Math.abs(V.dot(q, n)) - 0.009); }; g.b = p.map((v) => v - w * 1.8).concat(p.map((v) => v + w * 1.8)); g.slack = 0;
     pits.push([g, 0.002]); bolts.push([sphere(V.mad(p, n, -0.01), 0.0075), 0.002]);
   }

@@ -156,6 +156,11 @@ export function build(params = {}) {
   if (has('head')) list.push([head(), 0.008]);
   if (has('oar')) list.push([footed(oar(), SLAB), 0.003]);
   if (has('stern')) list.push([footed(stern(), SLAB), 0.003]);
+  // the gown fills the hollow between the shin, the seat and the hanging end of the mantle: open, it showed a black hole from her right
+  if (has('cloth')) {
+    const K = J.knee.R, A = J.ankle.R, at = (t, dy, dz) => V.add(V.lerp(K, A, t), [0.012, dy, dz]), pleat = (t0, t1, dz, r, x) => [tube(spline([[...V.add(at(t0, -0.05, dz), [x, 0, 0]), r], [...V.add(at((t0 + t1) / 2, 0, dz * 1.15), [x, 0, 0]), r * 1.15], [...V.add(at(t1, 0, dz * 1.3), [x, 0, 0]), r]], 8)), 0.012];
+    list.push([footed(add(tube(spline([[...at(0.05, -0.1, -0.13), 0.1], [...at(0.5, 0, -0.16), 0.105], [...at(0.92, 0.02, -0.24), 0.1]], 8)), [pleat(0.12, 0.9, -0.09, 0.02, -0.085), pleat(0.12, 0.9, -0.16, 0.022, -0.095), pleat(0.12, 0.9, -0.23, 0.02, -0.088)]), SLAB), 0.02]);
+  }
   if (has('rock')) list.push([footed(rock(), STEP), 0.003], [footed(union(0.01, block([-0.2, 0.4, SLAB - 0.05, 0.36, 0, 0.6], { seed: 3 }), block([-0.22, 0.35, SLAB - 0.05, 0.12, 0.3, 0.8], { seed: 13, rough: 0.008 }), block([-0.3, 0.36, 0.2, 0.6, 0, 0.24], { seed: 7 })), SLAB), 0.003]);
   if (has('cloth')) for (const c of cloth(body)) list.push([c, 0.006]);
   const f = add(list[0][0], list.slice(1));

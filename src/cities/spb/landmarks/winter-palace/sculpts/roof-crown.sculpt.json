@@ -1,0 +1,15 @@
+{
+  "name": "roof-crown",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): императорская корона над часами",
+  "source": "scripts/monuments/roof/winter.js, part crown (node scripts/monuments/roof/bake.mjs roof-crown)",
+  "height": 1.72,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [],
+  "levels": {
+    "near": 700,
+    "lite": 400,
+    "mid": 150,
+    "far": 20
+  }
+}

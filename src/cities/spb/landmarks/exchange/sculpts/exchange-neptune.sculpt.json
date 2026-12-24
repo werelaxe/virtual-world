@@ -2,19 +2,19 @@
   "name": "exchange-neptune",
   "title": "Биржа, восточный аттик: Нептун с двумя реками",
   "source": "scripts/monuments/roof/exchange.js, part neptune (node scripts/monuments/roof/bake.mjs exchange-neptune)",
-  "height": 8.039,
+  "height": 9.053,
   "floor": 0,
   "bounce": 0.4,
   "regions": [
     {
       "name": "head",
       "box": [
-        -0.644,
-        5.139,
-        -0.941,
-        0.547,
-        6.33,
-        0.249
+        -0.662,
+        5.047,
+        -0.714,
+        0.47,
+        6.18,
+        0.419
       ],
       "tris": {
         "near": 385,

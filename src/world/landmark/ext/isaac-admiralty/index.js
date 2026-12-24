@@ -25,6 +25,7 @@ export function rng(seed) {
  * - `pilasters` (default true) on the wall behind the front columns, `pilasterMat`;
  * - `entablature`: options (`h`, `proj`, `dentils`, `modillions`), `beams: true` adds the transverse beams over
  *   inner rows; `ceilingMat`;
+ * - `segments`: steps round a shaft (default: the kit's for the level);
  * - `pediment`: options of `pediment` (`rise`), `roofMat`; `false` for none.
  * Returns `{ floor, colTop, entY, entTop, friezeY, friezeH, zf, xl, xr, apex, rise, xs, front, d, cornice }`.
  * @param {Object} g @param {Object} k @param {Object} o
@@ -57,7 +58,7 @@ export function portico(g, k, o) {
   // columns: one part, stamped
   const one = g.part((p) => {
     p.cur = base.slice();
-    k.column(p, { order: o.order || 'corinthian', h, d, fluted: o.fluted, mat: o.colMat, capMat: o.capMat, baseMat: o.baseMat });
+    k.column(p, { order: o.order || 'corinthian', h, d, fluted: o.fluted, mat: o.colMat, capMat: o.capMat, baseMat: o.baseMat, segments: o.segments });
   });
   const xs = [];
   for (let i = 0; i < n; i++) xs.push(x - w / 2 + (n === 1 ? w / 2 : (w * i) / (n - 1)));

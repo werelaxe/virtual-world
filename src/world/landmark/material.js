@@ -245,8 +245,8 @@ const COLOR_FRAGMENT = /* glsl */ `
   float lmGl = dot(lmGN, lmGN);
   lmGN = lmGl > 1e-12 ? lmGN * inversesqrt(lmGl) : vec3(0.0, 1.0, 0.0);
   lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
-  if (lmK == 1 && lmPat < 0.5 && vLmMat.z > 2.5) {
-    // plain stone with param 3: cut coarse granite, crystals of 7 mm and black flecks, clouded further away. The
+  if ((lmK == 1 || lmK == 2) && lmPat < 0.5 && vLmMat.z > 2.5) {
+    // plain (or polished) stone with param 3: cut coarse granite, crystals of 7 mm and black flecks, clouded further away. The
     // lattice stands askew and is warped: parallel to the axes a flat face would cut it into squares
     vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * vLmPos, w = q + 0.0076 * (vwNoise3(q * 64.0) - 0.5);
     // (as the crystals fade into one another the clouds take over, or a slanting face looks bare beside one seen square)

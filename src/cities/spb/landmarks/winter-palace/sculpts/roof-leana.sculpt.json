@@ -1,0 +1,33 @@
+{
+  "name": "roof-leana",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): сидящая на склоне фронтона",
+  "source": "scripts/monuments/roof/winter.js, part leana (node scripts/monuments/roof/bake.mjs roof-leana)",
+  "height": 1.83,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.036,
+        0.728,
+        -0.1,
+        0.304,
+        1.068,
+        0.24
+      ],
+      "tris": {
+        "near": 168,
+        "lite": 115,
+        "mid": 30,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1200,
+    "lite": 820,
+    "mid": 235,
+    "far": 24
+  }
+}

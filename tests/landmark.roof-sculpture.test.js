@@ -158,7 +158,7 @@ describe('what stood in the wrong place under the sculpture', () => {
     }
   });
   it('leaves the passage under the Admiralty tower open', async () => {
-    for (const lod of ['near', 'mid']) expect(inBox(await make(admiralty, lod), [-2.4, 0.7, -11], [2.6, 9, 11]), lod).toBe(0);
+    for (const lod of ['near', 'mid']) expect(inBox(await make(admiralty, lod), [-2.4, 0.7, -11], [2.6, 6.3, 11]), lod).toBe(0); // under the vault, whose crown is at 7.97 m; the coffers and the open leaves lie on its walls
   });
 });
 
@@ -168,7 +168,7 @@ describe('the Admiralty tower', () => {
     expect(new Set(tower.RING.places.map((p) => p.map((v) => v.toFixed(2)).join())).size).toBe(28);
     const g = await make(admiralty, 'near');
     const topAt = (x, z, y0, y1) => { let t = -1; for (let i = 0; i < g.nv; i++) { const y = g.pos[i * 3 + 1]; if (y > y0 && y < y1 && Math.abs(g.pos[i * 3] - tower.CUBE.cx - x) < 0.7 && Math.abs(g.pos[i * 3 + 2] - z) < 0.7) t = Math.max(t, y); } return t; };
-    for (const [x, z] of tower.RING.places) expect(topAt(x, z, 33, 36)).toBeCloseTo(tower.RING.y, 1);
+    for (const [x, z] of tower.RING.places) expect(topAt(x, z, tower.RING.y - 0.5, tower.RING.y + 0.5)).toBeCloseTo(tower.RING.y, 1);
     for (const [x, y, z] of tower.HEROES) { let t = -1; for (let i = 0; i < g.nv; i++) if (Math.hypot(g.pos[i * 3] - tower.CUBE.cx - x, g.pos[i * 3 + 2] - z) < 2.6 && g.pos[i * 3 + 1] < 21) t = Math.max(t, g.pos[i * 3 + 1]); expect(t).toBeCloseTo(y, 1); }
   });
 });

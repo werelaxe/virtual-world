@@ -1,15 +1,15 @@
 {
   "name": "roof-vase",
-  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): ваза с масками и пучком аканфа",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): ваза с головой в венце из листьев и гирляндой",
   "source": "scripts/monuments/roof/winter.js, part vase (node scripts/monuments/roof/bake.mjs roof-vase)",
-  "height": 2.501,
+  "height": 2.378,
   "floor": 0,
   "bounce": 0.4,
   "regions": [],
   "levels": {
-    "near": 620,
-    "lite": 360,
-    "mid": 88,
-    "far": 14
+    "near": 800,
+    "lite": 440,
+    "mid": 130,
+    "far": 16
   }
 }

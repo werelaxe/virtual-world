@@ -85,7 +85,9 @@ function materials(k) {
     steps: k.mat(k.KIND.stone, '#8C7570'), // red granite steps, weathered and dusty
     // polished red rapakivi granite: the dossier's #8E4A45 reads salmon under the sky light, darkened here
     column: k.mat(k.KIND.polished, '#6A4A45'),
-    bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors: dark, never gilded
+    frieze: k.mat(k.KIND.polished, '#76544B'), plate: k.mat(k.KIND.marble, '#B9BAB4'),
+    bronze: k.mat(k.KIND.bronze, '#45412F'), // bells
+    cap: k.mat(k.KIND.patina, '#5F6D63'), // capitals and bases: weathered bronze, a dark green-grey in which the leaves still read in the shade
     plinth: k.mat(k.KIND.patina, '#4A4A44'), // the sheet copper over the plinths of the attic, dark
     tympanum: k.mat(k.KIND.patina, '#3E3D33'), // the ground of the bronze high reliefs
     roof: M.roof('#6B7570'),
@@ -106,7 +108,7 @@ function sidePortico(g, k, S, Q) {
   g.mat(Q.marbleTrim);
   const p = portico(g, k, {
     x: 0, y: 0, z: S.wall, w: SPAN, n: 8, depth, order: 'corinthian', h: COL_H, d: COL_D,
-    colMat: Q.column, capMat: Q.bronze, baseMat: Q.bronze, stepMat: Q.steps,
+    colMat: Q.column, capMat: Q.cap, baseMat: Q.cap, stepMat: Q.steps,
     steps: 12, stepRise: PODIUM / 12, stepRun: 0.45, landing: 0.8, stepSides: deep ? 'flr' : 'f',
     rows: deep ? [{ dz: 5.15, idx: [0, 2, 5, 7] }, { dz: 10.3, idx: [0, 2, 5, 7] }] : [],
     pilasterMat: Q.marbleTrim,
@@ -115,7 +117,18 @@ function sidePortico(g, k, S, Q) {
     pediment: { rise: RISE, tympanumMat: Q.tympanum, recess: 0.55 }, // deep: the back row of the relief stands before it, not in it
     roofMat: Q.roof,
   });
-  // the inscription in gilded bronze letters on the frieze
+  // the frieze: polished pink granite, in its middle a framed plate of pale marble with the inscription in gilded bronze letters
+  if (!g.far) {
+    const w = Math.min(SPAN - 1.2, S.text.length * 0.7 + 1.6), y = p.friezeY + 0.03, h = p.friezeH - 0.06, half = (p.xr - p.xl) / 2, z = p.zf + 0.015;
+    g.mat(Q.frieze).flood(1);
+    for (const [a, b] of [[-half, -w / 2], [w / 2, half]]) g.quad([a, y, z], [b, y, z], [b, y + h, z], [a, y + h, z]);
+    const e = half + 0.015, zb = S.wall;
+    g.quad([e, y, z], [e, y, zb], [e, y + h, zb], [e, y + h, z]);
+    g.quad([-e, y, zb], [-e, y, z], [-e, y + h, z], [-e, y + h, zb]);
+    g.mat(Q.plate);
+    g.quad([-w / 2, y, z + 0.01], [w / 2, y, z + 0.01], [w / 2, y + h, z + 0.01], [-w / 2, y + h, z + 0.01]);
+    if (g.near) for (const [bw, bh, bx, by] of [[w, 0.08, 0, 0], [w, 0.08, 0, h - 0.08], [0.08, h - 0.16, 0.04 - w / 2, 0.08], [0.08, h - 0.16, w / 2 - 0.04, 0.08]]) g.box({ w: bw, h: bh, d: 0.05, x: bx, y: y + by, z: z + 0.025, open: 'k' });
+  }
   g.text({ text: S.text, h: 0.62, w: SPAN - 2, x: 0, y: p.friezeY + (p.friezeH - 0.62) / 2, z: p.zf + 0.04, mat: Q.letters, font: 'serif', spacing: 0.1 });
   // the gabled roof runs on behind the wall, over the attic to the drum
   const f = front(S.key), back = S.wall - (deep ? 9 : 17), eave = f.hw - 2.2, slope = RISE / (f.hw + 1.15), ey = p.apex - eave * slope;
@@ -191,7 +204,7 @@ function belfry(g, k, Q, x, z) {
     // columns flanking each arch
     const col = g.part((p) => {
       p.cur = g.cur.slice();
-      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: ch, d: 0.82, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze }));
+      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: ch, d: 0.82, mat: Q.column, capMat: Q.cap, baseMat: Q.cap }));
     });
     for (let i = 0; i < 4; i++) {
       g.push().rotY(i * 90);
@@ -203,6 +216,8 @@ function belfry(g, k, Q, x, z) {
   g.mat(Q.marbleTrim);
   const ey = y0 + ch;
   g.entablature({ path: k.rectPath(S + 1.2, S + 1.2), closed: true, y: ey, h: 1.5, order: 'corinthian', proj: 0.45 });
+  // a pediment over each face, their roofs cross under the drum
+  if (!g.far) for (let i = 0; i < 4; i++) { g.push().rotY(i * 90); k.pediment(g, { w: S + 1.2, rise: 1.75, y: ey + 1.5, z: S / 2 + 0.6, cornice: { h: 0.5, proj: 0.45 }, recess: 0.2, depth: S / 2 - 2.6, roofMat: Q.roof, tympanumMat: Q.marble }); g.pop(); }
   g.mat(Q.marble);
   g.box({ w: S - 0.4, h: 1.2, d: S - 0.4, y: ey + 1.5, open: 'b' });
   const dy = ey + 2.7;
@@ -276,7 +291,7 @@ function drumAndDome(g, k, Q) {
   } else {
     const col = g.part((p) => {
       p.cur = g.cur.slice();
-      k.column(p, { order: 'corinthian', h: CH, d: CD, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze });
+      k.column(p, { order: 'corinthian', h: CH, d: CD, mat: Q.column, capMat: Q.cap, baseMat: Q.cap });
     });
     g.mat(Q.column).flood(0.7);
     for (let i = 0; i < 24; i++) {
@@ -331,7 +346,7 @@ function drumAndDome(g, k, Q) {
   } else {
     const lc = g.part((p) => {
       p.cur = g.cur.slice();
-      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: LC, d: 0.46, mat: Q.column, capMat: Q.bronze, baseMat: Q.bronze }));
+      p.withLod(p.near ? 'near' : 'far', () => k.column(p, { order: 'corinthian', h: LC, d: 0.46, mat: Q.column, capMat: Q.cap, baseMat: Q.cap }));
     });
     for (let i = 0; i < 8; i++) {
       const a = ((i * 45 + 22.5) * Math.PI) / 180;
@@ -458,9 +473,13 @@ export function build(k, env) {
     ],
     each: ({ seg }) => ((RUNS[seg] || {}).w ? undefined : null),
     trimMat: Q.marbleTrim,
-    order: { order: 'corinthian', type: 'pilaster', d: 1.75, from: 0, to: 0, capMat: Q.bronze, baseMat: Q.bronze, where: (j, bays, seg) => ((RUNS[seg] || {}).p || []).some((q) => (q === 0 ? j === 0 : j === bays)) },
+    order: { order: 'corinthian', type: 'pilaster', d: 1.75, from: 0, to: 0, capMat: Q.cap, baseMat: Q.cap, where: (j, bays, seg) => ((RUNS[seg] || {}).p || []).some((q) => (q === 0 ? j === 0 : j === bays)) },
     cornice: { h: ENT_H, proj: 1.15, entablature: true, order: 'corinthian', dentils: true, modillions: true },
   });
+
+  /* the frieze: a band of polished red granite runs round the whole building */
+  g.mat(Q.frieze).flood(1);
+  g.sweep({ path: ring, closed: true, y: WALL_TOP + ENT_H * 0.3, profile: [[0.345, 0.05], [0.345, ENT_H * 0.3 - 0.04]] });
 
   /* the attic, its crowning cornice and the roof */
   g.mat(Q.marble).flood(0.8);
@@ -481,6 +500,9 @@ export function build(k, env) {
       const x = sx * LAMP.x, z = sz * LAMP.z, edge = 2.6;
       g.box({ w: 7.0, h: LAMP.up, d: 3.0, x: x - sx * (3.5 - edge), y: ATTIC_TOP - 0.02, z: z + sz * (edge - 1.5), open: 'b' });
       g.box({ w: 3.0, h: LAMP.up, d: 4.0, x: x + sx * (edge - 1.5), y: ATTIC_TOP - 0.02, z: z - sz * (5.0 - edge), open: 'b' });
+      g.push().at(x, ATTIC_TOP + LAMP.up, z).rotY((Math.atan2(sx, sz) * 180) / Math.PI);
+      g.box({ w: 7.4, h: LAMP.step, d: 2.6, open: 'b' });
+      g.pop();
     }
   }
 

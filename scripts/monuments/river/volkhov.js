@@ -25,7 +25,7 @@ export const FINE = 1.28;
 export const VIEWS = {
   s1: S1.view(4.2), v1: V1.view(3.6), v2: V2.view(6), front: { yaw: 0, pitch: 0, dist: 9, target: [0, 0.85, 0.5], span: 2.1, aspect: 0.8 }, left: { yaw: 90, pitch: 0, dist: 9, target: [0, 0.85, 0.7], span: 2.1, aspect: 0.8 },
   right: { yaw: -90, pitch: 0, dist: 9, target: [0, 0.85, 0.7], span: 2.1, aspect: 0.8 }, leftfront: { yaw: 45, pitch: -8, dist: 9, target: [0, 0.85, 0.6], span: 2.1, aspect: 0.8 },
-  face: { yaw: 0, pitch: -14, dist: 4, target: [0.04, 1.26, 0.45], span: 0.66, aspect: 1 }, faceR: { yaw: -48, pitch: -10, dist: 4, target: [0.04, 1.26, 0.45], span: 0.66, aspect: 1 },
+  face: { yaw: 0, pitch: -14, dist: 4, target: [0.04, 1.4, 0.45], span: 0.46, aspect: 1 }, faceR: { yaw: -48, pitch: -10, dist: 4, target: [0.04, 1.4, 0.45], span: 0.46, aspect: 1 },
 };
 
 const S = sketch(S1), P = S.P, s = 1.28, HEAD = { at: [0.0461, 1.33, 0.3896], R: M3.mul(M3.rotY(-1.7), M3.mul(M3.rotX(-8.7), M3.rotZ(2.6))), s: 1.4 };
@@ -42,7 +42,7 @@ const J = {
 function head() {
   const { at, R, s: h } = HEAD, put = (f) => posed(f, R, at, h), D = (p) => V.add(at, M3.apply(R, V.mul(p, h)));
   const face = put(visage('man', { high: { crown: 0.128, brow: 0.0225, eye: 0.003, nose: -0.041, mouth: -0.068, chin: -0.122 }, wide: { temple: 0.066, bone: 0.0675, jaw: 0.06, chin: 0.046 }, hollow: 0.0058, bone: 0.0044, temple: 0.003, age: 1, muzzle: 0.001,
-    eye: { gap: 0.0315, w: 0.0186, open: 0.0168, tilt: -0.0008, lid: 0.0056, fold: 0.0046, ball: 0.002, deep: 1.05, bag: 0.002 }, brow: { edge: 1.1, arch: 0.0004, deep: 0.0172, out: 0.0078, frown: 1.25, tilt: 0.06 },
+    eye: { gap: 0.0315, w: 0.0192, open: 0.0168, tilt: -0.0008, lid: 0.0078, fold: 0.006, ball: 0.0072, deep: 1.9, bag: 0.0016 }, brow: { edge: 1.1, arch: 0.0004, deep: 0.0205, out: 0.0084, frown: 1.6, tilt: 0.06 },
     nose: { root: 0.0145, tip: 0.026, up: -0.001, hump: 0.001, bridge: 0.0066, ball: 0.0098, wings: 0.0198 }, mouth: { w: 0.024, upper: 0.0054, lower: 0.0094, full: 0.0044, smile: -0.0016, part: 0.002 }, gape: 0.0036 }));
   const mass = union(0.04, tube(spline([[...D([-0.063, -0.03, 0.016]), 0.02], [...D([-0.052, -0.085, 0.05]), 0.036], [...D([0, -0.13, 0.07]), 0.046], [...D([0.052, -0.085, 0.05]), 0.036], [...D([0.063, -0.03, 0.016]), 0.02]], 20)),
     tube(spline(S.pts([[699, 688, 50, 0.49], [696, 740, 60, 0.515], [702, 800, 54, 0.535], [708, 846, 24, 0.54]]), 12)), tube(spline(S.pts([[650, 650, 34, 0.47], [644, 740, 34, 0.495], [660, 836, 20, 0.525]]), 10)), tube(spline(S.pts([[752, 650, 38, 0.47], [788, 736, 42, 0.495], [824, 820, 34, 0.518], [854, 892, 16, 0.525]]), 12)));

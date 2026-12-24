@@ -7,14 +7,16 @@
  * The walls follow the real OSM outline of relation 2612859 (105 vertices: the outer range 407 m long, the side
  * ranges, the two pavilions on the Neva and the inner ranges round the old canal yard). Every portico stands on
  * a risalit of that outline: the columns rise from the rusticated ground storey through the two upper storeys,
- * the wall behind them is set back. Heights [E] from the dossier: ground storey to 5 m, wall to 15 m, entablature
- * to 17.5 m, roof to 19.8 m. The tower (total 72 m and the 23 m spire sourced): cube with the arch 0–18, attic
- * 18–23, Ionic colonnade of 28 columns 23–34.6, statues to 37.4, clock storey to 43, gilded dome to 47, lantern
- * to 49, spire with crown, ball and ship to 72.
+ * the wall behind them is set back. Heights read off a photograph of the whole front (dossier, "The tower, from the
+ * ground up"): ground storey to 5 m, wall to 14 m, entablature to 16.3 m. The tower (total 72 m sourced): cube with the
+ * arch 0–16.8, attic with the relief and the heroes 16.8–20.7, block and Ionic colonnade of 28 columns 20.7–31.7,
+ * parapet with the statues to 35.2, drum to 36.8, gilded dome with the clocks to 40.3, lantern to 44.7, spire with
+ * crown, ball and ship to 72. The part from the attic up is `admiralty/crown.js`, the measures `admiralty/tower.js`.
  */
 import { portico, rng } from '../../../world/landmark/ext/isaac-admiralty/index.js';
-import { CUBE, HEROES, RING } from './admiralty/tower.js';
-import { GATE, gateWall, gateFrieze } from './admiralty/gate.js';
+import { ATTIC, CUBE, HEROES, RING } from './admiralty/tower.js';
+import { colonnade, crown } from './admiralty/crown.js';
+import { FOOT, GATE, gateFrieze, gateLeaves, gateVault, gateWall } from './admiralty/gate.js';
 
 export const meta = {
   id: 'admiralty',
@@ -31,12 +33,12 @@ export const meta = {
 };
 
 const GROUND = 5.0; // top of the rusticated ground storey (with the 0.5 m granite plinth)
-const WALL = 15.0; // top of the wall
-const ENT = 2.5; // entablature of the wings and of the porticos (Doric, 0.25 of the column)
-const CORNICE = WALL + ENT; // 17.5
+const WALL = 14.0; // top of the wall
+const ENT = 2.3; // entablature of the wings and of the porticos (Doric, 0.25 of the column)
+const CORNICE = WALL + ENT; // 16.3, a little under the cornice of the tower's cube
 const ROOF_H = 2.3;
-const COL_H = WALL - GROUND; // 10 m, two storeys
-const COL_D = 1.25;
+const COL_H = WALL - GROUND; // 9 m, two storeys
+const COL_D = 1.15;
 
 /**
  * The porticos: the middle of the risalit run they stand on (local x, z), the number of columns. The runs are
@@ -58,7 +60,7 @@ function materials(k) {
     trim: M.trim, // columns, cornices, all sculpture: lime white
     sculpt: k.mat(k.KIND.porous, '#ECE6D6'), // Pudost stone and plaster kept white
     plinth: M.granitePinkBlocks,
-    roof: M.roof('#6B7570'),
+    roof: M.roof('#8A4A3B'), // sheet iron painted red-brown, all of the Admiralty (photographs from the air)
     gold: M.gold,
     goldRibs: M.goldRibs(16),
     // the spire: a near-vertical needle never catches the sun's highlight and mirrors only the pale sky at
@@ -131,14 +133,14 @@ function storeys(Q, cheap) {
   if (cheap) {
     return [
       { h: GROUND - 0.5, mat: Q.rustic, window: { w: 1.4, h: 2.4, sill: 1.0, head: 'round', bars: [2, 3], surround: false, reveal: 0.15, lit: 0.3 } },
-      { h: 5.4, mat: Q.wall, window: { w: 1.5, h: 2.8, sill: 1.1, bars: [2, 3], surround: false, reveal: 0.15, lit: 0.35 } },
-      { h: 4.6, mat: Q.wall, window: { w: 1.4, h: 2.1, sill: 1.0, bars: [2, 2], surround: false, reveal: 0.15, lit: 0.3 } },
+      { h: 4.9, mat: Q.wall, window: { w: 1.5, h: 2.6, sill: 0.9, bars: [2, 3], surround: false, reveal: 0.15, lit: 0.35 } },
+      { h: 4.1, mat: Q.wall, window: { w: 1.4, h: 1.9, sill: 0.8, bars: [2, 2], surround: false, reveal: 0.15, lit: 0.3 } },
     ];
   }
   return [
     { h: GROUND - 0.5, mat: Q.rustic, window: { w: 1.5, h: 2.6, sill: 0.9, head: 'round', keystone: true, bars: [2, 3], reveal: 0.3, lit: 0.3 }, belt: { h: 0.35, proj: 0.14 } },
-    { h: 5.4, mat: Q.wall, window: { w: 1.6, h: 3.0, sill: 1.0, bars: [2, 3], surround: { type: 'band', w: 0.2 }, pediment: { type: 'cornice', h: 0.3, proj: 0.18 }, lit: 0.35 } },
-    { h: 4.6, mat: Q.wall, window: { w: 1.5, h: 2.2, sill: 0.9, bars: [2, 2], surround: { type: 'band', w: 0.18 }, lit: 0.3 } },
+    { h: 4.9, mat: Q.wall, window: { w: 1.6, h: 2.8, sill: 0.9, bars: [2, 3], surround: { type: 'band', w: 0.2 }, pediment: { type: 'cornice', h: 0.3, proj: 0.18 }, lit: 0.35 } },
+    { h: 4.1, mat: Q.wall, window: { w: 1.5, h: 2.0, sill: 0.75, bars: [2, 2], surround: { type: 'band', w: 0.18 }, lit: 0.3 } },
   ];
 }
 
@@ -267,7 +269,7 @@ function porticos(g, k, Q, P) {
     const w = len - 2.4;
     const pr = portico(g, k, {
       x: 0, z: -set, w, n: p.n, depth: set - 0.95, order: 'doric', h: COL_H, d: COL_D, floor: GROUND + 0.4,
-      colMat: Q.trim, capMat: Q.trim, baseMat: Q.trim, pilasters: true,
+      colMat: Q.trim, capMat: Q.trim, baseMat: Q.trim, pilasters: true, segments: g.mid ? 6 : undefined,
       entablature: { h: ENT - 0.4, proj: 0.95, dentils: true, triglyphs: false },
       pediment: { rise: Math.max(2.2, len * 0.12), tympanumMat: Q.wall },
       roofMat: Q.roof,
@@ -294,143 +296,81 @@ function porticos(g, k, Q, P) {
 /* -------------------------------------------------------------------------------------------- tower */
 
 function tower(g, k, Q) {
-  // the cube 0–18 m: 30 x 23.7 m, front on the outline line, the arch through it
-  const W = 30.2, D = 23.7, ZF = 11.9, ZB = ZF - D;
-  const cx = 0.1;
-  const H1 = 16.0; // the wall; the Doric frieze and the cornice go on to 18
-  const AW = GATE.pass * 2, AH = GATE.spring - 0.6 + GATE.pass; // the passage (admiralty/gate.js)
-  g.mat(Q.wall).flood(1.05);
+  // the cube 0–16.8 m: 30 x 23.7 m, front on the outline line, the arch through it
+  const { w: W, d: D, front: ZF, cx } = CUBE, ZB = ZF - D, zm = (ZF + ZB) / 2;
+  const H1 = GATE.frieze; // the wall; the Doric frieze and the cornice go on to the top of the cube
+  const AW = GATE.pass * 2, AS = GATE.spring; // the passage (admiralty/gate.js): width, springing
   g.push().at(cx, 0, 0);
   // granite plinth, open at the passage
-  g.mat(Q.plinth);
-  for (const s of [-1, 1]) g.box({ w: (W + 0.3 - AW) / 2, h: 0.6, d: D + 0.3, x: s * (W + 0.3 + AW) / 4, z: (ZF + ZB) / 2, open: 'b' });
-  // front and back walls: the arch in its niche, the string course, the white joints (admiralty/gate.js), sides plain
+  g.mat(Q.plinth).flood(0.75);
+  for (const s of [-1, 1]) g.box({ w: (W + 0.3 - AW) / 2, h: FOOT, d: D + 0.3, x: s * (W + 0.3 + AW) / 4, z: zm, open: 'b' });
+  // front and back walls: the arch in its niche, the string course, the white joints (admiralty/gate.js)
   for (const [z, rot] of [[ZF, 0], [ZB, 180]]) {
     g.push().at(0, 0, z).rotY(rot);
     gateWall(g, k, Q, { w: W, h: H1 });
     g.pop();
   }
-  g.mat(Q.wall);
+  // the sides: small windows in three rows where they stand out of the wings
+  g.mat(Q.wall).flood(0.75);
+  const small = (w, h, sill) => ({ w, h, sill, bars: [2, 2], reveal: 0.25, lit: 0.3, surround: false });
   for (const s of [-1, 1]) {
-    g.push().at(s * W / 2, 0, (ZF + ZB) / 2).rotY(s * 90);
-    g.quad([-D / 2, 0.6, 0], [D / 2, 0.6, 0], [D / 2, H1, 0], [-D / 2, H1, 0]);
+    g.push().at(s * W / 2, 0, zm).rotY(s * 90);
+    g.facade({ path: [[-D / 2, 0], [D / 2, 0]], y: FOOT, bay: 3.9, margin: 0.4, storeys: [{ h: AS - FOOT, mat: Q.rustic, window: small(1.1, 1.7, 1.2), belt: { h: 0.4, proj: 0.16 } }, { h: 5.0, mat: Q.wall, window: small(1.2, 2.2, 0.9) }, { h: H1 - AS - 5.0, mat: Q.wall, window: small(1.2, 1.6, 1.2) }], trimMat: Q.trim });
     g.pop();
   }
-  // the barrel vault of the passage
+  // the vault of the passage in its octagonal coffers, the iron gates opened against its walls
   if (!g.far) {
-    g.mat(k.withPattern(k.mat(k.KIND.plaster, '#DAD5C9', { flood: 0.8 }), 'coffers', 12)).ao(0.7);
-    g.vault({ w: AW, rise: AW / 2, z0: ZF - GATE.deep, z1: ZB + GATE.deep, y: 0.6 + AH - AW / 2 });
-    g.mat(Q.wall);
-    g.push().at(-AW / 2, 0, (ZF + ZB) / 2).rotY(90);
-    g.quad([-D / 2 + GATE.deep, 0.6, 0], [D / 2 - GATE.deep, 0.6, 0], [D / 2 - GATE.deep, 0.6 + AH - AW / 2, 0], [-D / 2 + GATE.deep, 0.6 + AH - AW / 2, 0]);
-    g.pop();
-    g.push().at(AW / 2, 0, (ZF + ZB) / 2).rotY(-90);
-    g.quad([-D / 2 + GATE.deep, 0.6, 0], [D / 2 - GATE.deep, 0.6, 0], [D / 2 - GATE.deep, 0.6 + AH - AW / 2, 0], [-D / 2 + GATE.deep, 0.6 + AH - AW / 2, 0]);
-    g.pop();
+    gateVault(g, k, { z0: ZF - GATE.deep, z1: ZB + GATE.deep });
+    g.mat(Q.wall).flood(0.75).ao(0.7);
+    for (const s of [-1, 1]) {
+      g.push().at(s * AW / 2, 0, zm).rotY(-s * 90);
+      g.quad([-D / 2 + GATE.deep, FOOT, 0], [D / 2 - GATE.deep, FOOT, 0], [D / 2 - GATE.deep, AS, 0], [-D / 2 + GATE.deep, AS, 0]);
+      g.pop();
+    }
     g.ao(1);
+    gateLeaves(g, k, { z: ZF - GATE.deep - 2.2 });
   }
   // frieze and cornice of the cube
-  gateFrieze(g, k, Q, { path: k.rectPath(W, D, 0, (ZF + ZB) / 2), y: H1, h: 18 - H1, front: { w: W, x: 0, faces: [{ z: ZF, rot: 0 }, { z: ZB, rot: 180 }] } });
-  g.mat(Q.roof).flood(0);
-  g.box({ w: W, h: 0.05, d: D, y: H1 + 1.55, z: (ZF + ZB) / 2, open: 'b' });
+  gateFrieze(g, k, Q, { path: k.rectPath(W, D, 0, zm), y: H1, h: CUBE.top - H1, front: { w: W, x: 0, faces: [{ z: ZF, rot: 0 }, { z: ZB, rot: 180 }] } });
 
-  // the attic 18–23 with the relief "Establishment of the fleet" and the seated warriors on its corners
-  const AWd = 18.6, ADd = 16.4, cz = 0;
-  g.mat(Q.wall).flood(1.1);
-  g.box({ w: AWd, h: 4.4, d: ADd, y: 18, z: cz, open: 'b' });
-  g.mat(Q.trim);
-  g.sweep({ path: k.rectPath(AWd, ADd, 0, cz), closed: true, y: 18, profile: [[0.25, 0], [0.25, 0.5], [0, 0.6]] });
-  g.sweep({ path: k.rectPath(AWd, ADd, 0, cz), closed: true, y: 22.4, profile: g.near ? k.profiles.cornice(0.6, 0.45) : [[0, 0], [0.45, 0.3], [0.45, 0.6], [0, 0.6]] });
-  // the sculpture is a model of its own (admiralty-sculpture.js): here the plinths of the heroes and the blocks of the 28 statues
-  if (!g.far) {
-    g.mat(Q.trim).flood(1.2);
-    for (const [x, y, z, turn] of HEROES) {
-      g.push().at(x, CUBE.top - 0.02, z).rotY(Math.round(turn / 90) * 90);
-      g.box({ w: 3.6, h: y - CUBE.top + 0.02, d: 3.5, open: 'b' });
-      g.pop();
-    }
-  }
-
-  // the Ionic colonnade 23–34.6: 28 columns, 8 a side, round a yellow core with windows
-  const CY = 23.0, S = 14.0, CH = 9.0, CD = 1.0;
-  g.mat(Q.trim);
-  g.stylobate({ w: S + 2.4, d: S + 2.4, n: 2, rise: 0.25, run: 0.3, y: CY - 0.6 });
-  const core = 10.0;
-  g.mat(Q.wall).flood(1.4);
-  g.facade({
-    path: k.rectPath(core, core),
-    closed: true,
-    y: CY - 0.1,
-    bay: 3.0,
-    margin: 0.6,
-    storeys: [{ h: CH + 0.1, mat: Q.wall, window: { w: 1.3, h: 4.4, sill: 1.6, head: 'round', bars: [2, 4], lit: 0.5, surround: 'band' } }],
-    trimMat: Q.trim,
-  });
-  g.mat(Q.trim).flood(1.5);
-  const col = g.part((p) => {
-    p.cur = g.cur.slice();
-    k.column(p, { order: 'ionic', h: CH, d: CD });
-  });
-  const pos = [];
-  for (let i = 0; i < 8; i++) {
-    const t = -S / 2 + (S * i) / 7;
-    pos.push([t, S / 2], [t, -S / 2]);
-    if (i > 0 && i < 7) pos.push([S / 2, t], [-S / 2, t]);
-  }
-  for (const [x, z] of pos) g.put(col, x, CY, z);
-  const rT = (CD * 0.85) / 2;
-  const ent = g.entablature({ path: k.rectPath(S + 2 * rT, S + 2 * rT), closed: true, y: CY + CH, h: 2.0, order: 'ionic', depth: (S + 2 * rT - core) / 2, proj: 0.7, dentils: true });
-  // the blocks of the 28 statues, a strip of parapet between them
-  if (!g.far) for (const [x, z] of RING.places) g.box({ w: 1.15, h: RING.y - ent.top, d: 1.0, x, y: ent.top, z, open: 'b' });
-  // the roof of the colonnade
-  g.mat(Q.roof).flood(0);
-  g.box({ w: S + 1.0, h: 0.05, d: S + 1.0, y: ent.top - 0.05, open: 'b' });
-
-  // the clock storey 34.6–43: square, a round clock face on each side
-  const K = 9.0, KY = ent.top, KH = 43 - KY - 0.9;
-  g.mat(Q.wall).flood(1.6);
-  g.box({ w: K, h: KH, d: K, y: KY, open: 'b' });
-  g.mat(Q.trim);
-  g.sweep({ path: k.rectPath(K, K), closed: true, y: KY + KH, profile: g.far ? [[0, 0], [0.5, 0.5], [0.5, 0.9], [0, 0.9]] : k.profiles.cornice(0.9, 0.55) });
-  for (let i = 0; i < 4; i++) {
-    g.push().rotY(i * 90);
-    g.mat(Q.trim);
-    // corner pilasters
-    if (!g.far) for (const sx of [-1, 1]) g.box({ w: 0.9, h: KH, d: 0.2, x: sx * (K / 2 - 0.45), y: KY, z: K / 2 });
-    g.clock({ r: 1.25, x: 0, y: KY + KH * 0.55, z: K / 2 + 0.03, numerals: 'roman', rimMat: Q.gold, face: '#F2EEDF', ink: '#1C1C1C' });
+  // the attic, almost as wide as the cube: the frame of the great relief before and behind, small windows at the sides, a cornice of its own, a yellow course on it
+  const A = ATTIC, foot = CUBE.top - 0.12;
+  g.mat(Q.wall).flood(0.75);
+  for (const rot of [0, 180]) { g.push().at(0, 0, zm).rotY(rot); g.quad([-A.w / 2, foot, A.d / 2], [A.w / 2, foot, A.d / 2], [A.w / 2, A.cornice, A.d / 2], [-A.w / 2, A.cornice, A.d / 2]); g.pop(); }
+  for (const s of [-1, 1]) {
+    g.push().at(s * A.w / 2, 0, zm).rotY(s * 90);
+    g.facade({ path: [[-A.d / 2, 0], [A.d / 2, 0]], y: foot, bay: 3.8, margin: 0.8, storeys: [{ h: A.cornice - foot, mat: Q.wall, window: small(1.15, 1.5, 0.95) }], trimMat: Q.trim });
     g.pop();
   }
-
-  // the gilded dome 43–47 and the octagonal lantern 47–49
-  g.mat(Q.goldRibs).flood(2.0);
-  g.push();
-  const dm = g.dome({ y: 43, type: 'hemisphere', r: 4.3, h: 4.0, top: 1.5, ribs: g.near ? 16 : 0, ribW: 0.09, ribMat: Q.gold, segments: g.seg(40, 20, 10) });
-  g.pop();
-  g.mat(Q.trim).flood(1.6);
-  const LY = dm.top;
-  g.cyl({ r: 1.55, h: 2.2, y: LY, sides: 8, caps: false });
+  const ring = k.rectPath(A.w, A.d, 0, zm), rust = k.mat(k.KIND.roof, '#6E3A2C', { flood: 0.3 });
+  g.mat(Q.trim).flood(1);
+  g.sweep({ path: ring, closed: true, y: A.cornice - 0.12, profile: g.near ? [[0, 0], [0.05, 0.02], [0.05, 0.1], [0.14, 0.18], [0.42, 0.24], [0.42, 0.38], [0.5, 0.46], [0.5, 0.52]] : [[0, 0], [0.12, 0.16], [0.46, 0.26], [0.5, 0.52]] });
+  g.mat(rust);
+  g.sweep({ path: ring, closed: true, y: A.cornice + 0.4, profile: [[0.5, 0], [0.5, 0.06], [0.06, 0.12]] });
+  g.mat(Q.wall).flood(0.75);
+  g.sweep({ path: ring, closed: true, y: A.cornice + 0.5, profile: [[0.06, 0], [0.06, A.top - A.cornice - 0.58]] });
+  g.mat(rust);
+  g.sweep({ path: ring, closed: true, y: A.top - 0.09, profile: [[0.06, 0], [0.2, 0.02], [0.2, 0.08], [0.02, 0.1]] });
+  g.mat(Q.roof).flood(0);
+  g.box({ w: A.w, h: 0.05, d: A.d, y: A.top - 0.05, z: zm, open: 'b' });
   if (!g.far) {
-    for (let i = 0; i < 8; i++) {
-      const a = ((i * 45 + 22.5) * Math.PI) / 180;
-      g.push().at(1.75 * Math.sin(a), LY, 1.75 * Math.cos(a));
-      g.cyl({ r: 0.13, h: 2.0, segments: 8 });
+    // the white frame of the relief (the relief itself and the heroes: admiralty-sculpture.js), the slabs of lead the heroes sit on
+    g.mat(Q.trim).flood(1);
+    const { x: PX, y: PY, h: PH } = A.panel, e = 0.16;
+    for (const rot of [0, 180]) {
+      g.push().at(0, 0, zm).rotY(rot).at(0, 0, A.d / 2);
+      for (const y of [PY - e, PY + PH]) g.box({ w: PX * 2 + e * 2, h: e, d: 0.16, y, z: 0.08, open: 'k' });
+      for (const s of [-1, 1]) g.box({ w: e, h: PH, d: 0.16, x: s * (PX + e / 2), y: PY, z: 0.08, open: 'ktb' });
+      g.quad([-PX, PY, 0.03], [PX, PY, 0.03], [PX, PY + PH, 0.03], [-PX, PY + PH, 0.03]);
       g.pop();
     }
+    g.mat(k.mat(k.KIND.roof, '#565A5E', { flood: 0.4 }));
+    for (const [x, y, z, turn] of HEROES) { g.push().at(x, A.top - 0.02, z).rotY(Math.round(turn / 90) * 90); g.box({ w: 2.6, h: y - A.top + 0.02, d: 2.7, open: 'b' }); g.pop(); }
   }
-  g.cyl({ r: 2.0, h: 0.3, y: LY + 2.0, sides: 8 });
 
-  // the spire 49–72: a gilded octagonal needle with bands, the crown, the ball and the ship
-  const SY = LY + 2.3;
-  g.mat(Q.spire).flood(2.2);
-  const sp = g.spire({ r: 1.45, h: 72 - SY - 3.2, y: SY, sides: 8, rTop: 0.12, ball: 0, bands: [0.12, 0.3, 0.55], finial: false });
-  // the crown and the ball near the top
-  g.lathe({ profile: [[0.12, sp.top - 0.05], [0.3, sp.top + 0.1], [0.36, sp.top + 0.35], [0.22, sp.top + 0.5], [0.08, sp.top + 0.6]], segments: g.seg(12, 8, 6) });
-  g.ball({ r: 0.38, y: sp.top + 0.95, segments: g.seg(14, 8, 6), rings: g.seg(8, 6, 4) });
-  g.cyl({ r: 0.04, h: 0.9, y: sp.top + 1.3, segments: 4 });
-  // the ship weathervane, 1.92 m long, broadside to the garden and the avenues
-  g.push().at(-0.96, sp.top + 1.45, 0);
-  g.ship({ l: 1.92 });
-  g.pop();
+  // the colonnade with its parapet, then the drum, the dome with the clocks, the lantern and the spire (admiralty/crown.js)
+  const roof = colonnade(g, k, Q, A.top - 0.03, RING.places, RING.y);
+  crown(g, k, Q, roof);
   g.pop();
 }
 
@@ -533,26 +473,24 @@ function buildFar(g, k, Q0, P) {
     g.pop();
     g.pop();
   }
-  // the tower as solids: cube, attic, colonnade, clock storey, gilded dome, lantern, spire with the ship
+  // the tower as solids: the cube, the attic with its pale relief, the colonnade; the top is the same as near, in few faces
   Q = Q0;
-  const W = 30.2, D = 23.7, ZF = 11.9;
-  g.mat(Q.wall);
-  g.box({ w: W, h: 18, d: D, x: 0.1, z: ZF - D / 2, open: 'b' });
+  const { w: W, d: D, front: ZF, cx } = CUBE, zm = ZF - D / 2, A = ATTIC;
+  g.push().at(cx, 0, 0);
+  g.mat(Q.wall).flood(0.75);
+  g.box({ w: W, h: GATE.frieze, d: D, z: zm, open: 'tb' });
   g.mat(Q.dark);
-  g.face(k.openingOutline({ x: 0.1, y: 0.6, w: GATE.pass * 2, h: GATE.spring - 0.6 + GATE.pass, head: 'round' }, 4).map((p) => [p[0], p[1], ZF + 0.05]));
-  g.mat(Q.wall);
-  g.box({ w: 18.6, h: 5, d: 16.4, y: 18, open: 'b' });
-  g.mat(Q.trim).flood(1.5);
-  g.box({ w: 15, h: 11.6, d: 15, y: 23, open: 'b' });
-  g.mat(Q.wall).flood(1.6);
-  g.box({ w: 9, h: 8.4, d: 9, y: 34.6, open: 'b' });
-  g.mat(Q.gold).flood(2.2);
-  g.lathe({ profile: [[4.4, 43], [3.8, 45.2], [2.4, 46.6], [1.5, 47]], segments: 8 });
-  g.mat(Q.trim);
-  g.cyl({ r: 1.7, h: 2.3, y: 47, sides: 8, caps: false });
-  g.mat(Q.spire);
-  g.lathe({ profile: [[1.45, 49.3], [0.12, 68.8], [0.38, 69.5], [0.05, 70.1]], sides: 8 });
-  g.box({ w: 1.9, h: 1.4, d: 0.1, y: 70.4 });
+  g.face(k.openingOutline({ x: 0, y: 0, w: GATE.pass * 2, h: GATE.spring + GATE.pass, head: 'round' }, 4).map((p) => [p[0], p[1], ZF + 0.05]));
+  g.mat(Q.trim).flood(0.8);
+  g.box({ w: W + 0.4, h: 1.2, d: D + 0.4, y: GATE.frieze, z: zm, open: 'tb' });
+  g.box({ w: W + 1.9, h: CUBE.top - GATE.frieze - 1.2, d: D + 1.9, y: GATE.frieze + 1.2, z: zm });
+  g.mat(Q.wall).flood(0.75);
+  g.box({ w: A.w, h: A.top - CUBE.top, d: A.d, y: CUBE.top, z: zm, open: 'b' });
+  g.mat(Q.trim).flood(0.8);
+  g.quad([-A.panel.x, A.panel.y, A.z + 0.04], [A.panel.x, A.panel.y, A.z + 0.04], [A.panel.x, A.panel.y + A.panel.h, A.z + 0.04], [-A.panel.x, A.panel.y + A.panel.h, A.z + 0.04]);
+  g.box({ w: A.w + 0.9, h: 0.4, d: A.d + 0.9, y: A.cornice, z: zm });
+  crown(g, k, Q, colonnade(g, k, Q, A.top, RING.places, RING.y));
+  g.pop();
   return g;
 }
 
@@ -605,6 +543,7 @@ export function collision(c, env) {
     const deg = (Math.atan2(-(r.b[1] - r.a[1]), r.b[0] - r.a[0]) * 180) / Math.PI;
     c.box({ x: r.mid[0] - (r.nx * p.set) / 2, z: r.mid[1] - (r.nz * p.set) / 2, w: r.len, d: p.set, deg, y0: 0, y1: GROUND + 0.4, top: true });
   }
-  c.box({ x: 0.1, z: 0, w: 18.6, d: 16.4, y0: 18, y1: 23 });
-  c.box({ x: 0.1, z: 0, w: 10, d: 10, y0: 23, y1: 47 });
+  c.box({ x: CUBE.cx, z: 0, w: ATTIC.w, d: ATTIC.d, y0: CUBE.top, y1: ATTIC.top });
+  c.box({ x: CUBE.cx, z: 0, w: 14.8, d: 14.8, y0: ATTIC.top, y1: 23.9 });
+  c.box({ x: CUBE.cx, z: 0, w: 10, d: 10, y0: 23.9, y1: 40.3 });
 }

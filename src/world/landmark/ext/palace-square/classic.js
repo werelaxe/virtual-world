@@ -126,7 +126,7 @@ export function column(k, g, o) {
       const a = 45 + i * 90;
       if (!visible(a)) continue;
       g.push().at(0, 0, stand).rotY(a).at(0, y + bell - vr * 1.1, abacus * 0.62 - vr * 0.8);
-      k.box(g, { w: vr * 1.1, h: vr * 2, d: vr * 1.6, open: 'b' });
+      k.box(g, { w: vr * 1.1, h: vr * 2, d: vr * 1.6, open: 't' });
       g.pop();
     }
     // abacus with chamfered corners
@@ -253,7 +253,7 @@ export function balusterPart(k, g, h) {
 
 /**
  * A balustrade along the x axis of the current frame from `x0` to `x1`, on `y`, `h` high (1.2), its face on
- * z = 0 (the wall line below), pedestals of width `pw` at `posts` (x positions). Near: plinth, real balusters
+ * z = 0 (the wall line below), pedestals of width `pw` at `posts` (x positions, or `{ x, w }` for one of its own width). Near: plinth, real balusters
  * at `pitch`, handrail. Mid: plinth, a slotted panel and the rail. Far: a band.
  * `bal` = a baluster part from `balusterPart` (share it). The parapet stands `inset` behind the wall line.
  */
@@ -261,7 +261,7 @@ export function balustradeRun(k, g, o) {
   const { x0, x1, y } = o;
   const h = o.h || 1.2, pw = o.pw || 0.75, pitch = o.pitch || 0.36, t = o.thick || 0.42;
   const z = -(o.inset || 0) - t / 2;
-  const posts = (o.posts || []).filter((px) => px > x0 - pw / 2 && px < x1 + pw / 2).sort((a, b) => a - b);
+  const posts = (o.posts || []).map((p) => (typeof p === 'number' ? { x: p, w: pw } : p)).filter((p) => p.x > x0 - p.w / 2 && p.x < x1 + p.w / 2).sort((a, b) => a.x - b.x);
   const len = x1 - x0;
   if (len <= 0.05) return;
   if (g.far) {
@@ -273,15 +273,15 @@ export function balustradeRun(k, g, o) {
   k.box(g, { w: len, h: ph, d: t, x: (x0 + x1) / 2, y, z, open: 'b' });
   k.box(g, { w: len, h: rh, d: t + 0.08, x: (x0 + x1) / 2, y: y + h - rh, z });
   const pz = o.postZ === undefined ? z : o.postZ, pd = o.postD || t + 0.16;
-  for (const px of posts) {
-    k.box(g, { w: pw, h: h + 0.08, d: pd, x: px, y, z: pz, open: 'b' });
-    if (g.near) k.box(g, { w: pw + 0.12, h: 0.1, d: pd + 0.12, x: px, y: y + h + 0.08, z: pz });
+  for (const { x: px, w } of posts) {
+    k.box(g, { w, h: h + 0.08, d: pd, x: px, y, z: pz, open: 'b' });
+    if (g.near) k.box(g, { w: w + 0.12, h: 0.1, d: pd + 0.12, x: px, y: y + h + 0.08, z: pz });
   }
   // the fields between pedestals
-  const edges = [x0 - 1e9, ...posts.map((p) => p), x1 + 1e9];
+  const edges = [x0 - 1e9, ...posts.map((p) => p.x), x1 + 1e9], half = (i) => posts[i - 1].w / 2;
   const yb = y + ph, bh = h - ph - rh;
   for (let i = 0; i + 1 < edges.length; i++) {
-    const a = Math.max(x0, edges[i] + (i > 0 ? pw / 2 : 0)), b = Math.min(x1, edges[i + 1] - (i + 1 < edges.length - 1 ? pw / 2 : 0));
+    const a = Math.max(x0, edges[i] + (i > 0 ? half(i) : 0)), b = Math.min(x1, edges[i + 1] - (i + 1 < edges.length - 1 ? half(i + 1) : 0));
     if (b - a < 0.15) continue;
     if (g.near && o.bal) {
       const n = Math.max(1, Math.round((b - a) / pitch));

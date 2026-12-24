@@ -24,7 +24,7 @@ export const FINE = 1.02;
 export const VIEWS = {
   n1: N1.view(3.6), n16: N16.view(3.6), d1: D1.view(7), front: { yaw: 0, pitch: 0, dist: 9, target: [0.05, 0.68, 0.5], span: 1.75, aspect: 1 }, left: { yaw: 90, pitch: 0, dist: 9, target: [0, 0.68, 0.7], span: 1.75, aspect: 1 },
   right: { yaw: -90, pitch: 0, dist: 9, target: [0, 0.68, 0.7], span: 1.75, aspect: 1 }, rightfront: { yaw: -48, pitch: -8, dist: 9, target: [0, 0.68, 0.6], span: 1.75, aspect: 1 },
-  face: { yaw: 6, pitch: -10, dist: 4, target: [0.02, 1.25, 0.5], span: 0.52, aspect: 1 }, faceL: { yaw: 60, pitch: -10, dist: 4, target: [0.02, 1.25, 0.5], span: 0.52, aspect: 1 },
+  face: { yaw: 6, pitch: -10, dist: 4, target: [0.02, 1.38, 0.45], span: 0.42, aspect: 1 }, faceL: { yaw: 60, pitch: -10, dist: 4, target: [0.02, 1.38, 0.45], span: 0.42, aspect: 1 },
 };
 
 const S = sketch(N1), P = S.P, HEAD = { at: [0.0116, 1.288, 0.4417], R: M3.mul(M3.rotY(12.9), M3.mul(M3.rotX(7.2), M3.rotZ(-3.6))), s: 1.1 };
@@ -42,7 +42,7 @@ const J = {
 
 function head() {
   const { at, R, s } = HEAD, put = (f) => posed(f, R, at, s), D = (p) => V.add(at, M3.apply(R, V.mul(p, s)));
-  const face = put(elder({ high: { crown: 0.126, brow: 0.0205, eye: 0.005, nose: -0.0445, mouth: -0.071, chin: -0.121 }, eye: { gap: 0.029, tilt: -0.0008 }, nose: { hump: 0.0032, tip: 0.0295 }, brow: { arch: 0.0036 } }));
+  const face = put(elder({ high: { crown: 0.126, brow: 0.0205, eye: 0.005, nose: -0.0445, mouth: -0.071, chin: -0.121 }, eye: { gap: 0.03, w: 0.0188, open: 0.0152, lid: 0.0062, fold: 0.0058, ball: -0.0032, deep: 1.8, tilt: -0.0008 }, nose: { hump: 0.0032, tip: 0.0295 }, brow: { arch: 0.0036, deep: 0.0185 } }));
   // the mass of the beard: down the cheeks, over the chin and on to the breast, forked
   const mass = union(0.03, tube(spline([[...D([-0.073, -0.03, 0.02]), 0.02], [...D([-0.06, -0.085, 0.056]), 0.032], [...D([0, -0.132, 0.082]), 0.04], [...D([0.06, -0.085, 0.056]), 0.032], [...D([0.073, -0.03, 0.02]), 0.02]], 20)),
     tube(spline(S.pts([[668, 168, 22, 0.5], [662, 190, 19, 0.51], [655, 214, 12, 0.525]]), 10)), tube(spline(S.pts([[640, 160, 14, 0.5], [628, 195, 13, 0.505], [614, 222, 8, 0.51]]), 10)), tube(spline(S.pts([[684, 160, 14, 0.5], [692, 185, 12, 0.5], [695, 206, 8, 0.505]]), 10)));

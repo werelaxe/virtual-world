@@ -1,0 +1,18 @@
+{
+  "name": "nymphs-left",
+  "title": "Морские нимфы, несущие сферу, у ворот Адмиралтейства, группа слева от арки (Ф. Ф. Щедрин, пудостский камень, 1812-1813)",
+  "source": "Clay in code, made for this project: scripts/monuments/nymphs-left.js. scripts/monuments/cast.sh nymphs-left <this file> 8.4 --parts=all",
+  "height": 2.451,
+  "floor": 0.5,
+  "folds": 0.8,
+  "bounce": 0.35,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "head-front", "box": [-0.05, 1.42, 0.42, 0.22, 1.79, 0.72], "tris": {"near": 4200, "lite": 1800, "mid": 260, "far": 16}},
+    {"name": "head-left", "box": [-0.6, 1.46, -0.22, -0.34, 1.78, 0.08], "tris": {"near": 3800, "lite": 1600, "mid": 230, "far": 14}},
+    {"name": "head-right", "box": [0.38, 1.44, -0.33, 0.66, 1.8, -0.02], "tris": {"near": 3800, "lite": 1600, "mid": 230, "far": 14}},
+    {"name": "globe", "box": [-0.47, 1.98, -0.47, 0.56, 2.47, 0.56], "tris": {"near": 2600, "lite": 1300, "mid": 340, "far": 60}}
+  ],
+  "fine": ["head-front", "head-left", "head-right"],
+  "levels": {"near": 36000, "lite": 15500, "mid": 3400, "far": 280}
+}

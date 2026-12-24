@@ -1,15 +1,13 @@
 /**
  * The bronze that stands on St Isaac's (I. Vitali, 1841-1846, electroplated and cast): the angels with the gas lamps on the corners of the
- * attic, the evangelists on the tops of the four pediments, the apostles on their ends and the angels of the balustrade over the colonnade.
+ * attic, the eight that stand below them against the attic, the evangelists on the tops of the four pediments, the apostles on their ends and the angels of the balustrade over the colonnade.
  * Metres of the original.
  */
-import { settle, body, clad, limb, ellipsoid, union, add, intersect, side, move, scale, lathe, slab, staff, cone, box, torus, sphere, roll, hanging, V, M3, D, hash, noise3, flipX, offset } from '../lib/roof.js';
-import { pinned, folded as fold, soaring, cloaked } from '../../chariots/lib/lady.js';
+import { settle, limb, ellipsoid, union, add, intersect, side, move, scale, lathe, slab, staff, cone, box, torus, sphere, hanging, V, M3, D, flipX } from '../lib/roof.js';
+import { arched, closed, pinned } from '../lib/wings.js';
 import { saint } from '../lib/saint.js';
 
-export async function build({ part = 'lamp' } = {}) { return { lamp, matthew, john, mark, luke, peter, paul, andrew, elder, watch, guard }[part](); }
-/** A folded wing, its feathers thick enough for a figure that is seen from the street 30 m below. */
-const folded = (o) => offset(fold(o), 0.009);
+export async function build({ part = 'lamp' } = {}) { return { lamp, matthew, john, mark, luke, peter, paul, andrew, elder, watch, guard, passion, gospel }[part](); }
 /** The seated evangelists and the standing apostles are of one size: 3.5 m if they all stood. */
 const EV = 1.95;
 const book = (c, w, h, R, t = 0.035) => box(c, [w / 2, h / 2, t], 0.008, R);
@@ -21,10 +19,9 @@ function kneeler() {
     up: [0, 1, 0.08], arms: { L: { at: [0.1, 1.42, 0.44], hint: [0.9, -0.5, 0], dir: [-0.2, 1, 0.3], back: [0.7, 0, -0.6] }, R: { at: [-0.12, 1.02, 0.5], hint: [-0.9, -0.5, 0], dir: [0.2, 0.5, 0.8], back: [-0.8, 0, -0.5] } },
   });
   const train = hanging([b.at, V.add(b.at, [0.15, 0.06, -0.12]), V.add(b.at, [0, 0.12, -0.19]), V.add(b.at, [-0.15, 0.06, -0.12])].slice(1), [[0.36, 0.02, -0.5], [0, 0.02, -0.78], [-0.36, 0.02, -0.5]], { n: 6, amp: 0.05, seed: 3, thick: 0.05 });
-  const w = soaring({ len: 1.02, thick: 0.02 }), sh = (s) => V.add(b.neck, [0.09 * s, -0.08, -0.13]);
-  // from the shoulder up over the head, then the long feathers sweep out and down behind
-  const wl = pinned(folded({ len: 1.1, wide: 0.36 }), V.add(sh(1), [0, 0.1, 0]), [0.32, 0.72, 0.62], [0.72, 0.1, -0.75], 1.18), wr = pinned(folded({ len: 1.1, wide: 0.36 }), V.add(sh(-1), [0, 0.1, 0]), [-0.32, 0.72, 0.62], [-0.72, 0.1, -0.75], 1.18);
-  void w;
+  const sh = (s) => V.add(b.neck, [0.09 * s, -0.08, -0.15]);
+  // the arm of the wing goes up beside the head in a high arch, then the long feathers sweep out and down behind, near to the plinth
+  const W = (s) => pinned(arched({ len: 1.0, wide: 0.52 }), sh(s), [0.42 * s, 1, 0.1], [0.62 * s, 0.12, -0.8], 1.3), wl = W(1), wr = W(-1);
   return add(f, [[train, 0.02], [wl, 0.02], [wr, 0.02]]);
 }
 function lamp() {
@@ -48,7 +45,7 @@ function matthew() {
     pose: 'stand', female: true, hair: 'long', mantle: 'none', sleeve: 0.45, low: 0.12, seed: 6, at: [0, 1.0, 0], up: [0.08, 1, 0.16], front: [0, 0, 1], legs: { L: { ankle: [0.1, 0.16, -0.1], bend: 40, toe: [0.1, -0.5, 1] }, R: { ankle: [-0.1, 0.32, -0.3], front: [-0.1, 0, 1], bend: 50, toe: [0, -0.9, 0.5] } }, head: { look: [0.45, -0.42, 0.9] },
     arms: { R: { at: [-0.26, 2.05, 0.12], hint: [-0.9, 0.2, 0.2], dir: [0.12, 1, 0], back: [-0.4, 0, -0.9] }, L: { at: [0.46, 1.42, 0.36], hint: [0.5, 0.2, -0.8], dir: [0.8, -0.3, 0.4], back: [0, 0.8, -0.3] } },
   });
-  const W = (s) => pinned(folded({ len: 1.2, wide: 0.34 }), V.add(g.b.neck, [0.07 * s, 0.02, -0.12]), [0.3 * s, 0.94, 0.05], [0.55 * s, 0.12, -0.85], 1.1), point = cone(V.mad([-0.25, 2.12, 0.12], [0.1, 1, 0], 0.02), [-0.235, 2.26, 0.12], 0.014, 0.012);
+  const W = (s) => pinned(arched({ len: 1.05, wide: 0.42 }), V.add(g.b.neck, [0.07 * s, -0.05, -0.14]), [0.3 * s, 0.94, -0.1], [0.5 * s, 0.05, -0.88], 1.12), point = cone(V.mad([-0.25, 2.12, 0.12], [0.1, 1, 0], 0.02), [-0.235, 2.26, 0.12], 0.014, 0.012);
   const angel = move(add(g.f, [[W(1), 0.02], [W(-1), 0.02], [point, 0.008]]), M3.rotY(48), [-0.45, 0.02, -0.12]);
   const rock = union(0.05, box([0.12, 0.26, -0.1], [0.27, 0.26, 0.24], 0.02), ellipsoid([-0.15, 0.1, -0.05], [0.42, 0.2, 0.3]));
   return settle(union(0.012, f, angel, intersect(rock, side([0, 0, 0], [0, -1, 0])), slab(1.25, 0.12, 0.92, [-0.05, 0.02, 0.05])), EV, [0, 0.1, 0]);
@@ -56,8 +53,8 @@ function matthew() {
 
 /** The eagle on its block: breast out, head thrown up to the saint, the wings half open, their joints high, the feathers sweeping back below its feet. */
 function eagle() {
-  const w = folded({ len: 0.85, wide: 0.3 });
-  return union(0.02, ellipsoid([0, 0.3, 0.02], [0.13, 0.22, 0.14], M3.rotX(-14)), ellipsoid([0, 0.5, 0.05], [0.085, 0.14, 0.09]), ellipsoid([0.02, 0.63, 0.07], [0.058, 0.06, 0.075], M3.rotX(-24)), limb([[0.03, 0.66, 0.12, 0.034], [0.05, 0.69, 0.18, 0.024], [0.055, 0.665, 0.205, 0.008]]), ...[1, -1].map((s) => pinned(w, [0.08 * s, 0.42, 0.0], [0.5 * s, 0.86, 0.1], [0.86 * s, -0.15, -0.5], 0.85)), ...[1, -1].map((s) => cone([0.075 * s, 0.2, 0.05], [0.08 * s, 0.02, 0.07], 0.06, 0.035)), ellipsoid([0, 0.02, -0.16], [0.09, 0.22, 0.05], M3.rotX(26)));
+  const w = arched({ len: 0.62, wide: 0.4 });
+  return union(0.02, ellipsoid([0, 0.3, 0.02], [0.13, 0.22, 0.14], M3.rotX(-14)), ellipsoid([0, 0.5, 0.05], [0.085, 0.14, 0.09]), ellipsoid([0.02, 0.63, 0.07], [0.058, 0.06, 0.075], M3.rotX(-24)), limb([[0.03, 0.66, 0.12, 0.034], [0.05, 0.69, 0.18, 0.024], [0.055, 0.665, 0.205, 0.008]]), ...[1, -1].map((s) => pinned(w, [0.08 * s, 0.4, 0.0], [0.4 * s, 0.9, 0.1], [0.8 * s, -0.05, -0.55], 0.85)), ...[1, -1].map((s) => cone([0.075 * s, 0.2, 0.05], [0.08 * s, 0.02, 0.07], 0.06, 0.035)), ellipsoid([0, 0.02, -0.16], [0.09, 0.22, 0.05], M3.rotX(26)));
 }
 /** St John: young, long hair, the face turned to the eagle at his right hand, that arm lifted to heaven; a scroll over the other knee. */
 function john() {
@@ -127,7 +124,35 @@ function guard() {
   return withWings(g, 0.8);
 }
 function withWings(g, open) {
-  const W = (s) => pinned(folded({ len: 0.95, wide: 0.3 }), V.add(g.b.neck, [0.06 * s, 0.02, -0.12]), [0.25 * s, 0.95, 0], [open * s, 0.12, -0.75], 1.05);
+  const W = (s) => pinned(arched({ len: 0.86, wide: 0.4 }), V.add(g.b.neck, [0.06 * s, -0.05, -0.14]), [0.25 * s, 0.95, -0.05], [open * s, 0.08, -0.75], 1.05);
   return settle(union(0.01, add(g.f, [[W(1), 0.02], [W(-1), 0.02]]), slab(0.66, 0.1, 0.6, [0, 0.03, 0])), 1.88, [0, 0.07, 0]);
 }
-void [body, clad, roll, noise3, hash, cloaked];
+
+/** The angels that stand in pairs at the corners of the attic, their closed wings against the wall: one with the crown of thorns and a palm branch ... */
+function passion() {
+  const c = [-0.34, 1.68, 0.26], thorns = [];
+  for (let i = 0; i < 3; i++) thorns.push(torus(c, 0.085 + 0.012 * i, 0.021, M3.mul(M3.rotX(70 + 14 * i), M3.rotY(18 * (i - 1)))));
+  for (let i = 0; i < 12; i++) { const a = i * 30 * D, d = [Math.cos(a), Math.sin(a), i % 2 ? 0.5 : -0.4]; thorns.push(cone(V.mad(c, d, 0.085), V.mad(c, d, 0.165), 0.018, 0.006)); }
+  const palm = [limb([[0.36, 0.86, 0.22, 0.014], [0.36, 1.2, 0.24, 0.013], [0.44, 1.55, 0.2, 0.01]])];
+  for (let i = 0; i < 9; i++) { const y = 1.12 + 0.055 * i, s = i % 2 ? 1 : -1, x = 0.37 + 0.06 * (i / 8); palm.push(limb([[x, y, 0.23, 0.012], [x + 0.07 * s, y + 0.1, 0.25, 0.022], [x + 0.1 * s, y + 0.24, 0.24, 0.006]])); }
+  const g = saint({
+    pose: 'stand', female: true, hair: 'curls', mantle: 'L', noFall: true, hem: 0.62, sleeve: 0.35, seed: 21, head: { look: [-0.12, 0.05, 1] },
+    arms: { R: { at: [-0.32, 1.52, 0.26], hint: [-0.7, -0.8, 0], dir: [0, 1, 0.1], back: [-0.4, 0, -0.9], kind: 'grip' }, L: { at: [0.36, 0.9, 0.2], hint: [0.7, 0.1, -0.7], dir: [0, -0.9, 0.4], back: [1, 0, 0], kind: 'grip' } },
+    props: [union(0.006, ...thorns), union(0.004, ...palm)],
+  });
+  return pinnedToWall(g);
+}
+/** ... the other with a great bound book on the hip. */
+function gospel() {
+  const R = M3.mul(M3.rotY(-14), M3.rotZ(6)), at = [0.36, 0.98, 0.28];
+  const g = saint({
+    pose: 'step', female: true, hair: 'long', mantle: 'R', hem: 0.5, sleeve: 0.6, seed: 23, head: { look: [0.45, -0.12, 1] },
+    arms: { L: { at: [0.42, 0.88, 0.24], hint: [0.9, 0, -0.6], dir: [-0.5, 0.2, 0.6], back: [0.8, -0.4, 0.2], kind: 'grip' }, R: { at: [-0.05, 1.24, 0.24], hint: [-0.9, -0.5, 0], dir: [0.7, 0.5, 0.2], back: [-0.2, 0, 1] } },
+    props: [union(0.004, book(at, 0.32, 0.42, R, 0.045), torus(V.add(at, M3.apply ? M3.apply(R, [0, 0, 0.045]) : [0, 0, 0.045]), 0.07, 0.012, M3.mul(R, M3.rotX(90))))],
+  });
+  return pinnedToWall(g);
+}
+function pinnedToWall(g) {
+  const W = (s) => pinned(closed({ len: 1.32, wide: 0.3 }), V.add(g.b.neck, [0.06 * s, -0.02, -0.13]), [0.12 * s, 0.98, 0], [0.95 * s, -0.1, -0.12], 1.08);
+  return settle(union(0.01, add(g.f, [[W(1), 0.02], [W(-1), 0.02]]), slab(0.78, 0.12, 0.62, [0, 0.03, 0])), 2.0, [0, 0.08, 0]);
+}

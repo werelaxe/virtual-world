@@ -6,7 +6,8 @@
  * run of the ring becomes a front of 4.2 m bays, and the class of the run decides its order. Faces of projecting
  * blocks get a three-quarter column between every pair of windows and clusters at their corners; recessed walls
  * get one on every second pier; the Great Courtyard repeats the scheme with pilasters; the four small courtyards
- * are plain. Heights (dossier, [E] split of the sourced 23.5 m): plinth to 1.2; rusticated ground floor with
+ * are plain. The rhythm of windows, columns and gables of every front is in `winter-palace/plan.js`, the gables, the telegraph tower and
+ * the flag in `winter-palace/gables.js`; three steps of the outline are porches of one storey with a balcony. Heights (dossier, [E] split of the sourced 23.5 m): plinth to 1.2; rusticated ground floor with
  * white Ionic columns (D 0.7, H 6.4) to their entablature 7.6–9.2; first and second floors bound by Composite
  * columns (D 1.0, H 10.4) to 19.6; main entablature broken forward over every column to 22.3; balustrade to 23.5
  * with dark copper statues and vases on the pedestals over the columns (models of their own, winter-palace-roof-*.js); a low green roof with white chimneys; the
@@ -18,6 +19,8 @@
  */
 import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, area2, cutRing, notchedPanel, archReveal, inside } from '../../../world/landmark/ext/palace-square/classic.js';
 import { windowParts, gate, chimney } from './winter-palace/parts.js';
+import { H, GATE, layout, splitPorches, groups, gablesOf, postsOf } from './winter-palace/plan.js';
+import { gable, clockGable, telegraph } from './winter-palace/gables.js';
 
 /** A run of the outer ring the public never sees from the ground: the east front behind the Small Hermitage. */
 const hiddenRun = (mx, mz, deg) => mx > 66 && mz > -80 && mz < 78 && Math.abs(deg) > 30;
@@ -37,65 +40,10 @@ export const meta = {
 };
 
 const WALL = '#9CC4B4', TRIM = '#F4F1E8', ORN = '#C2A15A', ROOF = '#6B8076';
-/** Levels, metres above the pavement. */
-const H = { plinth: 1.2, g1: 7.6, e1: 9.2, band: 15.8, top: 19.6, cor: 22.3, bal: 23.5 };
 /** Windows: width, height, sill. */
 const W = { g: { w: 1.6, h: 3.0, sill: 2.4 }, f: { w: 1.7, h: 4.6, sill: 10.1 }, s: { w: 1.6, h: 2.6, sill: 16.35 } };
-const BAY = 4.25;
 const LOW = { order: 'ionic', h: H.g1 - H.plinth, d: 0.7 };
 const UP = { order: 'composite', h: H.top - H.e1, d: 1.0 };
-/** The gates: three arches 4.8 m wide, 7 m to the crown, in bays of 7.2 m on the axis of the square front. */
-const GATE = { bay: 7.2, w: 4.8, h: 7.0 };
-
-/* ---------------------------------------------------------------------------------------------- layout */
-
-/**
- * Bays and column positions of one straight run of the ring.
- * Returns `{ bays: [{ x, w, kind }], cols: [{ x, kind }] }` in metres from the run's left end; `kind` of a column:
- * `'full'` (three-quarter column), `'flat'` (pilaster).
- */
-function layout(e, court, special) {
-  const len = e.len;
-  if (e.cls === 'return') {
-    const cols = [];
-    if (!court && len >= 2.4 && (e.convexA || e.convexB)) cols.push({ x: len / 2, kind: 'full' });
-    return { bays: [], cols };
-  }
-  const front = e.cls === 'front';
-  const mA = e.convexA ? (front ? 2.1 : 1.7) : 1.0;
-  const mB = e.convexB ? (front ? 2.1 : 1.7) : 1.0;
-  const bays = [];
-  if (special === 'gate') {
-    const mid = len / 2, gw = 3 * GATE.bay;
-    const side = (mid - gw / 2 - mA);
-    const ns = Math.max(1, Math.round(side / BAY)), bw = side / ns;
-    for (let i = 0; i < ns; i++) bays.push({ x: mA + (i + 0.5) * bw, w: bw, kind: 'win' });
-    for (let i = -1; i <= 1; i++) bays.push({ x: mid + i * GATE.bay, w: GATE.bay, kind: 'gate' });
-    for (let i = 0; i < ns; i++) bays.push({ x: mid + gw / 2 + (i + 0.5) * bw, w: bw, kind: 'win' });
-  } else {
-    const run = len - mA - mB;
-    const nb = special === 'jordan' ? 3 : Math.max(1, Math.round(run / BAY));
-    const bw = run / nb;
-    for (let i = 0; i < nb; i++) bays.push({ x: mA + (i + 0.5) * bw, w: bw, kind: special === 'jordan' ? 'door' : 'win' });
-  }
-  // boundaries between bays and at both ends of the run
-  const bounds = [bays[0].x - bays[0].w / 2, ...bays.map((b) => b.x + b.w / 2)];
-  const cols = [];
-  const kindFor = () => (court && !front ? 'flat' : 'full');
-  bounds.forEach((x, j) => {
-    const end = j === 0 || j === bounds.length - 1;
-    if (front || special) cols.push({ x, kind: kindFor() });
-    else if (j % 2 === 1 && !end) cols.push({ x, kind: kindFor() });
-    else if (end && ((j === 0 && e.convexA) || (j > 0 && e.convexB))) cols.push({ x, kind: kindFor() });
-  });
-  // clusters at the convex corners of projecting blocks
-  if (!court || front) {
-    if (e.convexA && (front || e.cls === 'step')) cols.unshift({ x: 0.62, kind: 'full', corner: true });
-    if (e.convexB && (front || e.cls === 'step')) cols.push({ x: len - 0.62, kind: 'full', corner: true });
-  }
-  return { bays, cols };
-}
-
 /* ----------------------------------------------------------------------------------------------- build */
 
 export function build(k, env) {
@@ -103,7 +51,8 @@ export function build(k, env) {
   const M = k.M;
   const K = k.KIND;
   const o = env.outline(-69424);
-  const outer = o.ring;
+  // three steps of the outline are porches of one storey: the walls run on behind them
+  const { ring: outer, porches } = splitPorches(o.ring);
   const holes = o.holes.slice();
   const areas = holes.map((h) => Math.abs(area2(h)));
   const mainIdx = areas.indexOf(Math.max(...areas));
@@ -124,8 +73,9 @@ export function build(k, env) {
   const winShow = g.far ? null : windowParts(k, g, W, mat, false);
   const winSide = g.far ? null : windowParts(k, g, W, mat, true);
   const colParts = {};
-  const colPart = (tier, kind) => {
-    const key = tier + kind;
+  // round enough for the fronts; the courtyard has a coarser cut of the same column
+  const colPart = (tier, kind, side) => {
+    const key = tier + kind + (side ? 'c' : '');
     if (!colParts[key]) {
       const spec = tier === 'low' ? LOW : UP;
       g.push().mat(mat.trim);
@@ -133,7 +83,7 @@ export function build(k, env) {
         if (kind === 'flat') {
           pilaster(k, p, { h: spec.h, w: spec.d, proj: spec.d * 0.16, leafy: spec.order !== 'ionic', capMat });
         } else {
-          column(k, p, { ...spec, stand: spec.d * 0.3, capMat });
+          column(k, p, { ...spec, stand: spec.d * 0.3, capMat, segments: side && p.near ? 6 : undefined });
         }
       });
       g.pop();
@@ -157,7 +107,10 @@ export function build(k, env) {
   const lowProf = entProfile(H.e1 - H.g1, 0.42, g.mid);
   const upProf = entProfile(H.cor - H.top, 1.0, g.mid);
   const lowRes = entProfile(H.e1 - H.g1, 0.42, true);
-  const upRes = entProfile(H.cor - H.top, 1.0, true);
+  // the block over a column: architrave, frieze and a cornice that comes out in three steps
+  const uh = H.cor - H.top, upRes = g.mid ? entProfile(uh, 1.0, true) : [[0, 0], [0.05, 0], [0.05, 0.24], [0.13, 0.28], [0.13, 0.31], [0.04, 0.32], [0.04, 0.57], [0.12, 0.6], [0.12, 0.64], [0.33, 0.66], [0.33, 0.73], [0.65, 0.76], [0.65, 0.82], [0.98, 0.85], [0.98, 0.93], [1.06, 1], [0, 1]].map(([q, y]) => [q, y * uh]);
+  // the sheet iron on the cornice: a green line along every edge
+  const sheet = [[1.05, -0.03], [1.12, 0.04], [0.1, 0.1]];
 
   /** world x of the three gate arches, on the square front and on the courtyard side of the passage */
   const gateX = { outer: [], court: [] };
@@ -172,9 +125,9 @@ export function build(k, env) {
       const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
       let special = null;
       if (e.cls !== 'return' && e.len > 60 && Math.abs(mx + 5) < 8 && (mz > 60 || (!isCourt && mz > 80))) special = 'gate';
-      if (!isCourt && e.cls === 'front' && e.len > 18 && e.len < 30 && mz < -85) special = 'jordan';
       const side = isCourt || hiddenRun(mx, mz, e.deg);
-      const L = layout(e, side, special);
+      const L = layout(e, isCourt ? 'great' : side, special);
+      if (!isCourt) hideBehind(e, L);
       if (special === 'gate') {
         gateEdge = e.i;
         for (const b of L.bays) {
@@ -200,6 +153,8 @@ export function build(k, env) {
     k.sweep(g, { path: ringE, closed: true, y: H.g1, profile: lowProf });
     if (g.near) k.sweep(g, { path: ringE, closed: true, y: H.band - 0.22, profile: [[0, 0], [0.08, 0], [0.08, 0.16], [0.12, 0.22], [0, 0.22]] });
     k.sweep(g, { path: ringE, closed: true, y: H.top, profile: upProf });
+    g.mat(mat.roof).flood(0.2);
+    k.sweep(g, { path: ringE, closed: true, y: H.cor, profile: sheet });
     g.pop();
   };
 
@@ -207,8 +162,13 @@ export function build(k, env) {
   const drawEdge = (e, L, isCourt, side) => {
     const len = e.len;
     const win = side ? winSide : winShow;
+    const low = e.low, tall = !low;
     /* walls */
     if (g.far) {
+      if (low) {
+        g.push().mat(mat.wall); g.quad([0, 0, 0], [len, 0, 0], [len, H.g1, 0], [0, H.g1, 0]); g.mat(mat.trim); g.quad([0, H.g1, 0.3], [len, H.g1, 0.3], [len, H.e1 + 1, 0.3], [0, H.e1 + 1, 0.3]); g.pop();
+        return;
+      }
       // two bands of shader windows and the white cornice
       const nb = L.bays.length;
       const storey = (k0, y0, y1, rows, w, m) => {
@@ -267,19 +227,21 @@ export function build(k, env) {
     if (!arches.length && !doors.length) k.wallOpenings(g, { x0: 0, y0: H.plinth, w: len, h: H.g1 - H.plinth, holes: gHoles, depth: 0 });
     g.pop();
     // upper floors
+    if (tall) {
     g.push().mat(mat.wall);
     k.wallOpenings(g, { x0: 0, y0: H.e1, w: len, h: H.band - H.e1, holes: holes(W.f.sill, W.f.w, W.f.h, 'round', 0, L.bays), depth: 0 });
     k.wallOpenings(g, { x0: 0, y0: H.band, w: len, h: H.top - H.band, holes: holes(W.s.sill, W.s.w, W.s.h, 'segment', 0.45, L.bays), depth: 0 });
     g.pop();
+    }
     /* windows, doors */
-    for (const b of L.bays) {
+    for (const b of tall ? L.bays : []) {
       if (b.kind === 'win') g.put(win.ground, b.x, W.g.sill, 0);
       g.put(win.first, b.x, W.f.sill, 0);
       g.put(win.second, b.x, W.s.sill, 0);
     }
     for (const d of doors) {
       g.push().mat(mat.wall);
-      k.door(g, { w: d.w, h: d.top - H.plinth, head: 'round', x: d.x, y: H.plinth, z: -0.5, reveal: 0, leaves: 2, panels: [2, 4], transom: 1.3, surround: false });
+      k.door(g, { w: d.w, h: d.top - H.plinth, head: 'round', x: d.x, y: H.plinth, z: -0.5, reveal: 0, leaves: 2, panels: [2, 4], transom: 1.3, surround: false, mat: k.mat(K.wood, '#2F6B58') });
       g.pop();
       if (g.near) {
         g.push().mat(mat.orn);
@@ -304,24 +266,69 @@ export function build(k, env) {
     /* the order */
     const lowD = LOW.d * 0.3 + LOW.d * 0.43, upD = UP.d * 0.3 + UP.d * 0.43;
     for (const c of L.cols) {
-      g.put(colPart('low', c.kind), c.x, H.plinth, 0);
-      g.put(colPart('up', c.kind), c.x, H.e1, 0);
-      if (c.kind === 'full') {
-        if (pedestalPart) g.put(pedestalPart, c.x, 0, 0);
-        if (g.near) {
-          g.push().mat(mat.trim);
-          ressaut(k, g, { x: c.x, w: LOW.d * 1.28 + 0.24, dz: lowD, y: H.g1, prof: lowRes });
-          ressaut(k, g, { x: c.x, w: UP.d * 1.42 + 0.24, dz: upD, y: H.top, prof: upRes });
-          g.pop();
-        }
+      if (!c.behind) {
+        g.put(colPart('low', c.kind, side), c.x, H.plinth, 0);
+        if (c.kind === 'full' && pedestalPart) g.put(pedestalPart, c.x, 0, 0);
       }
+      if (tall) g.put(colPart('up', c.kind, side), c.x, H.e1, 0);
     }
-    /* the balustrade; the statues and vases on its posts are models of their own (winter-palace/roof.js) */
-    const posts = L.cols.filter((c) => c.kind === 'full').map((c) => c.x);
+    // the entablature breaks forward over every column, over two that stand close in one piece
+    const G = tall ? gablesOf(L) : [];
+    for (const p of groups(L)) {
+      const s = p.b - p.a;
+      g.push().mat(mat.trim);
+      if (g.near && !L.cols.some((c) => c.behind && c.x === p.a)) ressaut(k, g, { x: p.x, w: s + LOW.d * 1.28 + 0.24, dz: lowD, y: H.g1, prof: lowRes });
+      if (tall) {
+        ressaut(k, g, { x: p.x, w: s + UP.d * 1.42 + 0.24, dz: upD, y: H.top, prof: upRes });
+        g.mat(mat.roof).flood(0.2);
+        if (!side) ressaut(k, g, { x: p.x, w: s + UP.d * 1.42 + 0.24, dz: upD, y: H.cor, prof: sheet });
+      }
+      g.pop();
+    }
+    /* the gables; the figures on them are models of their own (winter-palace/roof.js) */
+    for (const q of G) {
+      g.push().at(q.x, H.cor + q.up, 0);
+      if (q.kind === 'clock') clockGable(k, g, q, mat); else gable(k, g, q, mat);
+      g.pop();
+    }
+    /* the balustrade; the statues and vases on its posts are models of their own too */
+    const posts = tall && !isCourt ? postsOf(L) : [], y = tall ? H.cor : H.e1, cuts = [0, ...G.flatMap((q) => [q.x - q.w / 2 + 0.1, q.x + q.w / 2 - 0.1]), len];
     g.push().mat(mat.trim);
-    balustradeRun(k, g, { x0: 0, x1: len, y: H.cor, h: H.bal - H.cor, posts: isCourt ? [] : posts, bal: side ? null : bal, inset: 0.05, pitch: 0.42, postZ: 0.45, postD: 1.3 });
+    for (let i = 0; i < cuts.length; i += 2) balustradeRun(k, g, { x0: cuts[i], x1: cuts[i + 1], y, h: H.bal - H.cor, posts: low ? groups(L).map((p) => ({ x: p.x, w: p.w })) : posts, bal: side ? null : bal, inset: 0.05, pitch: 0.48, postZ: low ? undefined : 0.45, postD: low ? 0.7 : 1.3 });
+    if (g.near) { g.mat(mat.wall); for (const p of posts) g.quad([p.x - p.w / 2 + 0.24, y + 0.3, 1.106], [p.x + p.w / 2 - 0.24, y + 0.3, 1.106], [p.x + p.w / 2 - 0.24, y + 1.0, 1.106], [p.x - p.w / 2 + 0.24, y + 1.0, 1.106]); }
     g.pop();
   };
+
+  /** Windows and columns of the ground floor that a porch covers are left out. */
+  const hideBehind = (e, L) => {
+    for (const p of porches) {
+      const at = (q) => (q[0] - e.a[0]) * e.dx + (q[1] - e.a[1]) * e.dz, off = Math.abs((p[0][0] - e.a[0]) * -e.dz + (p[0][1] - e.a[1]) * e.dx);
+      if (off > 0.6 || at(p[0]) < 0 || at(p[3]) > e.len) continue;
+      for (const b of L.bays) if (b.x > at(p[0]) && b.x < at(p[3])) b.kind = 'up';
+      for (const c of L.cols) if (c.x > at(p[0]) - 0.3 && c.x < at(p[3]) + 0.3) c.behind = true;
+    }
+  };
+
+  /* the porches: a door in an arch between coupled columns, over it a balcony; three doors at the Jordan entrance */
+  for (const p of porches) {
+    const E = ringEdges(p).filter((e) => e.i < 3);
+    for (const e of E) {
+      e.low = true;
+      const n = e.len > 15 ? 3 : 1, m = e.len / 2, front = e.i === 1, pitch = 6.4;
+      const L = { bays: front ? Array.from({ length: n }, (_, i) => ({ x: m + (i - (n - 1) / 2) * pitch, w: 4, kind: 'door' })) : [], cols: [] };
+      const xs = front ? (n === 1 ? [0.55, 1.5, e.len - 1.5, e.len - 0.55] : [0.6, 1.7, m - pitch / 2 - 0.55, m - pitch / 2 + 0.55, m + pitch / 2 - 0.55, m + pitch / 2 + 0.55, e.len - 1.7, e.len - 0.6]) : [0.75, e.len - 0.75];
+      L.cols = xs.map((x) => ({ x, kind: 'full' }));
+      g.push().at(e.a[0], 0, e.a[1]).rotY(e.deg);
+      drawEdge(e, L, false, false);
+      if (front && g.near) { g.mat(mat.orn); g.ball({ rx: 1.0, ry: 0.75, rz: 0.2, x: m, y: H.g1 + 0.75, z: 0.5, segments: 9, rings: 5 }); for (const s of [-1, 1]) g.ball({ rx: 0.5, ry: 0.3, rz: 0.15, x: m + s * 1.15, y: H.g1 + 0.6, z: 0.45, segments: 6, rings: 4 }); }
+      g.pop();
+    }
+    g.push().mat(mat.trim);
+    if (!g.far) { k.sweep(g, { path: p, y: H.g1, profile: lowProf, caps: true }); g.mat(mat.plinth); k.sweep(g, { path: p, y: 0, profile: [[0.12, 0], [0.12, H.plinth - 0.2], [0.18, H.plinth - 0.12], [0.18, H.plinth], [0, H.plinth]], caps: true }); }
+    g.mat(mat.roof).flood(0.2);
+    g.face(p.map((q) => [q[0], H.e1 + 0.02, q[1]]));
+    g.pop();
+  }
 
   /* ------------------------------------------------------------------------------------------ the rings */
   facadeRing(outer, false);
@@ -381,7 +388,7 @@ export function build(k, env) {
     let n = 0;
     for (const e of edges) {
       if (e.len < 14) continue;
-      const m = Math.floor(e.len / 21);
+      const m = Math.floor(e.len / 15);
       for (let i = 0; i < m; i++) {
         const t = (i + 0.5 + ((n * 0.37) % 0.3)) / m;
         const px = e.a[0] + (e.b[0] - e.a[0]) * t, pz = e.a[1] + (e.b[1] - e.a[1]) * t;
@@ -390,10 +397,14 @@ export function build(k, env) {
         const p = [px - nx * d, pz - nz * d];
         n++;
         if (!inside(p, outer) || holes.some((h) => inside(p, h))) continue;
-        chimney(k, g, M, p[0], H.cor + 1.4, p[1], e.deg);
+        chimney(k, g, M, p[0], H.cor + 1.4, p[1], e.deg, { ...mat, n });
       }
     }
   }
+
+  g.push().at(-106.6, H.cor + 0.6, -59.6);
+  telegraph(k, g, mat, M);
+  g.pop();
 
   /* ------------------------------------------------------------------------- the Great Church dome */
   const DX = 65.9, DZ = 72.5, roofTop = H.cor + 1.5;
@@ -439,7 +450,8 @@ export function build(k, env) {
  */
 export function collision(c, env) {
   const o = env.outline(-69424);
-  const ring = o.ring;
+  const { ring, porches } = splitPorches(o.ring);
+  for (const p of porches) { for (let i = 0; i < 3; i++) c.wall(p[i], p[i + 1], 0, H.e1 + 1.2); c.floor(p, H.e1); }
   // kit-order rings (the outer one and the courtyards seen from inside): walls block from the outside
   const walls = (r, minZ) => {
     const n = r.length;

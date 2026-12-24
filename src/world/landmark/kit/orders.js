@@ -48,8 +48,8 @@ function leaf(g, w, h, out) {
   g.quad(d, c, e, f);
   // the turned-over tip and its underside
   const t0 = [w * 0.16, h * 0.86, out * 1.12], t1 = [-w * 0.16, h * 0.86, out * 1.12];
-  g.quad(f, e, t0, t1);
-  g.quad(t1, t0, [w * 0.3, h * 0.72, out * 0.35], [-w * 0.3, h * 0.72, out * 0.35]);
+  g.quad(t1, t0, e, f);
+  g.quad([-w * 0.3, h * 0.72, out * 0.35], [w * 0.3, h * 0.72, out * 0.35], t0, t1);
 }
 
 function capital(g, name, O, d, rTop, capH, segs) {

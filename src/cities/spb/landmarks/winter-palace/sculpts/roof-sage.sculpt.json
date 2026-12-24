@@ -1,0 +1,33 @@
+{
+  "name": "roof-sage",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): старец со свитком",
+  "source": "scripts/monuments/roof/winter.js, part sage (node scripts/monuments/roof/bake.mjs roof-sage)",
+  "height": 3.082,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.244,
+        2.576,
+        -0.248,
+        0.323,
+        3.142,
+        0.319
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 27,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 175,
+    "far": 18
+  }
+}

@@ -36,6 +36,7 @@ const FILES = [
   { dir: ROS, name: 'rostrum-boar', clay: 'rostrum', near: 7700, lite: 3400, mid: 910, far: 100 },
   { dir: ROS, name: 'rostrum-mask', clay: 'rostrum', near: 6700, lite: 3000, mid: 810, far: 90 },
   { dir: NYM, name: 'nymphs', clay: 'nymphs', near: 36500, lite: 15800, mid: 3500, far: 285 },
+  { dir: NYM, name: 'nymphs-left', clay: 'nymphs-left', near: 36500, lite: 15800, mid: 3500, far: 285 },
   { dir: NYM, name: 'trophies', clay: 'gate', near: 27500, lite: 11800, mid: 2700, far: 210, fine: true },
   { dir: NYM, name: 'fasces', clay: 'gate', near: 7100, lite: 3100, mid: 720, far: 45, fine: true },
   { dir: NYM, name: 'wreaths', clay: 'gate', near: 9100, lite: 3900, mid: 820, far: 45 },
@@ -92,10 +93,12 @@ describe('the porch of the New Hermitage', () => {
     expect(own.near.tris).toBeLessThan(295000);
     expect(own.mid.tris).toBeLessThan(28500);
     expect(own.far.tris).toBeLessThan(2500);
-    expect(house.near.tris).toBeLessThan(40000);
+    // the wall behind them has its pilasters, herms and artists: a street front of its own
+    expect(house.near.tris).toBeLessThan(140000);
+    expect(house.mid.tris).toBeLessThan(15000);
     expect(house.far.tris).toBeLessThan(2500);
-    // from Palace Square the two together cost less than the porch with its kit giants did (88 292)
-    expect(house.near.tris + own.mid.tris).toBeLessThan(88292);
+    // from Palace Square, where both show their mid level, the two together cost less than half of what the porch with its kit giants did (88 292)
+    expect(house.mid.tris + own.mid.tris).toBeLessThan(44000);
     // the hands lie on the beam, the wreaths touch it from below
     const top = P.floor + P.ped.h + P.ped.slab + 4.9;
     expect(own.near.bounds[4]).toBeGreaterThan(top - 0.05);
@@ -209,10 +212,10 @@ describe('the gate of the Admiralty', () => {
       expect(m.missing).toEqual([]);
       expect(m.bounds.every(Number.isFinite)).toBe(true);
       for (const x of X) {
-        const over = within(m, [x - 1.9, GATE.spring + 0.02, Z - 1.8, x + 1.9, 13, Z + 1.9]);
+        const over = within(m, [x - 1.9, GATE.spring + 0.02, Z - 1.8, x + 1.9, GATE.panel.y - 0.1, Z + 1.9]);
         expect(over.n, lod).toBeGreaterThan(lod === 'near' ? 30000 : lod === 'mid' ? 2500 : 200);
         expect(over.top, lod).toBeGreaterThan(GATE.spring + 4.8);
-        expect(over.top, lod).toBeLessThan(GATE.spring + 5.1);
+        expect(over.top, lod).toBeLessThan(GATE.spring + 5.4);
       }
     }
     expect(got.near).toBeLessThan(140000);

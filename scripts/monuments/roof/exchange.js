@@ -31,24 +31,28 @@ const horn = () => union(0.02, limb([[-0.5, 0.35, 0.1, 0.12], [-0.18, 0.2, 0.05,
 /** A steering oar with a volute at its head. */
 const rudder = (h = 3.9) => union(0.02, limb([[0, 0.1, 0, 0.12], [0, h * 0.55, 0, 0.12], [0.03, h * 0.92, 0, 0.1]]), box([0.12, h * 0.3, 0], [0.34, h * 0.29, 0.08], 0.05), torus([-0.07, h * 0.93, 0], 0.15, 0.075, M3.rotX(90)));
 
+/** Broader than the anatomy allows: the figure drawn out sideways and in depth. (The field stays a lower bound of the distance while both are over 1.) */
+const wide = (f, kx, kz = 1) => Object.assign((x, y, z) => f(x / kx, y, z / kz), { b: [f.b[0] * kx, f.b[1], f.b[2] * kz, f.b[3] * kx, f.b[4], f.b[5] * kz], slack: f.slack });
 const crowned = union(0.006, longHair(), torus([0, 0.085, -0.012], 0.1, 0.018), ...Array.from({ length: 9 }, (_, i) => { const a = i * 40 * D; return cone([0.1 * Math.sin(a), 0.08, 0.1 * Math.cos(a) - 0.012], [0.115 * Math.sin(a), 0.165, 0.115 * Math.cos(a) - 0.012], 0.024, 0.01); }));
+/** The god: measured on the photograph taken straight at him he sits 5 m high from his feet to the crown, his shoulders with the mantle 2.9 m wide, half as large again as the rivers. */
 function neptune() {
-  const god = figure({
-    pose: 'sit', dress: 'half', mantle: 'none', noFall: true, hair: crowned, beard: 0.17, seed: 5, low: 0.66, at: [0, 0.72, -0.12], up: [-0.02, 1, -0.02], head: { look: [-0.45, -0.05, 1], jaw: 1, size: 1.06 },
-    legs: { L: { knee: [0.26, 0.66, 0.36], ankle: [0.3, 0.1, 0.42], front: [0.4, 0, 1] }, R: { knee: [-0.24, 0.68, 0.36], ankle: [-0.18, 0.1, 0.26], front: [-0.2, 0, 1] } },
-    arms: both2({ at: [-0.78, 1.3, 0.18], hint: [-0.2, -1, 0], dir: [-1, 0.06, 0.1], back: [0, 1, 0.1] }, { at: [0.3, 1.86, 0.12], el: [0.38, 1.54, 0.02], hint: [1, -0.2, 0], dir: [-0.05, 1, 0.1], back: [0.8, 0, -0.4], kind: 'grip' }),
+  const god = wide(figure({
+    pose: 'sit', dress: 'half', mantle: 'none', noFall: true, hair: crowned, beard: 0.2, seed: 5, low: 0.66, girth: 4.2, at: [0, 0.76, -0.1], up: [-0.02, 1, 0.03], head: { look: [-0.42, -0.08, 1], jaw: 1, size: 1.12 },
+    legs: { L: { knee: [0.22, 0.68, 0.36], ankle: [0.3, 0.1, 0.44], front: [0.4, 0, 1] }, R: { knee: [-0.2, 0.7, 0.36], ankle: [-0.17, 0.1, 0.28], front: [-0.2, 0, 1] } },
+    arms: both2({ at: [-0.7, 1.3, 0.2], hint: [-0.2, -1, 0], dir: [-1, 0.04, 0.1], back: [0, 1, 0.1] }, { at: [0.28, 1.86, 0.12], el: [0.33, 1.54, 0.02], hint: [1, -0.2, 0], dir: [-0.05, 1, 0.1], back: [0.8, 0, -0.4], kind: 'grip' }),
     props: [
-      // the mantle: over the right shoulder and arm, down the back to the seat, and from the raised arm in a long fall
-      hanging([[-0.4, 1.34, -0.04], [-0.28, 1.4, -0.05], [-0.15, 1.44, -0.06]], [[-0.43, 0.8, -0.06], [-0.32, 0.72, -0.08], [-0.2, 0.7, -0.12]], { n: 4, amp: 0.045, seed: 3, thick: 0.05, mid: [[-0.42, 1.08, -0.06], [-0.3, 1.06, -0.07], [-0.18, 1.06, -0.1]] }),
-      limb([[-0.42, 1.33, 0.1, 0.045], [-0.3, 1.41, 0.06, 0.055], [-0.17, 1.46, 0.0, 0.055], [-0.06, 1.44, -0.08, 0.05]]),
-      hanging([[0.38, 1.66, 0.04], [0.3, 1.46, -0.02], [0.2, 1.42, -0.06]], [[0.42, 0.84, -0.08], [0.33, 0.78, -0.12], [0.22, 0.76, -0.16]], { n: 4, amp: 0.045, seed: 6, thick: 0.05, mid: [[0.38, 1.24, 0.0], [0.3, 1.12, -0.03], [0.2, 1.1, -0.1]] }),
+      // the mantle: over the right arm in a long fall to the seat, and from the raised arm down behind the other side
+      hanging([[-0.42, 1.36, 0.06], [-0.33, 1.4, 0.1], [-0.24, 1.42, 0.06]], [[-0.4, 0.76, 0.04], [-0.31, 0.68, 0.1], [-0.22, 0.7, 0.06]], { n: 4, amp: 0.05, seed: 3, thick: 0.055, mid: [[-0.42, 1.08, 0.08], [-0.32, 1.06, 0.13], [-0.23, 1.06, 0.08]] }),
+      hanging([[-0.42, 1.36, -0.06], [-0.3, 1.42, -0.08], [-0.16, 1.44, -0.1]], [[-0.4, 0.8, -0.12], [-0.3, 0.72, -0.14], [-0.18, 0.7, -0.16]], { n: 4, amp: 0.045, seed: 4, thick: 0.05 }),
+      hanging([[0.36, 1.62, 0.04], [0.28, 1.46, -0.02], [0.2, 1.42, -0.06]], [[0.42, 0.84, -0.04], [0.33, 0.76, -0.08], [0.22, 0.74, -0.14]], { n: 4, amp: 0.05, seed: 6, thick: 0.05, mid: [[0.38, 1.24, 0.0], [0.3, 1.12, -0.03], [0.2, 1.1, -0.1]] }),
       hanging([[-0.14, 1.42, -0.12], [0, 1.46, -0.14], [0.14, 1.42, -0.12]], [[-0.3, 0.6, -0.3], [0, 0.55, -0.34], [0.3, 0.6, -0.3]], { n: 6, amp: 0.04, seed: 8, thick: 0.05 }),
       limb([[-0.13, 0.78, 0.2, 0.05], [-0.1, 0.45, 0.4, 0.05], [-0.08, 0.14, 0.34, 0.03]]), limb([[-0.05, 0.8, 0.22, 0.045], [-0.02, 0.5, 0.36, 0.05], [-0.01, 0.12, 0.3, 0.03]]),
     ],
-  }, [0, 0.62, 0], 0, S * 1.03);
-  const G = [1.06, 7.2, 0.55], F = [0.92, 0.7, 0.8], fork = [-0.34, 0, 0.34].map((d) => cone([G[0] + d, 7.0, G[2]], [G[0] + d * 1.15, 7.8 + (d ? 0 : 0.1), G[2]], 0.075, 0.055)), trident = union(0.01, cone(F, G, 0.085, 0.075), box([G[0], 7.0, G[2]], [0.4, 0.07, 0.06], 0.02), ...fork, ...[-0.39, 0, 0.39].map((d) => cone([G[0] + d, 7.7, G[2]], [G[0] + d, 8.02, G[2]], 0.15, 0.03)));
-  // the shell behind his seat, the rock under his feet
-  const shell = union(0.02, ...Array.from({ length: 11 }, (_, i) => { const a = (-90 + i * 18) * D; return limb([[0.1, 1.2, -0.35, 0.2], [0.1 + Math.sin(a) * 1.0, 1.2 + Math.cos(a) * 0.75, -0.75, 0.2], [0.1 + Math.sin(a) * 1.75, 1.2 + Math.cos(a) * 1.35, -0.8, 0.16]]); }), box([0, 1.2, -0.45], [1.0, 1.2, 0.6], 0.2)), rock = union(0.15, box([0, 0.42, 0.75], [1.35, 0.3, 0.6], 0.15), ellipsoid([-0.9, 0.5, 0.9], [0.5, 0.28, 0.4]), ellipsoid([0.95, 0.5, 1.1], [0.55, 0.26, 0.4]));
+  }, [-0.05, 0.62, 0], 0, S * 0.98), 1.24, 1.1);
+  // the trident: a thin shaft of iron that goes on far over the hand, a small light head with three barbed points
+  const hx = 1.12, G = [hx, 7.9, 0.5], F = [hx - 0.1, 2.2, 0.75], prong = (d) => union(0.004, limb([[G[0], 7.86, G[2], 0.05], [G[0] + d * 0.75, 7.9, G[2], 0.05], [G[0] + d, 8.15, G[2], 0.05], [G[0] + d * 1.12, 8.72 + (d ? 0 : 0.1), G[2], 0.035]]), cone([G[0] + d * 1.1, 8.6 + (d ? 0 : 0.1), G[2]], [G[0] + d * 1.17, 8.95 + (d ? 0 : 0.1), G[2]], 0.1, 0.02)), trident = union(0.01, cone(F, G, 0.075, 0.065), prong(-0.36), prong(0), prong(0.36));
+  // the great shell he rides on: its fan stands up behind his hips on both sides; the rock under his feet
+  const shell = union(0.03, ...Array.from({ length: 13 }, (_, i) => { const a = (-102 + i * 17) * D; return limb([[-0.05, 1.3, -0.4, 0.25], [-0.05 + Math.sin(a) * 1.4, 1.55 + Math.cos(a) * 1.2, -0.72, 0.26], [-0.05 + Math.sin(a) * 2.6, 1.6 + Math.cos(a) * 2.2, -0.55, 0.22]]); }), box([0, 1.2, -0.45], [1.15, 1.2, 0.6], 0.2)), rock = union(0.15, box([0, 0.42, 0.75], [1.45, 0.3, 0.6], 0.15), ellipsoid([-0.9, 0.5, 0.9], [0.5, 0.28, 0.4]), ellipsoid([0.95, 0.5, 1.1], [0.55, 0.26, 0.4]));
   const H = (o, x, y, z, yaw, s = 0.86, flip = false) => intersect(at(move(scale(carry(() => (flip ? mirrored(() => bust(o)) : bust(o)), (c) => V.add(M3.apply(M3.rotY(yaw), V.mul(c, s)), [x, y, z]), s), s), M3.rotY(yaw), [0, 0, 0]), [x, y, z]), side([0, 0.2, 0], [0, -1, 0]));
   const horses = [H({ turn: 6, head: 44 }, -1.35, -0.75, -0.15, -80), H({ turn: 8, head: 52, neck: 10 }, -1.05, -1.3, 0.2, -24, 0.9), H({ turn: 6, head: 44 }, 0.75, -0.95, 0.35, 74, 0.9, true), H({ turn: 10, head: 10, neck: 40 }, 1.35, -0.35, -0.55, 66, 0.86, true)];
   return intersect(union(0.02, god, trident, shell, rock, ...horses, goddess(), old(), waves(-4.6, 4.4, 1.15, 3), waves(-4.4, 4.2, 0.7, 9, 0.2), box([0, 0.12, 0.05], [4.75, 0.16, 1.35], 0.05), box([0, 0.0, 0], [8.0, 0.08, 1.2], 0.03)), GROUND);

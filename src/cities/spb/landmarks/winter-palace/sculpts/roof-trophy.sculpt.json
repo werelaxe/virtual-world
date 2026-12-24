@@ -7,9 +7,9 @@
   "bounce": 0.4,
   "regions": [],
   "levels": {
-    "near": 1800,
+    "near": 1350,
     "lite": 1000,
-    "mid": 260,
+    "mid": 235,
     "far": 26
   }
 }

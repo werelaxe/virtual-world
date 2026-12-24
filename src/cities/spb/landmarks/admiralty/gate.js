@@ -2,29 +2,38 @@
  * The gate of the Admiralty tower: the front and the back of the lower cube with the great arch, and its measures, shared with the sculpture before it
  * (`admiralty-nymphs.js`).
  *
- * The measures come from one photograph of the whole front, whose camera was found from the two groups of nymphs that stand in it (they are one model, so the pair
- * is a ruler), with the frieze at the height the tower is built to. What it says: the arch is a wide shallow niche under an archivolt of yellow wedge stones with
- * white joints and a brown metal lip; in the back wall of the niche stands the passage, 5.5 m wide, and between the two the band of trophies; one white string
- * course runs at the springing of both arches and at the top of the pedestals; below it the wall is laid in yellow blocks with white joints, above it is smooth
- * and carries two panels of wreaths; the frieze is Doric, white triglyphs and emblems on yellow.
+ * The measures come from one photograph of the whole front from the fountain (see tower.js): the arch is a wide shallow niche under an archivolt of yellow
+ * wedge stones with white joints and a brown metal lip; in the back wall of the niche stands the passage, 6 m wide, and between the two the band of trophies; one
+ * white string course runs at the springing of both arches, at the top of the pedestals and on along the wings; below it the wall is laid in yellow blocks with
+ * white joints on a foot of granite, above it is smooth and carries two panels of wreaths; the frieze is Doric, white triglyphs and emblems on yellow.
+ *
+ * The baked trophies, fasces and wreaths keep the metres of their clay (scripts/monuments/gate.js); `GATE.clay` says how large they stand here.
  */
 export const GATE = {
   /** The springing of both arches, the top of the string course, the top of the slab under the nymphs. */
-  spring: 7.2,
+  spring: 5.0,
+  /** The top of the smooth wall, the foot of the frieze. */
+  frieze: 14.6,
   /** The passage, the niche and the archivolt: radii of the half circles. */
-  pass: 2.75, niche: 4.25, arch: 5.86,
+  pass: 2.97, niche: 4.59, arch: 6.33,
   /** How deep the niche is. */
-  deep: 0.7,
+  deep: 0.75,
   /** The band of trophies: radii. */
-  band: [3.0, 4.06],
+  band: [3.24, 4.385],
   /** The panels of wreaths: middle, foot, width and height. */
-  panel: { x: 8.75, y: 14.0, w: 3.4, h: 1.42 },
+  panel: { x: 9.35, y: 12.0, w: 3.67, h: 1.53 },
   /** The fasces on the piers of the niche: middle, foot, height. */
-  fasces: { x: 3.5, y: 1.3, h: 5.1 },
+  fasces: { x: 3.82, y: 1.35, h: 2.75 },
+  /** The Glories with their banners over the keystone: the foot of the group, half its width. */
+  glories: { y: 10.75, x: 4.7 },
   /** The nymphs: distance from the middle of the arch, from the wall; metres for a unit of their clay (a woman of 1.74). */
-  nymphs: { x: 8.4, z: 1.85, unit: 2.05 },
+  nymphs: { x: 9.35, z: 1.95, unit: 2.15 },
+  /** Size of the baked band of trophies, of the panels and of the fasces against their clay. */
+  clay: { trophies: 1.08, wreaths: 1.08, fasces: 2.75 / 5.128 },
 };
-const { spring: S, pass: RP, niche: RN, arch: RA, deep: DN } = GATE, FOOT = 0.6, EDGE = 0.13;
+/** The top of the granite foot of the cube. */
+export const FOOT = 0.95;
+const { spring: S, pass: RP, niche: RN, arch: RA, deep: DN } = GATE, EDGE = 0.13;
 
 /** One face of the cube, `w` wide and `h` high from the ground, in the plane z = 0 facing +z, the middle of the arch at x = 0. */
 export function gateWall(g, k, Q, { w, h }) {
@@ -73,7 +82,7 @@ export function gateWall(g, k, Q, { w, h }) {
     g.sweep({ path: line, y: S - 0.5, profile: P, caps: false });
   }
   // the blocks of the lower wall: white joints on yellow
-  const C = 0.45, B = 1.24, y0 = FOOT + 0.12, y1 = S - 0.5, rows = Math.round((y1 - y0) / C), ch = (y1 - y0) / rows;
+  const C = 0.4, B = 1.24, y0 = FOOT + 0.03, y1 = S - 0.5, rows = Math.round((y1 - y0) / C), ch = (y1 - y0) / rows;
   const strip = (x0, ya, x1, yb) => g.quad([x0, ya, 0.012], [x1, ya, 0.012], [x1, yb, 0.012], [x0, yb, 0.012]);
   for (const s of [-1, 1]) {
     const L = half - RN - 0.02, a = s < 0 ? -half : RN + 0.02;
@@ -116,4 +125,58 @@ export function gateFrieze(g, k, Q, { path, y, h, front }) {
     g.pop();
   }
   return e;
+}
+
+/**
+ * The vault of the passage: rows of octagonal coffers, each with a rosette, pale plaster darkened in the hollows. `z0` front, `z1` back. At mid the shader's coffers.
+ */
+export function gateVault(g, k, { z0, z1 }) {
+  const M = k.mat(k.KIND.plaster, '#D2CEC4', { flood: 0.8 });
+  if (!g.near) { g.mat(k.withPattern(M, 'coffers', 11)).ao(0.7); g.vault({ w: RP * 2, rise: RP, z0, z1, y: S }); g.ao(1); return; }
+  const N = 9, L = z0 - z1, R = Math.round(L / ((Math.PI * RP) / N)), da = Math.PI / N, dl = L / R, H = 0.17;
+  // a point of the vault: across `u` (radians from the right springing, so that the faces look down into the passage), along `v` metres from the front, `h` sunk
+  const P = (u, v, h) => { const r = RP + h; return [Math.cos(u) * r, S + Math.sin(u) * r, z0 - v]; };
+  g.mat(M);
+  for (let j = 0; j < R; j++) for (let i = 0; i < N; i++) {
+    const cu = (i + 0.5) * da, cv = (j + 0.5) * dl, at = (x, y, h) => P(cu + (x * da) / 2, cv + (y * dl) / 2, h);
+    const oct = (m, h) => { const q = m * 0.42; return [[-q, -m], [q, -m], [m, -q], [m, q], [q, m], [-q, m], [-m, q], [-m, -q]].map(([x, y]) => at(x, y, h)); };
+    const o = oct(0.84, 0), w = oct(0.62, H * 0.75), b = oct(0.54, H), c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at(x, y, 0));
+    // the web between the coffers: four sides and four corners
+    g.ao(0.82);
+    for (let s = 0; s < 4; s++) { g.quad(c[s], c[(s + 1) % 4], o[(s * 2 + 1) % 8], o[s * 2]); g.face([c[(s + 1) % 4], o[(s * 2 + 2) % 8], o[s * 2 + 1]]); }
+    g.ao(0.55); for (let s = 0; s < 8; s++) g.quad(o[s], o[(s + 1) % 8], w[(s + 1) % 8], w[s]);
+    g.ao(0.4); g.face(b); for (let s = 0; s < 8; s += 1) g.quad(w[s], w[(s + 1) % 8], b[(s + 1) % 8], b[s]);
+    // the rosette: eight petals that stand out of the ground, a boss
+    g.ao(0.85);
+    const top = at(0, 0, H * 0.35), ring = Array.from({ length: 12 }, (_, s) => { const a = (s * Math.PI) / 6, r = s % 2 ? 0.2 : 0.42; return at(Math.cos(a) * r, Math.sin(a) * r, s % 2 ? H * 0.95 : H * 0.6); });
+    for (let s = 0; s < 12; s++) g.face([top, ring[s], ring[(s + 1) % 12]]);
+  }
+  // the vault is a chain of nine flats, the arches at its ends are round: what is left between them
+  g.ao(0.8);
+  for (const [v, s] of [[0, 1], [L, -1]]) for (let i = 0; i < N; i++) { const f = [0, 1, 2, 3, 4].map((q) => P((i + q / 4) * da, v, 0)); g.face(s > 0 ? f : f.reverse()); }
+  g.ao(1);
+}
+
+/** The iron gates of the passage, opened: two leaves against its walls and the posts they hang on, `z` = the hinges. */
+export function gateLeaves(g, k, { z }) {
+  const iron = k.mat(k.KIND.iron, '#24211F', { flood: 0.15 }), len = RP - 0.35, top = (t) => 3.05 + 0.75 * (1 - t) ** 2;
+  g.mat(iron);
+  for (const s of [-1, 1]) {
+    g.push().at(s * (RP - 0.11), 0, z);
+    g.box({ w: 0.12, h: 4.0, d: 0.12, open: 'b' });
+    g.push().rotY(90);
+    // now x runs into the passage: from the post at 0 to the edge of the leaf
+    if (!g.near) { g.box({ w: len, h: 1.0, d: 0.03, x: len / 2, y: 0.12 }); g.box({ w: len, h: 0.06, d: 0.03, x: len / 2, y: 3.0 }); }
+    const n = g.near ? 19 : 7;
+    for (let i = 0; i <= n; i++) { const t = i / n; g.box({ w: 0.028, h: top(t) - 0.1, d: 0.028, x: 0.08 + t * len, y: 0.1, open: 'b' }); if (g.near) g.lathe({ profile: [[0.012, 0], [0.032, 0.05], [0, 0.16]], segments: 4, x: 0.08 + t * len, y: top(t) }); }
+    if (g.near) {
+      for (const [y, h] of [[0.12, 0.06], [1.05, 0.05], [2.2, 0.05], [2.62, 0.04]]) g.box({ w: len, h, d: 0.036, x: 0.08 + len / 2, y });
+      g.tube({ path: Array.from({ length: 9 }, (_, i) => [0.08 + (len * i) / 8, top(i / 8) - 0.14, 0]), r: 0.024, segments: 4 });
+      g.box({ w: len - 0.1, h: 0.86, d: 0.014, x: 0.08 + len / 2, y: 0.16, open: 'tb' });
+      // rings between the upper rails and scrolls over the plate
+      for (let i = 0; i < n; i++) { const x = 0.08 + ((i + 0.5) / n) * len; g.push().at(x, 2.43, 0).rotX(90); g.torus({ R: 0.055, r: 0.011, segments: 8, sides: 3 }); g.pop(); g.push().at(x, 1.24, 0).rotX(90); g.torus({ R: 0.06, r: 0.012, segments: 8, sides: 3 }); g.pop(); }
+    }
+    g.pop();
+    g.pop();
+  }
 }

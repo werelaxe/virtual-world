@@ -2,18 +2,19 @@
  * The porch of the New Hermitage: the stone round the ten giants (numbers and photographs: plan.js; the giants themselves are
  * `atlantes-giants.js`). Drawn by `atlantes.js` in the frame of the Millionnaya run, `cx` along it.
  *
- * A podium of polished red granite with a moulded edge and two flights of steps that come down along the front from a landing in the
+ * A podium of dressed grey-pink granite in slabs as high as itself, with a moulded edge, and two flights of steps that come down along the front from a landing in the
  * middle; carriage ramps paved with setts at both ends; piers of pale yellow stone, their capitals three plain mouldings; pedestals
  * of red granite under slabs of grey, the sculptor's name cut into them; a beam with a string of beads and a frieze of dark
- * wreaths; a balcony with cast-iron grilles between stone posts; under the beam a ceiling of dark green coffers, in the wall a green
+ * wreaths; a balcony with cast-iron grilles between stone posts; under the beam a ceiling of dark green coffers, in the wall an oak
  * door between pilasters and two green lanterns on brackets.
  */
+import { hash01 } from '../../../../world/landmark/ext/nevsky/russian.js';
 import { P, GIANTS, WREATHS, LANTERNS, before } from './plan.js';
 
 const { half: X, depth: D, floor: F, soffit: S } = P;
 const Y = F + S, TOP = Y + P.arch + P.frieze + P.cornice;
 /** Granite, stone, paint. */
-const RED = '#8C5F56', GREEN = '#1F4A3E', STONE = '#DCCFAC', WREATH = '#59626A', SIGN = 'РАБОТ: АЛЕКСАНДРЪ ТЕРЕБЕНЕВЪ 1849 г.';
+const RED = '#8C5F56', PINK = ['#8A736D', '#9C837B'], GREEN = '#1F4A3E', STONE = '#DCCFAC', WREATH = '#59626A', SIGN = 'РАБОТ: АЛЕКСАНДРЪ ТЕРЕБЕНЕВЪ 1849 г.';
 
 /** Outer faces of the piers as boxes `[x0, x1, z0, z1]` for x > 0; the double pier is two pilasters and the strip between them. */
 const PIERS = [
@@ -30,7 +31,7 @@ export function porch(k, g, cx) {
   const K = k.KIND, stone = k.mat(K.stone, STONE), red = k.mat(K.polished, RED, { flood: 0.5 }), green = k.mat(K.flat, GREEN, { flood: 0.28 }), sides = [-1, 1];
   g.push().at(cx, 0, 0);
   if (g.far) {
-    g.mat(red).ao(1);
+    g.mat(k.mat(K.stone, PINK[1], { flood: 0.5 })).ao(1);
     g.box({ w: 2 * X + 1, d: D + 0.6, h: F, z: (D + 0.6) / 2, open: 'kb' });
     g.mat(stone);
     for (const s of sides) for (const [x0, x1, z0, z1] of [PIERS[0], [P.inner[0], P.inner[1], D - P.thick, D]]) g.box({ w: x1 - x0, d: z1 - z0, h: S, x: (s * (x0 + x1)) / 2, y: F, z: (z0 + z1) / 2, open: 'tb' });
@@ -38,7 +39,7 @@ export function porch(k, g, cx) {
     g.pop();
     return;
   }
-  podium(k, g, red);
+  podium(k, g);
   // the piers
   g.mat(stone).ao(1);
   const seen = PIERS.flatMap(([x0, x1, z0, z1]) => [[x0, x1, z0, z1], [-x1, -x0, z0, z1]]);
@@ -62,11 +63,29 @@ export function porch(k, g, cx) {
   g.pop();
 }
 
-function podium(k, g, red) {
+function podium(k, g) {
+  const pink = (t) => k.mat(k.KIND.stone, k.mix(PINK[0], PINK[1], t), { param: 3, flood: 0.5 }), red = pink(0.5);
+  // the facing: slabs about 2.6 m long, each of its own tone, a hair before the wall behind, which is dark in the joints. `top` is the upper edge as points [x, y]
+  const facing = (z, top, seed) => {
+    if (!g.near) return;
+    const J = 0.004, at = (x) => { let i = 0; while (i + 2 < top.length && top[i + 1][0] < x) i++; const [a, b] = [top[i], top[i + 1]]; return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]); };
+    for (let i = 0, n = 0; i + 1 < top.length; i++) {
+      const x0 = top[i][0], x1 = top[i + 1][0], m = Math.max(1, Math.round((x1 - x0) / 2.6));
+      for (let j = 0; j < m; j++) {
+        const a = x0 + ((x1 - x0) * j) / m + J, b = x0 + ((x1 - x0) * (j + 1)) / m - J;
+        g.mat(pink(hash01(seed, 3 + n++)));
+        g.quad([a, 0, z], [b, 0, z], [b, at(b) - 0.006, z], [a, at(a) - 0.006, z]);
+      }
+    }
+  };
+  const behind = (draw) => { g.mat(g.near ? k.mat(k.KIND.stone, '#4A3F3C') : red); draw(); g.mat(red); };
   const K = k.KIND, edge = D + 0.42, sett = k.mat(K.stone, '#6E6A66', { pattern: k.PATTERN.ashlar, param: 11, flood: 0.5 }), slab = k.mat(K.stone, '#8C8782', { flood: 0.5 }), { stairs: T, ramp: R, rampZ: [z0, z1] } = P;
   g.mat(red).ao(1);
   // the front wall and its moulded edge, the pavement of the porch inside it
-  k.box(g, { w: 2 * X + 1.1, d: edge, h: F, z: edge / 2, open: 'kbt' });
+  k.box(g, { w: 2 * X + 1.1, d: edge, h: F, z: edge / 2, open: 'kbtf' });
+  behind(() => g.quad([-X - 0.55, 0, edge], [X + 0.55, 0, edge], [X + 0.55, F, edge], [-X - 0.55, F, edge]));
+  facing(edge + 0.008, [[-X - 0.55, F - 0.12], [X + 0.55, F - 0.12]], 11);
+  g.mat(red);
   if (g.near) k.sweep(g, { path: [[-X - 0.55, 0], [-X - 0.55, edge], [X + 0.55, edge], [X + 0.55, 0]], profile: [[0, 0], [0.05, 0.02], [0.05, 0.07], [0.02, 0.09], [0.09, 0.15], [0.1, 0.24], [0.06, 0.27], [-0.3, 0.27], [-0.3, 0.12]], y: F - 0.12, caps: false, crease: 40 });
   g.mat(slab);
   g.quad([-X - 0.5, F, edge], [X + 0.5, F, edge], [X + 0.5, F, 0], [-X - 0.5, F, 0]);
@@ -80,7 +99,9 @@ function podium(k, g, red) {
     g.mat(red);
     for (const [za, zb] of [[z1, z1 + 0.42]]) {
       const ya = F + 0.15, yb = 0.32;
-      turn(q(xa, 0, zb), q(xb, 0, zb), q(xb, yb, zb), q(xa, ya, zb));
+      behind(() => turn(q(xa, 0, zb), q(xb, 0, zb), q(xb, yb, zb), q(xa, ya, zb)));
+      facing(zb + 0.008, s > 0 ? [[xa, ya], [xb, yb]] : [[xb, yb], [xa, ya]], 23 + s);
+      g.mat(red);
       turn(q(xa, ya, zb), q(xb, yb, zb), q(xb, yb, za), q(xa, ya, za));
       turn(q(xa, ya, za), q(xb, yb, za), q(xb, 0, za), q(xa, 0, za));
       g.face(s > 0 ? [q(xb, 0, zb), q(xb, 0, za), q(xb, yb, za), q(xb, yb, zb)] : [q(xb, 0, za), q(xb, 0, zb), q(xb, yb, zb), q(xb, yb, za)]);
@@ -98,7 +119,9 @@ function podium(k, g, red) {
   g.mat(red);
   const xe = L + T.n * T.run, up = F + 0.16, line = [[-xe - 0.3, 0], [-xe - 0.3, 0.34], [-L - 0.7, up], [-L - 0.7, up + 0.001], [L + 0.7, up + 0.001], [L + 0.7, up], [xe + 0.3, 0.34], [xe + 0.3, 0]];
   const face = [line[0], line[7], line[6], line[5], line[2], line[1]];
-  g.face(face.map(([x, y]) => [x, y, s1 + W]));
+  behind(() => g.face(face.map(([x, y]) => [x, y, s1 + W])));
+  facing(s1 + W + 0.008, [line[1], line[2], line[5], line[6]], 37);
+  g.mat(red);
   g.face(face.slice().reverse().map(([x, y]) => [x, y, s1]));
   for (const [a, b] of [[line[0], line[1]], [line[1], line[2]], [line[2], line[5]], [line[5], line[6]], [line[6], line[7]]]) g.quad([a[0], a[1], s1 + W], [b[0], b[1], s1 + W], [b[0], b[1], s1], [a[0], a[1], s1]);
   if (g.near) {
@@ -189,25 +212,29 @@ function wall(k, g, stone, green) {
   }
   box(0, F + 4.65, 2 * P.inner[1], 0.5, 0.24);
   if (g.near) box(0, F + 5.15, 2 * P.inner[1] + 0.3, 0.16, 0.4);
-  // the door of the porch: 1.95 m wide under a glazed light
-  const frame = (x, w, h, light) => {
+  // the door of the porch: two leaves of oak in deep panels, 2.3 m wide under a glazed light; tall windows on either hand
+  const oak = k.mat(K.wood, '#5E3E26', { flood: 0.5 });
+  const frame = (x, w, h, light, wood = green) => {
     g.mat(stone);
     for (const s of [-1, 1]) box(x + s * (w / 2 + 0.28), F, 0.5, h + 0.1, 0.16);
     box(x, F + h + 0.1, w + 1.1, 0.42, 0.18);
-    g.mat(green);
+    g.mat(wood);
     for (const s of [-1, 1]) box(x + s * (w / 2 - 0.05), F, 0.1, h, 0.09);
     box(x, F + h - 0.1, w, 0.1, 0.09); box(x, F + light, w, 0.13, 0.1); box(x, F, 0.09, h, 0.085);
     g.mat({ ...dark, aux: 60 });
     g.quad([x - w / 2, F + light, z + 0.02], [x + w / 2, F + light, z + 0.02], [x + w / 2, F + h, z + 0.02], [x - w / 2, F + h, z + 0.02]);
   };
-  frame(0, 1.95, 3.25, 2.4);
-  g.mat(green);
-  g.quad([-0.97, F, z + 0.03], [0.97, F, z + 0.03], [0.97, F + 2.4, z + 0.03], [-0.97, F + 2.4, z + 0.03]);
-  if (g.near) for (const s of [-1, 1]) for (const [y, h] of [[0.12, 0.42], [0.66, 0.74], [1.52, 0.74]]) k.box(g, { w: 0.62, h, d: 0.04, x: s * 0.48, y: F + y, z: 0.065, open: 'k' });
+  frame(0, 2.3, 4.05, 3.15, oak);
+  g.mat(oak);
+  g.quad([-1.14, F, z + 0.03], [1.14, F, z + 0.03], [1.14, F + 3.15, z + 0.03], [-1.14, F + 3.15, z + 0.03]);
+  if (g.near) for (const s of [-1, 1]) for (const [y, h] of [[0.14, 0.62], [0.9, 0.96], [2.0, 0.98]]) {
+    // a moulded frame, the field raised in its middle
+    k.box(g, { w: 0.84, h, d: 0.035, x: s * 0.57, y: F + y, z: 0.067, open: 'k' }); k.box(g, { w: 0.66, h: h - 0.18, d: 0.03, x: s * 0.57, y: F + y + 0.09, z: 0.1, open: 'k' });
+  }
   for (const s of [-1, 1]) {
-    frame(s * 7.3, 1.7, 3.25, 0.62);
+    frame(s * 7.3, 1.7, 3.85, 0.62);
     g.mat(green);
-    if (g.near) for (const y of [1.5, 2.4]) box(s * 7.3, F + y, 1.6, 0.05, 0.07);
+    if (g.near) for (const y of [1.45, 2.25, 3.05]) box(s * 7.3, F + y, 1.6, 0.05, 0.07);
     box(s * 7.3, F, 1.6, 0.62, 0.08);
   }
   // the lanterns: a glass box under a peaked roof, on a bracket

@@ -1,0 +1,33 @@
+{
+  "name": "roof-flora",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): девушка с цветами",
+  "source": "scripts/monuments/roof/winter.js, part flora (node scripts/monuments/roof/bake.mjs roof-flora)",
+  "height": 3.008,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.279,
+        2.475,
+        -0.076,
+        0.279,
+        3.033,
+        0.482
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 27,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 175,
+    "far": 18
+  }
+}
