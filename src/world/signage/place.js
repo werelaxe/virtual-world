@@ -181,6 +181,8 @@ class Placer {
     /** draw the holiday flags in their holders (`opts.holiday`, default true); public buildings fly theirs always */
     this.holiday = opts.holiday === undefined ? true : !!opts.holiday;
     this.isReplaced = opts.isReplaced || (() => false);
+    /** `(e, n)`: a landmark model of a station at this point carries its own letter (`meta.clear` with the kind `metro`) */
+    this.ownMetro = opts.ownMetro || (() => false);
     /** with `opts.debug`: every placed rectangle as `{wi, u0, u1, y0, y1, k}` (`wi` index into zones.walls) */
     this.rects = opts.debug ? [] : null;
     this.key = `${tile.i}_${tile.j}`;
@@ -844,6 +846,7 @@ class Placer {
       if (!p || p.k !== 'subway') continue;
       const x = p.x / 100;
       const y = p.y / 100;
+      if (this.ownMetro(this.e0 + x, this.n0 + y)) continue;
       if (seen.some((q) => Math.hypot(q[0] - x, q[1] - y) < 15)) continue;
       seen.push([x, y]);
       const name = String(p.n || '').trim();

@@ -9,7 +9,7 @@
 import { buildAtlas, defaultMetrics } from '../../world/signage/glyphs.js';
 import { facadeZones } from '../../world/facade/zones.js';
 import { placeTile } from '../../world/signage/place.js';
-import { isReplaced } from '../../world/landmark/replace.js';
+import { inZone, isReplaced } from '../../world/landmark/replace.js';
 
 const state = { metrics: null, style: {}, tileSize: 250 };
 const decoder = new TextDecoder();
@@ -52,6 +52,7 @@ export function tile(args) {
     density: args.density,
     holiday: args.holiday,
     isReplaced: (id) => isReplaced(id),
+    ownMetro: (e, n) => inZone(e, n, 'props', 'metro'),
   });
   out.stats.zonesMs = Math.round(t1 - t0);
   out.ms = performance.now() - t0;

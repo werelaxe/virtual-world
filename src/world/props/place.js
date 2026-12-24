@@ -1055,7 +1055,7 @@ function placeSubways(C, out, subways) {
     const x = p.x / 100;
     const y = p.y / 100;
     if (placed.some((q) => (q[0] - x) ** 2 + (q[1] - y) ** 2 < 14 * 14)) continue;
-    if (C.zoned(x, y, 'props', 'subway')) continue;
+    if (C.zoned(x, y, 'props', 'subway') || C.zoned(x, y, 'props', 'metro')) continue;
     if (C.nearWall(x, y, 14)) continue;
     const near = C.nearWay(x, y, 40);
     const tx = near ? near.tx : 1;

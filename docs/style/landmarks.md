@@ -1114,6 +1114,36 @@ Philharmonia on the west and south, the Ethnographic Museum (a 1911 twin of the 
 
 ---
 
+### 3.15a `benois-wing` — Корпус Бенуа Русского музея
+
+**Facts.** Leonty Benois and Sergei Ovsyannikov, designed 1910, built 1914–1919 as an exhibition palace; the Russian
+Museum's since the 1930s and joined to the Mikhailovsky Palace by a passage [K]. **Late neoclassicism**: the style
+class guessed from the year 1919 (constructivism) is wrong. Griboedov Canal embankment 2, corner of Inzhenernaya St.
+
+**Position.** centre [M] 59.93867, 30.32895 · osm `-2614477` · the canal front 82.2 m long faces 281.7°; the block is
+83 m deep. It runs away from the Saviour on the Blood along the canal and closes the best-known view of the church.
+
+Heights and axes [M]: two photographs of the canal front with one joint camera fit (rms 1.5 px).
+
+| # | part | from–to, m | detail |
+|---|---|---|---|
+| 1 | plinth | 0–2.05 | pinkish-grey granite blocks, stepping out 1 m under the columns |
+| 2 | canal front | 2.05–11.65 | **18 unfluted white Ionic columns** ⌀ 1.07: a pair at each end, a pair each side of the portal, five single ones on each side between them (step 4.29 m); tall windows 1.95 × 4.18 m, over them a white string and white panels |
+| 3 | portal | centre | oak doors in a brown stone case, inscription «РУССКИЙ МУЗЕЙ» |
+| 4 | entablature | 11.65–14.07 | white, plain, with dentils; floodlights stand on its cornice |
+| 5 | attic, parapet | 14.07–18.95 | yellow wall with small windows and white panels, balustrades between piers; 20.3 m over the portal |
+| 6 | roof | to 23.4 | a hipped **glass roof** along the canal range with a rust-red ridge; lower glazed roofs on the side ranges |
+
+Side fronts (garden and Inzhenernaya St): a pavilion at each end with two pairs of the same columns and an arch;
+between them seven flat windows alternating with six round-headed ones in white niches, white discs above, no columns.
+
+**Materials.** Wall `#EBD49C` (pale yellow), columns and trim `#F1EEE6`, granite `#968A86`.
+
+**Must get right.** (1) The long white colonnade on yellow in the view of the church. (2) The glass roof, not a
+hill of tin. (3) The attic and balustrade above the cornice.
+
+---
+
 ### 3.16 `summer-garden` — Летний сад
 
 **Facts.** Laid out from 1704 for Peter I as a formal Dutch-French garden; the oldest garden in the city. Fully
@@ -1203,7 +1233,7 @@ plinths are lettered (IVSTITIA, SATVRNO, SINCERITAS, LA BELLEZZA, SIBILLA LIBICA
 | hedges | clipped lime (13,020 hedge limes, 356 arch limes); ≈ 0.7 m near the Field of Mars, rising to 3 m towards the Neva as a background for the statues | [S: fontanka.ru 2012] |
 | trellis | dark-green painted wooden lattice right behind the statues: square mesh, cells ≈ 0.3 m, posts every 2–2.5 m, top ≈ 2.2–2.5 m; arched galleries of diamond lattice round some bosquets; low diamond-lattice fences ≈ 1 m round lawns | shape [S: photos], sizes [E] |
 | statue pedestals | granite pedestals were put back in their historical places. Four types: slim carved die with a small relief ≈ 0.9 m (main alley, see below); polished pink-grey or dark granite die ≈ 1.1–1.2 m; round drum ≈ 0.5–0.6 m (Diana, the Sabine groups) or a 1.5 m cylinder (Apollo); low granite block ≈ 0.5–0.6 m | [S:W], types [S: photos], heights [E] |
-| bust pedestals | a white waisted socle ≈ 0.3 m, often lettered (TRAIANO, AVGVSTO, CAMILLA, COPIA…), on a square polished granite block, pink-red or grey, ≈ 1.0 m; the six philosophers in the parterre west of the main alley (local x 87–104, z −79 … −97) on tall white pillars ≈ 1.6 m | shape [S: Commons photos], heights [E] |
+| bust pedestals | a white waisted socle ≈ 0.3 m (measured on the museum photographs of ЛС-7, ЛС-22, ЛС-33 against the height of the marble: 0.20–0.25 m high, plinth 0.22–0.26 m wide, neck half as wide; ЛС-17 has none), often lettered on the plinth (TRAIANO, AVGVSTO, CAMILLA, COPIA…), on a square polished granite block, pink-red or grey, ≈ 1.0 m; the six philosophers in the parterre west of the main alley (local x 87–104, z −79 … −97) on tall white pillars ≈ 1.6 m | shape [S: Commons photos], heights [E] |
 | the copies | artificial marble from silicone moulds since 2011 (90 copies; 152 pedestals and bust stands restored); evenly white and matte, not the grey-green of old photos; two busts have grey-blue and pink-ochre marble drapery | [S:W], colour [E] |
 | winter | each figure wrapped in cotton, then closed in its own wooden case; wooden cases since Demut-Malinovsky's proposal in the 1820s (canvas before). On from ≈ 20 October over 5–7 days; the garden closes for drying on 1 April, the cases come off in the second half of April, it reopens on 1 May | [S: fontanka.ru 2024, 2025; dp.ru 2024; igardens.ru 2022] |
 | winter case look | a tall plain cabinet of upright pale grey boards, square, with a door on strap hinges and a thin dark lid that hangs over all round and falls to one side; it stands on the ground and takes in the pedestal, for busts too (about 0.9 × 2.1–2.7 m; statues 1.0–1.2 × 3–3.4 m) | [S: Commons photo of the Crown fountain in late autumn, five cases in view], sizes [E] |
@@ -1660,8 +1690,8 @@ the west side runs 109 m along Ligovsky Prospekt [M].
 arches and trim `#F4F1E8`. Roof `#6E7478`.
 
 **Vosstaniya Square.** A traffic circle. In the centre the obelisk «Городу-герою Ленинграду» (§4.3). On the
-north-west corner the round **metro pavilion** "Площадь Восстания" (1955): a yellow rotunda with a colonnade, a
-small dome and a spire. On the north side the Oktyabrskaya Hotel with the rooftop letters **«ГОРОД-ГЕРОЙ
+north-west corner the round **metro pavilion** "Площадь Восстания" (1955, `ploshchad-vosstaniya-metro`, §4.3): a yellow
+rotunda with a colonnade, a small dome and a spire. On the north side the Oktyabrskaya Hotel with the rooftop letters **«ГОРОД-ГЕРОЙ
 ЛЕНИНГРАД»**. Trolleybus wires everywhere; taxis; people with suitcases.
 
 **Must get right.** (1) Two storeys of arches with a clock tower in the middle. (2) Paired arched windows. (3) It
@@ -1968,6 +1998,7 @@ In order from the Admiralty:
 | Anichkov Bridge | | §3.23 | | |
 | `beloselsky-palace` Дворец Белосельских-Белозерских (P1) | 41, S, corner of the Fontanka | 59.93270, 30.34457; `-1588865`, 89 × 52.8 m | A. Stakenschneider, 1847–1848, neo-Baroque [K] | the red backdrop of the horses. **Crimson** `#B8504A` with white columns and trim; three storeys; between the first-floor windows **bearded atlantes** (half-figures growing out of pillars) carry the cornice; curved pediments, Corinthian three-quarter columns |
 | `vosstaniya-obelisk` Обелиск «Городу-герою Ленинграду» (P2) | Vosstaniya Square | 59.93095, 30.36185; **36 m** [S:O]; base perimeter 49.9 m [M] | 1985 [K] | a five-sided grey granite needle, a bronze wreath belt at its foot, bronze reliefs on the base, and a **gold star** on top. It answers the Admiralty spire at the other end of the avenue |
+| `ploshchad-vosstaniya-metro` Станция метро «Площадь Восстания» (P1) | NW corner of Vosstaniya Square, Nevsky and Ligovsky | axis 59.93160, 30.36049; `28962850` (with the drum `310869151`), 51.0 × 39.0 m, axis 104.2° [M]; **top 34.5 m**, drum cornice 20.3, lower parapet 9.55, columns 6.35 below and 5.5 above (read off a frontal photograph of 1996, PastVu 598088, with a camera fitted to the outline, rms 4 cm) | V. V. Gankevich, B. N. Zhuravlev, I. I. Fomin, engineer E. A. Erganov; opened in 1955 with the first line, on the site of the Znamenskaya church [S: petersburg24.ru, page of the station] | a **round hall of honey-yellow limestone**, ⌀ 38 m, with two short wings along Ligovsky. To the square and to the west five arched doors each, between **pairs of thick fluted columns without bases**; orange oak doors with round portholes and a grille, half-round fans with a scale lattice over them. On the frieze «МЕТРОПОЛИТЕН ПЛОЩАДЬ ВОССТАНИЯ» in dark letters. Above a low metal roof the drum: a pedestal with 12 lunettes, a gallery of **24 smooth columns** round a wall with blind niches and a frieze of star medallions, a dome in three shallow metal tiers with a railing, eight scrolls and a thin faceted spire. The star in a wreath (1955) and the letter that followed it are gone from the spire: today a ball and a spike; the blue letter М stands on the parapet over the middle door |
 | Moskovsky station | 85, S | §3.24 | | |
 
 ### 4.4 St Isaac's Square and the Manege

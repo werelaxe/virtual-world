@@ -25,7 +25,8 @@ export function isReplaced(id) {
   return replaced.has(id);
 }
 
-function inZone(e, n, what, kind) {
+/** True when a clear zone of a landmark has the rule `what` (for this `kind`) at a point in planar metres. */
+export function inZone(e, n, what, kind) {
   for (const z of zones) {
     const rule = z[what];
     if (!rule) continue;
