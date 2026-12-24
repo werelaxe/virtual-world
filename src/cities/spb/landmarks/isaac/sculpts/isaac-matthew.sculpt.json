@@ -1,0 +1,50 @@
+{
+  "name": "isaac-matthew",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): евангелист Матфей с ангелом",
+  "source": "scripts/monuments/roof/isaac.js, part matthew (node scripts/monuments/roof/bake.mjs isaac-matthew)",
+  "height": 4.658,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.096,
+        2.47,
+        -0.28,
+        0.567,
+        3.133,
+        0.383
+      ],
+      "tris": {
+        "near": 234,
+        "lite": 129,
+        "mid": 32,
+        "far": 4
+      }
+    },
+    {
+      "name": "head1",
+      "box": [
+        -0.226,
+        3.226,
+        -0.052,
+        0.437,
+        3.889,
+        0.611
+      ],
+      "tris": {
+        "near": 234,
+        "lite": 129,
+        "mid": 32,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 2600,
+    "lite": 1430,
+    "mid": 390,
+    "far": 36
+  }
+}

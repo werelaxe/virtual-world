@@ -1,0 +1,118 @@
+{
+  "name": "exchange-neptune",
+  "title": "Биржа, восточный аттик: Нептун с двумя реками",
+  "source": "scripts/monuments/roof/exchange.js, part neptune (node scripts/monuments/roof/bake.mjs exchange-neptune)",
+  "height": 8.039,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.644,
+        5.139,
+        -0.941,
+        0.547,
+        6.33,
+        0.249
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    },
+    {
+      "name": "head1",
+      "box": [
+        -3.475,
+        2.006,
+        -0.574,
+        -2.006,
+        3.475,
+        0.894
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    },
+    {
+      "name": "head2",
+      "box": [
+        -2.425,
+        1.61,
+        1.043,
+        -0.889,
+        3.147,
+        2.579
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    },
+    {
+      "name": "head3",
+      "box": [
+        1.395,
+        1.934,
+        0.056,
+        2.932,
+        3.471,
+        1.593
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    },
+    {
+      "name": "head4",
+      "box": [
+        -5.333,
+        2.404,
+        -0.36,
+        -4.177,
+        3.56,
+        0.796
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    },
+    {
+      "name": "head5",
+      "box": [
+        4.27,
+        2.413,
+        -0.406,
+        5.426,
+        3.569,
+        0.75
+      ],
+      "tris": {
+        "near": 385,
+        "lite": 217,
+        "mid": 54,
+        "far": 5
+      }
+    }
+  ],
+  "levels": {
+    "near": 11000,
+    "lite": 6200,
+    "mid": 1700,
+    "far": 150
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "isaac-andrew",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): апостол Андрей с крестом",
+  "source": "scripts/monuments/roof/isaac.js, part andrew (node scripts/monuments/roof/bake.mjs isaac-andrew)",
+  "height": 3.645,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.285,
+        3.043,
+        -0.29,
+        0.378,
+        3.706,
+        0.373
+      ],
+      "tris": {
+        "near": 180,
+        "lite": 99,
+        "mid": 24,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1200,
+    "lite": 660,
+    "mid": 180,
+    "far": 17
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "isaac-luke",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): евангелист Лука с тельцом",
+  "source": "scripts/monuments/roof/isaac.js, part luke (node scripts/monuments/roof/bake.mjs isaac-luke)",
+  "height": 3.152,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.438,
+        2.514,
+        -0.38,
+        0.225,
+        3.177,
+        0.283
+      ],
+      "tris": {
+        "near": 264,
+        "lite": 145,
+        "mid": 36,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 2200,
+    "lite": 1210,
+    "mid": 330,
+    "far": 31
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "tower-glory",
+  "title": "Башня Адмиралтейства: летящая Слава над аркой (И. Теребенёв)",
+  "source": "scripts/monuments/roof/admiralty.js, part glory (node scripts/monuments/roof/bake.mjs tower-glory)",
+  "height": 3.298,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -1.432,
+        0.611,
+        -0.306,
+        -0.687,
+        1.356,
+        0.439
+      ],
+      "tris": {
+        "near": 360,
+        "lite": 202,
+        "mid": 52,
+        "far": 5
+      }
+    }
+  ],
+  "levels": {
+    "near": 3600,
+    "lite": 2016,
+    "mid": 576,
+    "far": 50
+  }
+}

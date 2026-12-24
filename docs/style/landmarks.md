@@ -211,6 +211,7 @@ the risalits [S:W]). Upper and lower columns stand exactly above each other.
 | columns, cornices, window surrounds, balustrade | `#F4F1E8` | white |
 | capitals, masks, cartouches, shells | `#C2A15A` | painted "golden ochre" [S:Q], not gilded |
 | roof statues and vases | `#35342F` | hammered copper, near black |
+| roof statues and vases, photographs of 2019–2024 | `#66756A` … `#8E998B` | the copper was cleaned to its patina in 1976 [S:W]; neighbours differ in tone, pale grey-green beside dark blue-green with black streaks; built so |
 | roof | `#6B8076` | green-grey today; red oxide `#7A4034` for most of its history [S:Q]. Barely visible from the ground |
 | gates | `#1C1E1F` + gilding | wrought iron of the 1880s, double-headed eagles and monograms picked out in gold |
 
@@ -417,6 +418,18 @@ front is ≈ 34 m wide.
 The four texts and the statue programme are [K]: I did not re-read them today. Check before engraving them on a
 frieze the player can read.
 
+**The bronze, from photographs** (scripts/monuments/roof/isaac.js, pediments.js, door.js).
+
+- The pediments rise ≈ 3 in 10: **6 m** between the tips of the cornice, not 4.6 as the level above suggests [E, frontal photograph]. On the ridge a
+  tall marble block carries the evangelist, ≈ 4 m with him seated.
+- Statues in the open are **mint green with near-black streaks**; the reliefs under the cornice stay **dark brown-grey**, green only on what the rain reaches.
+- Matthew: old, bald, the stylus at his chin, an open tablet on his knee; a tall angel behind his right shoulder points up. John: young, right arm
+  thrown up, the eagle on a block at his right hand looks up at him, a scroll on his knee.
+- South relief, left to right: a bare youth lies in the corner, a kneeling servant with a jar, a page, a crowned king who bows with a covered vessel, a
+  second king on his knees in a long mantle, the Virgin on a high seat with the Child, bald Joseph leaning on a block, the third king on his face, a
+  woman with folded hands, a shepherd with his boy, a bowed man.
+- The lamps: two angels kneel to each side of a fluted torch on a plinth cut to the corner of the attic, wings low behind them.
+
 **Materials.** Wall marble `#9A9C98` (it has darkened; it is *not* white), columns `#8E4A45` polished, bronze
 `#3B3A33`, dome and small domes gilded, main roofs `#6B7570`.
 
@@ -468,7 +481,7 @@ frieze under the cornice.
 
 | # | part | from–to, m | detail |
 |---|---|---|---|
-| 1 | cube with the arch | 0–18 | yellow, smooth; one arch ≈ 5 m wide, 9 m high. On tall granite pedestals beside the arch: two groups of **three sea nymphs carrying a huge sphere** (earth, sky). Above the arch: two flying Glories crossing banners |
+| 1 | cube with the arch | 0–18 | yellow; smooth above the string course at 7.2 m, blocks with white joints below it; passage ≈ 5.5 m wide, 10 m high, in a niche under a ring of wedge stones 11.7 m across (see "The gate"). On granite pedestals 7.2 m tall beside the arch: two groups of **three sea nymphs carrying a huge sphere** (earth, sky). Above the arch: two flying Glories crossing banners. A Doric frieze, white on yellow |
 | 2 | attic | 18–23 | high relief the full width, "Establishment of the fleet in Russia" (Neptune hands Peter the trident) [S:W]. On the four corners of the attic: seated warriors Achilles, Ajax, Pyrrhus, Alexander the Great [S:W] |
 | 3 | colonnade | 23–34 | square ring of **28 white Ionic columns** (8 per side counting corners) [S:W], H ≈ 9.5 m, around a yellow core |
 | 4 | statues | 34–38 | **28 statues**, one over each column: four seasons, four winds, four elements, Isis, Urania, each repeated twice [S:W]. White |
@@ -476,6 +489,25 @@ frieze under the cornice.
 | 6 | dome | 43–47 | small, gilded |
 | 7 | lantern | 47–49 | octagonal, white columns |
 | 8 | **spire** | 49–72 | gilded octagonal needle; near the top a crown and a ball, then the **ship**: a three-masted vessel in full sail, a flat gilded weathervane ≈ 1.9 m long |
+
+**The sculpture of the tower, from photographs** (scripts/monuments/roof/admiralty.js). A hero: young, seated on a rock, an Attic helmet with a crest
+like a fan, the cloak pinned on the right shoulder and falling behind to the rock, one hand on a tall curved shield, a sword across the lap. A Glory
+over the arch: she flies with her breast to the viewer, blows a long straight trumpet to the middle, lifts a wreath in the other hand, the mantle in a
+thick roll round her hips, bare legs crossed at the shin. Of the 28: a girl with an urn under a cloth, Bacchus drinking from a cup, a woman with a
+torch held high, a hooded old man hugging himself (winter), a veiled woman with a jar on her shoulder; stout figures, bright white.
+
+**The gate, from photographs** (`admiralty/gate.js`; measured on a view of the whole front, its camera found from the two groups in it, which are one
+model; ± 5 %). The arch is a wide shallow niche: outside a ring of yellow wedge stones between white joints (radii 4.25 and 5.86 m), a lip of brown
+sheet metal over it, a white keystone in three faces; in the back wall of the niche, 0.7 m behind, the passage (radius 2.75 m) with a vault of octagonal
+coffers. Between passage and ring a band of **white trophies**: in the middle the two-headed eagle with three crowns, sceptre, orb and the crosses of
+St Andrew, flags with deep folds on both sides, guns, helmets, drums, a scaly fish tail rolled up like a horn on the left half, at the foot an oval
+shield with a face in rays on the left and an octagonal one on the right. On the piers below the string course (7.2 m) stand **fasces with an axe** between
+two laurel boughs under crossed ribbons. High over each group a sunk panel: three wreaths, two torches. Frieze: triglyphs, metopes with helmets,
+shields, anchors and crossed swords; a big flat block under the cornice over every triglyph.
+The groups are ≈ 5 m tall (women 3.55 m, sphere ≈ 2.05 m across), 8.4 m from the axis, both turned alike: the first woman steps to the garden, both arms up,
+a mantle falling from her right shoulder to the slab; the second, on her right, leans back against the sphere, her skirt tight round the hips; the third
+bows her head under it. The sphere has a double ring across and square mending plates. Pale slab, then grey-pink granite: a plain block course, a
+cornice on a hollow, a die of large blocks, a low plinth; the back stands in the wall.
 
 **Neva side.** Two identical pavilions on the embankment, each a cube with a large arch (the canals to the old
 shipyard passed under them), a relief of flying Glories, and a flagpole on the roof with sculpted dolphins at its
@@ -811,15 +843,31 @@ symmetric about the Exchange axis, ≈ 110 m in front of its steps.
 | # | part | from–to, m | detail |
 |---|---|---|---|
 | 1 | granite base | 0–2.5 | stepped, ≈ 12 × 12 m |
-| 2 | two seated statues | 2.5–8 | ≈ 5 m colossi of Pudost stone at the foot, back to the shaft, one facing the river and one facing the Exchange. By tradition they are rivers: at the north column **Volga** (woman) and **Dnieper** (man), at the south column **Neva** (woman) and **Volkhov** (man) [S:W]. Each sits on a block with a rudder or oar |
-| 3 | pedestal | 2.5–7 | red, with a door: a spiral stair runs up inside [S:W] |
+| 2 | two seated statues | 2.2–8 | ≈ 5 m colossi of Pudost stone at the foot, back to the pedestal, **not towards the river and the Exchange but along the line of the columns** (see below). By tradition they are rivers: at the north column **Volga** (woman) and **Dnieper** (man), at the south column **Neva** (woman) and **Volkhov** (man) [S:W]. Each sits on a block with a rudder or oar |
+| 3 | pedestal | 2.2–7 | **grey granite, not red** (below); a spiral stair runs up inside [S:W], its doorway is in the base |
 | 4 | shaft | 7–27 | Doric, smooth, slight taper |
-| 5 | **rostra** | at ≈ 9, 13.5, 18, 22.5 | four tiers; in each tier two ship's prows stick out ≈ 3 m on opposite sides, and successive tiers are turned 90°. Each prow is a curved beak with a figurehead (naiad, seahorse, crocodile). Iron anchors hang on the shaft between them |
-| 6 | capital and platform | 27–28.5 | square slab with an iron railing |
+| 5 | **rostra** | at ≈ 5, 12.5, 18, 23.5 | four tiers, **the lowest out of the pedestal**; in each tier two ship's prows stick out ≈ 3 m on opposite sides, and successive tiers are turned 90°. Each prow is a curved beak with a figurehead (naiad, seahorse, crocodile). Iron anchors hang on the shaft between them |
+| 6 | capital and platform | 26–28.5 | three rings and a wide round cushion of green copper, on it a thin square slab ≈ 5 m with an iron railing |
 | 7 | lamp | 28.5–31.7 | a hemispherical bowl ≈ 3 m across on a tripod. On city holidays a gas torch ≈ 7 m high burns in each bowl [K]; lit only on special occasions [S:W] |
 
-Colours: shaft and pedestal `#B5533C` (deep brick red), rostra, anchors and bowl `#3F5A4C` (dark green), statues
-`#A69C88`, base granite `#A8938B`.
+**What some thirty photographs of the foot say** (Commons; the clay is measured on them, scripts/monuments/river/*.js, siren.js, rostrum.js).
+- *Who looks where*: on both columns the woman faces south (149°) and the man north (329°): behind the Volga and the Neva one sees the Exchange to the
+  left, behind the men to the right. So the Volga looks at the other column and the Dnieper away from it; the Neva away and the Volkhov back at it.
+- *Volga*: laurel wreath over four braids, a rudder upright in her right hand, in the left arm a horn full of fruit, a hooped barrel and squared blocks
+  at her side. *Neva*: bare head with a band, right fist on the grip of a big rudder with volutes, left arm on the stern of a boat. *Dnieper*: wreath,
+  legs thrown to the side, right arm on an urn that pours, left hand on the knob of a **green iron** oar, a mantle blown behind him. *Volkhov*: wreath,
+  beard to the chest, right arm straight up with a long green iron oar, a towel of cloth over the shoulder and between the knees.
+- *Base*: grey-pink granite in blocks with dark covers on every ledge; before each river a wide ledge with cut corners (top ≈ 1.4 m) and a step
+  (≈ 1.85 m) on which the front foot stands. On the two other sides a low doorway under a heavy gable of wedge stones that cuts into the slab.
+- *Pedestal*: five courses of grey granite, ≈ 6.1 m square, 3.45 m high; on it a round granite foot of two courses; the red begins above that.
+- *Rostra*, two kinds and a third: out of the pedestal, over the doorways, a clinker built prow with a **winged siren** (bat's wings, straight arms back on
+  the rail, two tails wound about each other); on the shaft over the rivers (tiers 2 and 4) a pot-bellied hull in square plates with a beast's head, a
+  three-pointed ram, a sea horse and a dolphin in relief; on tier 3, towards the river and the Exchange, a slim hull with the **bearded head of a sea god**. All
+  shaft prows end in a strap rolled back into a volute. Anchors wound with rope hang between them, twice three to a column.
+- *Round it*: bollards of pink granite ≈ 1 m, chains of round links; the terrace follows the base in and out.
+
+Colours: shaft `#B0523F` (brick red), rostra, anchors, oars and bowl `#56805A` in the material (dark green in the picture), statues `#CFC5B1` in the material
+(sunlit they are cream), pedestal and base `#A7A099`, terrace and bollards `#A8938B`.
 
 **The Exchange.**
 
@@ -830,6 +878,12 @@ Colours: shaft and pedestal `#B5533C` (deep brick red), rostra, anchors and bowl
 | 3 | cella | the wall rises above the colonnade and ends in a gable; each end gable is filled by one **huge semicircular window** framed by a broad arch of wedge-shaped stones |
 | 4 | sculpture on the attic, over the colonnade | east: "Neptune with two rivers" (Neptune standing in a shell chariot drawn by seahorses, a reclining river each side); west: "Navigation with Mercury and two rivers" [K]. Pudost stone, ≈ 5 m |
 | 5 | roof | gabled, green-painted metal |
+
+**The east attic, from two frontal photographs** (scripts/monuments/roof/exchange.js). Neptune **sits** (the row above has him standing): crowned,
+bearded, the right arm out over the water, the left hand high on a metal trident; two sea horses at each knee; at the viewer's left a river goddess with
+a rudder that ends in a volute, at the right an old river god with a jar and a horn of plenty. The stone is dark with soot. The window behind: with r
+the radius of the glass (≈ 6.4 m if the ridge is at 31.9 m) a plain band to 1.22 r, wedge stones to 1.45 and 1.56 r in turn, the ridge 1.9 r above the
+springing; two plaster piers and a plain grid of bars, not a fan. The group is 1.8 r wide.
 
 Colours: walls `#D8D5CB` (grey-white), columns `#E4E1D8`, podium `#A8938B`, roof `#6B8076`.
 
@@ -1814,7 +1868,7 @@ All these facades face 324° and keep one cornice line (22–24 m), as a continu
 | Old (Large) Hermitage | `-270634`, 108.5 × 27.8 m | Felten, 1771–1787 [K] | deliberately plain: three storeys, no columns, a long even row of windows. Wall `#E5D9B8` [E] |
 | `winter-canal` Зимняя канавка (P2), 59.94262, 30.31695 | Hermitage Bridge 14.4 m [M] | canal ≈ 228 m long, 20 m wide [K]; arch-gallery by Felten, 1783 [K] | a narrow granite canal between two tall buildings. Over its mouth a **covered gallery on one flat arch** joins the Old Hermitage to the theatre: three windows, pale wall. From Millionnaya Street the view runs under three humped bridges and through the arch to the Neva and the spire: build it exactly |
 | Hermitage Theatre | `-1084724`, 72.7 × 47 m | Quarenghi, 1783–1787 [K] | rusticated ground floor; above, a colonnade of Corinthian three-quarter columns between two slightly projecting ends with statues of Greek poets in niches. Wall `#B9D0B5` [E], columns white |
-| `atlantes` Атланты Нового Эрмитажа (P1), 59.94118, 30.31758 | New Hermitage `-1202918`, 123 × 108.5 m; portico footprint ≈ 17 × 8.5 m (perimeter 50.9 m [M]) | Leo von Klenze, 1842–1851; **10 atlantes** of grey Serdobol granite, each 5 m tall, by A. Terebenev, 1846 [S:W] | the portico is on Millionnaya Street (faces 144°), not on the river. Ten naked giants on granite pedestals ≈ 2 m high carry the entablature on raised forearms, heads bowed, a fur cloth round the hips; polished dark grey `#5C6064`. Arrangement not verified: use 6 along the front (single at each corner, pairs at the two inner piers) and 2 on each return. **Their big toes are polished bright**: rubbing them is a custom. Building wall `#D9C9A0` [E]; statues of artists in niches along the first floor |
+| `atlantes` Атланты Нового Эрмитажа (P1), 59.94118, 30.31758 | New Hermitage `-1202918`, 123 × 108.5 m; porch ≈ 20.2 × 5.45 m on a podium of red granite 1.35 m high, with ramps for carriages at both ends and stairs before it [M, photographs] | Leo von Klenze, 1842–1851; **10 atlantes** of grey Serdobol granite, each 5 m tall, by A. Terebenev, 1844–1849 (signed and dated 1849 on a slab) | the portico is on Millionnaya Street (faces 144°), not on the river. Ten young men on pedestals of 1.15 m with a slab of 0.2 m, at full height, bent back against the pier like a bow; elbows forward at the brow, hands back on both sides of the beam, the load on the nape; a wreath of short sheaves and rosettes on wild hair, round the hips a hide with the rolled edge of its fur; polished dark grey `#5C6064`. **They do not look at the street: in every one of the five openings of the porch two stand face to face with their backs to the stone** (photographs from all sides): three openings in front, one at each end. **Their big toes are polished bright**: rubbing them is a custom. Building wall `#D9C9A0` [E]; statues of artists in niches along the first floor |
 | `marble-palace` Мраморный дворец (P2), 59.94516, 30.32677 | `-969622`, 88.5 × 76.7 m, axis 61° | Antonio Rinaldi, 1768–1785; three storeys, 22 m; the two upper floors 12.5 m [S:W] | the only palace here not painted: ground floor of rough pinkish-grey granite `#9A8F8C`; upper floors of bluish-grey stone `#B0A8A0` with **flat Corinthian pilasters of pink Tivdia marble** `#B58D86`, white marble capitals and garlands; vases along the parapet. The east side has an attic with a clock tower and two statues [S:W]. In the east court, since 1994, the **equestrian Alexander III** by Paolo Trubetskoy (59.94539, 30.32745 [M]): a heavy bearded rider sitting upright on a massive short-legged horse that stands square with its head down; a low battered block of dark brown-grey granite, 0.94 m [S: photographs, E] |
 | Summer Garden fence | §3.16 | | |
 
@@ -2031,7 +2085,6 @@ machine this was written on could read text pages and the OSM extract, and nothi
 | Moskovsky station | height of the clock tower [E]; number of bays [E] |
 | Lavra, Trinity Cathedral | heights of dome and towers [E]; the search found only "large dome, Tuscan portico, two bell towers" |
 | Mosque | where the main portal is. OSM parts show the dome over the south half and the minarets at the north end; from that I *deduced* a north portal. A search did not settle it |
-| New Hermitage | the arrangement of the ten atlantes in the portico |
 | Bank Bridge, Lion Bridge | which way the animals face (deduced from the chains leaving their mouths) |
 | Narva Gate | the count of columns (12) and of figures on the cornice (8), and the attic inscription, are [K]; the Wikipedia article gives only the dates inscription «Начаты 26 августа 1827 года. Открыты 17 августа 1834 года» |
 | Nicholas I monument | total height 16.3 m [K] (the article gives only the 6 m statue), built above the three red steps, 17.3 m over the square; which way the rider faces |

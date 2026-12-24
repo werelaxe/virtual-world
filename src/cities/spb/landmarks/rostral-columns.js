@@ -7,19 +7,17 @@
  * Exchange, towards the tip of the island and the river), +x = 329° (the north column, Malaya Neva side),
  * −x = the south column (Bolshaya Neva side). The Exchange stands ≈ 88 m behind the origin (−z), own model `exchange`.
  *
- * Each column, from the OSM parts (relations 19710429 and 3084697, 31.96 m): a granite terrace with notched
- * corners 21.9 x 17.8 m, the granite base 11.6 x 11.3 m to 2.2 m, the red pedestal 6.1 m square to 6 m with a door,
- * the seated colossi of Pudost stone on blocks along the line of the columns, backs to the pedestal (by tradition
- * the rivers: Volga and Dnieper at the north column, Neva and Volkhov at the south; the women face the river ends),
- * the smooth Doric shaft to 26.2 m, four tiers of two green ship prows, each tier turned 90° to the next, with
- * anchors between them, the capital and a railed platform at 27.3 m, and the green tripod with its bowl to 31.8 m.
+ * Each column (outlines: relations 19710429 and 3084697, 31.96 m; heights and shapes of the foot: photographs, dossier §3.11): a terrace with notched
+ * corners 21.9 x 17.8 m with bollards and chains, a base of grey granite to 2.2 m with a ledge and a step before each river and a doorway under a heavy
+ * lintel on the other two sides, a pedestal of grey granite 6.1 m square to 5.65 m, a round granite foot of two courses, and only then the red shaft.
+ * Eight rostra in four tiers, each tier turned 90° to the next: the lowest pair with winged sirens comes out of the pedestal, three pairs out of the shaft.
+ *
+ * The rivers, the prows, the oars and the chains are models of their own: `rostral-rivers-north.js`, `rostral-rivers-south.js`.
  */
+import { hashFloat as hash } from '../../../core/rng.js';
+import { AT, FACING, COLS as TWO, H as Y, PED as HALF, BASE as FOOT, LEDGE, STEP, R0, R1, TER, CLAY, DROP, TIERS, GREEN, radiusAt, bollards } from './rostral-columns/plan.js';
 
-/** Column centres in the local frame (from the OSM outlines). */
-const COLS = [
-  { id: -19710429, x: 101.43, z: 0.34, rot: 0, woman: 'Volga', man: 'Dnieper' },
-  { id: -3084697, x: -101.7, z: -0.18, rot: 180, woman: 'Neva', man: 'Volkhov' },
-];
+const COLS = [TWO.north, TWO.south];
 
 /**
  * The granite spheres at the foot of the two ramps of the quay (dossier 59.94467, 30.30666 and 59.94383, 30.30767
@@ -27,17 +25,12 @@ const COLS = [
  */
 const SPHERES = [{ x: 54.6, z: 76.6 }, { x: -54.5, z: 76.7 }];
 
-/** Heights, metres. */
-const BASE = 1.8, SLAB = 2.2, PED = 6.0, SHAFT0 = 6.7, SHAFT1 = 26.2, CAP = 27.35, PLAT = 28.3, BOWL = 31.1;
-const R0 = 1.9, R1 = 1.65;
-const TIERS = [10.6, 14.9, 19.2, 23.5];
-
 export const meta = {
   id: 'rostral-columns',
   name: 'Ростральные колонны',
   replaces: [-19710429, -3084697],
-  at: { e: -546.86, n: 540.73 },
-  facing: 59,
+  at: AT,
+  facing: FACING,
   ground: 'curb',
   radius: 115,
   height: 32,
@@ -54,11 +47,16 @@ function palette(k) {
   return {
     granite: k.mat(KIND.stone, '#A8938B', { pattern: PATTERN.ashlar, param: 45 }),
     granitePlain: k.mat(KIND.stone, '#A8938B'),
-    red: k.mat(KIND.plaster, '#B5533C'),
-    redRustic: k.M.rustic('#B5533C', 0.5),
-    green: k.mat(KIND.patina, '#3F5A4C'),
+    // from close by the granite of the foot is laid stone by stone, its crystals to be seen (param 3); from further away the joints are a pattern
+    grey: k.mat(KIND.stone, '#A7A099', { pattern: PATTERN.ashlar, param: 69 }),
+    greyPlain: k.mat(KIND.stone, '#A19A93'),
+    stones: ['#B0A79E', '#A79F98', '#B5A99D', '#9F9993'].map((c) => k.mat(KIND.stone, c, { param: 3 })),
+    joint: k.mat(KIND.stone, '#5E5A55'),
+    lead: k.mat(KIND.stone, '#6A696A'),
+    drum: k.mat(KIND.stone, '#B3A496', { pattern: PATTERN.ashlar, param: 62 }),
+    red: k.mat(KIND.plaster, '#B0523F'),
+    green: k.mat(KIND.patina, GREEN),
     greenIron: k.mat(KIND.iron, '#2F4339'),
-    statue: k.mat(KIND.porous, '#A69C88'),
     door: k.M.wood('#3A2A20'),
     ball: k.mat(KIND.polished, '#9E7468'),
   };
@@ -68,7 +66,7 @@ export function build(k, env) {
   const g = k.geo(env);
   const Q = palette(k);
   for (const c of COLS) {
-    g.push().at(c.x, 0, c.z).rotY(c.rot);
+    g.push().at(c.x, 0, c.z);
     column(g, k, Q, c);
     g.pop();
   }
@@ -97,98 +95,137 @@ function sphere(g, Q, { x, z }) {
   g.pop();
 }
 
-/** One column in its own frame: +x = outwards (away from the other column), +z = towards the river. */
-function column(g, k, Q, c) {
-  const segs = g.seg(28, 14, 8);
-  g.flood(1);
-
-  /* ------------------------------------------------------------------ granite terrace, base and slab */
-  g.mat(Q.granite);
-  const tw = 10.96, td = 8.9, nx = 2.05, nz = 3.1;
-  const terrace = [[-tw, -td + nz], [-tw + nx, -td + nz], [-tw + nx, -td], [tw - nx, -td], [tw - nx, -td + nz], [tw, -td + nz], [tw, td - nz], [tw - nx, td - nz], [tw - nx, td], [-tw + nx, td], [-tw + nx, td - nz], [-tw, td - nz]];
-  g.prism({ pts: terrace, y0: -0.3, y1: 0.35, bottom: false });
-  g.box({ w: 11.6, h: BASE - 0.35, d: 11.3, y: 0.35, open: 'b' });
-  g.mat(Q.granitePlain);
-  if (!g.near) g.box({ w: 11.7, h: SLAB - BASE, d: 11.4, y: BASE, open: 'b' });
-  else {
-    g.sweep({ path: k.rectPath(11.6, 11.3), closed: true, y: BASE, profile: [[0, 0], [0.1, 0.05], [0.12, 0.25], [0.05, 0.32], [0.02, 0.4], [0, 0.4]] });
-    g.box({ w: 11.4, h: 0.02, d: 11.1, y: SLAB - 0.02, open: 'b' });
-  }
-
-  /* ------------------------------------------------------------------ the red pedestal with its door */
-  g.mat(Q.redRustic);
-  g.box({ w: 6.1, h: PED - SLAB - 0.5, d: 6.1, y: SLAB, open: 'b' });
-  g.mat(Q.red);
-  if (!g.near) g.box({ w: 6.4, h: 0.5, d: 6.4, y: PED - 0.5 });
-  else {
-    g.sweep({ path: k.rectPath(6.1, 6.1), closed: true, y: SLAB, profile: [[0, 0], [0.18, 0], [0.18, 0.3], [0.06, 0.4], [0, 0.45]] });
-    g.box({ w: 6.1, h: 0.5, d: 6.1, y: PED - 0.5 });
-    g.sweep({ path: k.rectPath(6.1, 6.1), closed: true, y: PED - 0.5, profile: [[0, 0], [0.05, 0.1], [0.2, 0.25], [0.3, 0.38], [0.3, 0.5], [0, 0.5]] });
-    // the door of the stair, on the side towards the Exchange
-    g.push().rotY(180).mat(Q.door).flood(0.4);
-    g.door({ w: 1.3, h: 2.6, x: 0, y: SLAB, z: 3.05, head: 'round', mat: Q.door, surround: { type: 'architrave', w: 0.2 } });
-    g.pop();
-  }
-
-  /* ------------------------------------------------------------------ the colossi on their blocks */
-  for (const s of [1, -1]) {
-    g.push().rotY(s > 0 ? 0 : 180);
-    g.mat(Q.granite);
-    g.box({ w: 6.13, h: 1.5 - 0.35, d: 2.63, x: 6.93, y: 0.35, open: 'b' });
-    g.mat(Q.statue);
-    g.box({ w: 3.55, h: 1.85, d: 1.31 + 0.6, x: 6.0, y: 1.5 });
-    // the figure's hips sit on the block (hips are at half its height above its origin)
-    const H = 10.0;
-    g.push().at(5.0, 3.35 - H * 0.5, 0).rotY(90).mat(Q.statue).flood(1);
-    const woman = s > 0;
-    if (g.far) {
-      g.box({ w: 2.0, h: 4.4, d: 1.6, y: H * 0.5, z: 0 });
-    } else {
-      // the river gods: the men half-draped and bearded, an urn pouring water under the left hand, an oar in
-      // the right; the women robed and mantled, an oar held upright; each column's pair differs a little (the
-      // headdress, the turn of the head, the folds) [E: the attributes after the common description]
-      const north = c.x > 0;
-      const fo = woman
-        ? { female: true, robe: 'long', mantle: north ? 'L' : 'R', hair: 'parted', headdress: north ? 'diadem' : 'veil', holdR: { type: 'staff', h: 0.62 }, pose: { base: 'seated', armR: [35, 25, 60], armL: [15, 30, 45], lean: -4, look: north ? 12 : 8, bow: 6 } }
-        : { robe: 'none', mantle: { over: north ? 'L' : 'R', hem: 0.3 }, build: 'heroic', beard: 'long', hair: 'curls', holdR: { type: 'staff', h: 0.62 }, holdL: { type: 'urn', ground: true }, pose: { base: 'seated', armR: [55, 30, 75], armL: [12, 35, 30], lean: -6, look: north ? -14 : -8, bow: 8 } };
-      g.figure({ h: H, detail: 'high', seed: (north ? 11 : 23) + (woman ? 0 : 5), ...fo });
-    }
-    g.pop();
-    g.pop();
-  }
-
-  /* ------------------------------------------------------------------ the shaft */
-  g.mat(Q.red);
-  if (g.far) {
-    g.box({ w: 4.4, h: SHAFT0 - PED, d: 4.4, y: PED });
-    g.cyl({ r: R0, r2: R1, h: SHAFT1 - SHAFT0, y: SHAFT0, segments: 8, caps: false });
-  } else {
-    g.box({ w: 4.4, h: 0.4, d: 4.4, y: PED });
-    g.lathe({ profile: [[2.15, PED + 0.4], [2.15, PED + 0.55], [2.0, SHAFT0 - 0.15], [R0, SHAFT0], [R0, SHAFT0 + 0.3], [(R0 + R1) / 2 + 0.06, (SHAFT0 + SHAFT1) / 2], [R1, SHAFT1]], segments: segs, crease: 60 });
-  }
-
-  /* ------------------------------------------------------------------ rostra and anchors */
-  TIERS.forEach((y, j) => {
-    const rf = R0 + ((R1 - R0) * (y - SHAFT0)) / (SHAFT1 - SHAFT0);
-    for (const s of [0, 180]) {
-      g.push().at(0, y, 0).rotY((j % 2 ? 90 : 0) + s);
-      prow(g, Q, rf);
-      g.pop();
-    }
-    if (g.near) {
-      for (const s of [90, 270]) {
-        g.push().at(0, y - 0.6, 0).rotY((j % 2 ? 90 : 0) + s);
-        anchor(g, Q, rf);
-        g.pop();
+/**
+ * A wall of granite blocks round a plan outline (counter-clockwise from above), `courses` of them from `y0` up to `y1`: from close by every stone stands
+ * by itself, a centimetre before the joints. `skip` leaves out the side of that number.
+ */
+function masonry(g, Q, pts, y0, y1, courses, { seed = 1, long = 1.5, skip = -1 } = {}) {
+  if (!g.near) { g.mat(Q.grey); g.prism({ pts, y0, y1, bottom: false, top: false }); return; }
+  g.mat(Q.joint);
+  g.prism({ pts, y0, y1, bottom: false, top: false });
+  const h = (y1 - y0) / courses, gap = 0.007, out = 0.012;
+  let area = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; });
+  const list = area > 0 ? pts.slice().reverse() : pts;
+  list.forEach((a, e) => {
+    const b = list[(e + 1) % list.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = -uz, nz = ux;
+    if (L < 0.12 || e === skip) return;
+    for (let c = 0; c < courses; c++) {
+      const n = Math.max(1, Math.round(L / long + (hash(seed, e, c) - 0.5) * 0.8)), cut = [-out];
+      for (let i = 1; i < n; i++) cut.push((L * (i + (hash(seed + 7, e * 31 + i, c) - 0.5) * 0.42 + (c % 2 ? 0.16 : -0.16))) / n);
+      cut.push(L + out);
+      const q0 = y0 + h * c + gap, q1 = y0 + h * (c + 1) - gap;
+      for (let i = 0; i < n; i++) {
+        const u0 = cut[i] + (i ? gap : 0), u1 = cut[i + 1] - (i < n - 1 ? gap : 0), P = (u, y, d) => [a[0] + ux * u + nx * d, y, a[1] + uz * u + nz * d];
+        g.mat(Q.stones[Math.floor(hash(seed + 3, e * 17 + i, c) * 3.999)]);
+        g.face([P(u0, q0, out), P(u1, q0, out), P(u1, q1, out), P(u0, q1, out)]);
+        g.face([P(u0, q1, out), P(u1, q1, out), P(u1, q1, 0), P(u0, q1, 0)]);
+        g.face([P(u1, q0, out), P(u1, q0, 0), P(u1, q1, 0), P(u1, q1, out)]);
+        g.face([P(u0, q0, 0), P(u0, q0, out), P(u0, q1, out), P(u0, q1, 0)]);
       }
     }
   });
+}
+
+/** A flat top, covered with sheet lead that is dressed over the edge. */
+function cover(g, Q, pts, y, over = 0.03) {
+  g.mat(g.near ? Q.lead : Q.greyPlain);
+  const cx = pts.reduce((t, p) => t + p[0], 0) / pts.length, cz = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+  const wide = pts.map(([x, z]) => [x + Math.sign(x - cx) * over, z + Math.sign(z - cz) * over]);
+  g.prism({ pts: wide, y0: y - 0.05, y1: y, bottom: false });
+}
+
+/** The base with what is built on to it, the pedestal and its round foot. */
+function foot(g, k, Q, c) {
+  const { x: tw, z: td, nx, nz } = TER;
+  g.mat(Q.granite);
+  const terrace = [[-tw, -td + nz], [-tw + nx, -td + nz], [-tw + nx, -td], [tw - nx, -td], [tw - nx, -td + nz], [tw, -td + nz], [tw, td - nz], [tw - nx, td - nz], [tw - nx, td], [-tw + nx, td], [-tw + nx, td - nz], [-tw, td - nz]];
+  g.prism({ pts: terrace, y0: -0.3, y1: Y.terrace, bottom: false });
+  // the base: three courses under a cover of lead
+  const square = (w, d) => [[-w, d], [w, d], [w, -d], [-w, -d]];
+  masonry(g, Q, square(FOOT.w, FOOT.d), Y.terrace, Y.slab - 0.03, 3, { seed: c.id, long: 1.7 });
+  cover(g, Q, square(FOOT.w, FOOT.d), Y.slab);
+  for (const s of [1, -1]) {
+    // before a river: the wide ledge with cut corners, on it the step of the front foot
+    const who = s > 0 ? c.man : c.woman, top = Y.slab - DROP[who] * CLAY, X = (d) => s * (HALF + d), L = LEDGE, S = STEP, cut = 0.55;
+    const poly = (o, h, q) => { const p = [[X(1.5), -h], [X(o - q), -h], [X(o), -h + q], [X(o), h - q], [X(o - q), h], [X(1.5), h]]; return s > 0 ? p : p.reverse(); };
+    masonry(g, Q, poly(L.out, L.half, g.far ? 0.01 : cut), Y.terrace, Y.ledge - 0.03, 2, { seed: c.id + s, long: 1.5 });
+    cover(g, Q, poly(L.out, L.half, g.far ? 0.01 : cut), Y.ledge);
+    masonry(g, Q, poly(S.out, S.half, g.far ? 0.01 : 0.35), Y.ledge, top - 0.03, 1, { seed: c.id + 2 * s, long: 1.15 });
+    cover(g, Q, poly(S.out, S.half, g.far ? 0.01 : 0.35), top);
+  }
+  if (!g.far) {
+    // the doorways: jambs, a lintel of wedge stones with its key, a roof that slopes to both sides
+    for (const turn of [0, 180]) {
+      g.push().rotY(turn).mat(g.near ? Q.stones[1] : Q.greyPlain);
+      const z0 = FOOT.d - 0.1, z1 = FOOT.d + 0.55;
+      for (const s of [1, -1]) {
+        g.box({ w: 0.55, h: 1.55, d: z1 - z0, x: s * 1.02, y: Y.terrace, z: (z0 + z1) / 2, open: 'b' });
+        if (g.near) g.box({ w: 0.62, h: 0.26, d: z1 - z0 + 0.1, x: s * 1.3, y: 1.78, z: (z0 + z1) / 2 });
+      }
+      g.extrude({ pts: [[-1.75, 1.95], [-1.02, 1.95], [-0.72, 1.7], [0.72, 1.7], [1.02, 1.95], [1.75, 1.95], [1.75, 2.28], [0, 2.78], [-1.75, 2.28]], z0: 2.9, z1: z1 + 0.08 });
+      if (g.near) {
+        g.mat(Q.stones[2]);
+        g.extrude({ pts: [[-0.16, 1.66], [0.16, 1.66], [0.27, 2.78], [-0.27, 2.78]], z0: z1, z1: z1 + 0.16 });
+        for (const s of [1, -1]) g.extrude({ pts: [[s * 0.42, 1.7], [s * 0.68, 1.7], [s * 0.98, 2.42], [s * 0.62, 2.5]], z0: z1, z1: z1 + 0.12 });
+      }
+      g.mat(Q.door).flood(0.3);
+      g.box({ w: 1.5, h: 1.45, d: 0.1, y: Y.terrace, z: FOOT.d + 0.06, open: 'b' });
+      g.pop();
+    }
+    // bollards of pink granite with a low cap
+    g.mat(Q.granitePlain).flood(0.6);
+    for (const [x, z] of bollards()) {
+      g.push().at(x, Y.terrace, z);
+      g.lathe({ profile: g.near ? [[0.37, 0], [0.355, 0.34], [0.32, 0.38], [0.295, 0.98], [0.235, 1.04]] : [[0.38, 0], [0.31, 1.0]], sides: 4, capTop: true });
+      g.pop();
+    }
+    g.flood(1);
+  }
+  // the pedestal, five courses of grey granite; the round foot of the shaft
+  masonry(g, Q, square(HALF, HALF), Y.slab, Y.ped, 5, { seed: c.id + 9, long: 1.3 });
+  g.mat(g.near ? Q.stones[3] : Q.greyPlain);
+  g.prism({ pts: square(HALF + 0.012, HALF + 0.012), y0: Y.ped - 0.02, y1: Y.ped, bottom: false });
+  g.mat(Q.drum);
+  const r = R0 + 0.42, half = Y.ped + 0.64;
+  if (g.far) g.cyl({ r, h: Y.drum - Y.ped, y: Y.ped, segments: 8, caps: false });
+  else g.lathe({ profile: [[r, Y.ped], [r, half - 0.03], [r - 0.03, half], [r - 0.1, half + 0.01], [r - 0.1, Y.drum - 0.16], [r - 0.15, Y.drum - 0.06], [r - 0.26, Y.drum], [R0 - 0.05, Y.drum + 0.02]], segments: g.seg(32, 16, 8), crease: 40 });
+}
+
+/** One column in its own frame: +x = north, +z = towards the river. */
+function column(g, k, Q, c) {
+  const segs = g.seg(32, 14, 8);
+  const SHAFT0 = Y.drum, SHAFT1 = Y.shaft, CAP = Y.cap, PLAT = Y.plat, BOWL = Y.bowl;
+  g.flood(1);
+  foot(g, k, Q, c);
+
+  /* ------------------------------------------------------------------ the shaft */
+  g.mat(Q.red);
+  if (g.far) g.cyl({ r: R0, r2: R1, h: SHAFT1 - SHAFT0, y: SHAFT0, segments: 8, caps: false });
+  else g.lathe({ profile: [[R0, SHAFT0], [R0 - 0.01, SHAFT0 + 5], [(R0 + R1) / 2 + 0.05, (SHAFT0 + SHAFT1) / 2], [R1, SHAFT1]], segments: segs, crease: 60 });
+  if (g.near) {
+    // the iron cramps in the shaft, by which it is climbed
+    g.mat(Q.red).flood(0.8);
+    for (let i = 0; i < 9; i++) for (const a of [0.35, 0.62]) { const y = SHAFT0 + 1.2 + i * 2.05, r = R0 - 0.017 * (y - SHAFT0) + 0.03, x = Math.sin(a) * r, z = Math.cos(a) * r, u = Math.cos(a) * 0.12, v = -Math.sin(a) * 0.12, o = 1 + 0.09 / r; g.tube({ path: [[x - u, y, z - v], [(x - u) * o, y - 0.02, (z - v) * o], [(x + u) * o, y - 0.02, (z + v) * o], [x + u, y, z + v]], r: 0.018, segments: 3 }); }
+    g.flood(1);
+  }
+
+  /* ------------------------------------------------------------------ anchors, between the prows of every tier */
+  if (!g.far) {
+    for (const t of TIERS) for (const s of [90, 270]) {
+      g.push().at(0, t.y - 0.2, 0).rotY(t.turn + s);
+      anchor(g, Q, radiusAt(t.y));
+      g.pop();
+    }
+  }
 
   /* ------------------------------------------------------------------ capital, platform with its railing */
-  g.mat(Q.red);
-  if (g.far) g.cyl({ r: R1 + 0.6, r2: R1, h: 0.6, y: SHAFT1, segments: 8, caps: false });
-  else g.lathe({ profile: [[R1, SHAFT1], [R1 + 0.1, SHAFT1 + 0.12], [R1 + 0.05, SHAFT1 + 0.2], [R1 + 0.15, SHAFT1 + 0.3], [R1 + 0.6, SHAFT1 + 0.55], [R1 + 0.75, SHAFT1 + 0.62]], segments: segs, crease: 50 });
-  g.box({ w: 4.98, h: CAP - SHAFT1 - 0.62, d: 4.98, y: SHAFT1 + 0.62 });
+  g.mat(Q.green);
+  // three rings and a wide cushion of copper, on it a thin square slab
+  if (g.far) g.cyl({ r: 2.3, r2: R1, h: 0.8, y: SHAFT1, segments: 8, caps: false });
+  else if (!g.near) g.lathe({ profile: [[R1, SHAFT1 - 0.02], [R1 + 0.16, SHAFT1 + 0.02], [R1 + 0.23, SHAFT1 + 0.29], [R1 + 0.5, SHAFT1 + 0.42], [R1 + 0.8, SHAFT1 + 0.74], [R1 + 0.76, SHAFT1 + 0.82]], segments: segs, crease: 34 });
+  else g.lathe({ profile: [[R1, SHAFT1 - 0.02], [R1 + 0.09, SHAFT1], [R1 + 0.09, SHAFT1 + 0.09], [R1 + 0.16, SHAFT1 + 0.1], [R1 + 0.16, SHAFT1 + 0.19], [R1 + 0.23, SHAFT1 + 0.2], [R1 + 0.23, SHAFT1 + 0.29], [R1 + 0.5, SHAFT1 + 0.42], [R1 + 0.72, SHAFT1 + 0.6], [R1 + 0.8, SHAFT1 + 0.76], [R1 + 0.76, SHAFT1 + 0.82]], segments: segs, crease: 34 });
+  g.box({ w: 4.98, h: CAP - SHAFT1 - 0.8, d: 4.98, y: SHAFT1 + 0.8 });
+  if (g.near) g.box({ w: 5.1, h: 0.07, d: 5.1, y: CAP - 0.07 });
   g.box({ w: 2.66, h: PLAT - CAP, d: 2.66, y: CAP });
   if (g.near) {
     g.push().mat(Q.greenIron).flood(0.6);
@@ -227,71 +264,43 @@ function column(g, k, Q, c) {
     : [[0, BOWL - 0.12], [0.5, BOWL - 0.08], [0.95, BOWL + 0.15], [1.2, BOWL + 0.42], [br + 0.08, BOWL + 0.62], [br + 0.08, BOWL + 0.72], [br - 0.08, BOWL + 0.72], [br - 0.15, BOWL + 0.6]], segments: g.seg(20, 12, 8), capTop: true });
 }
 
-/**
- * A ship's prow sticking out of the shaft towards +z from radius `rf`: a hull that narrows and lifts its keel
- * towards the stem, a curled stem head and a figurehead; dark green copper.
- */
-function prow(g, Q, rf) {
-  g.mat(Q.green);
-  const L = 3.0, W = 1.9, H = 1.7, z0 = rf - 0.35;
-  if (!g.near) {
-    g.wedge({ w: W * 0.8, h: H * 0.8, d: L, y: -H * 0.4, z: z0 + L / 2, apex: 0, hip: 0 });
-    return;
-  }
-  const n = g.near ? 8 : 4;
-  const rings = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const z = z0 + L * t;
-    const w = W * (1 - 0.82 * Math.pow(t, 1.3)) / 2;
-    const top = H * 0.5 - 0.12 * t;
-    const keel = -H * 0.5 + H * 0.62 * t * t;
-    const mid = (top + keel) / 2 + 0.05;
-    rings.push([[w, top, z], [w * 0.98, mid, z], [w * 0.55, keel + (mid - keel) * 0.35, z], [0, keel, z], [-w * 0.55, keel + (mid - keel) * 0.35, z], [-w * 0.98, mid, z], [-w, top, z]]);
-  }
-  g.loft({ rings, closed: true, smooth: true, capEnd: true });
-  // the deck rail and the curled stem head
-  g.box({ w: W * 0.95, h: 0.12, d: 0.9, y: H * 0.5, z: z0 + 0.45 });
-  g.push().at(0, H * 0.5 - 0.12, z0 + L - 0.05);
-  g.tube({ path: [[0, -0.1, -0.1], [0, 0.25, 0.08], [0, 0.6, 0.02], [0, 0.72, -0.2], [0, 0.6, -0.36]], r: 0.11, segments: g.seg(6, 4, 3) });
-  g.pop();
-  // the figurehead under the stem
-  g.push().at(0, H * 0.02, z0 + L - 0.15);
-  g.ball({ r: 0.2, y: 0.15, z: 0.1, segments: 8, rings: 5 });
-  g.box({ w: 0.36, h: 0.42, d: 0.25, y: -0.32, z: 0.02 });
-  g.pop();
-}
-
-/** An anchor hanging on the shaft facing +z at radius `rf`. */
+/** An anchor hung on the shaft, facing +z at radius `rf`: ring, stock, shank with its cable wound round it, arms with pointed flukes. */
 function anchor(g, Q, rf) {
   g.mat(Q.green);
-  const z = rf + 0.08;
-  g.box({ w: 0.13, h: 1.5, d: 0.1, y: -0.9, z });
-  g.box({ w: 0.75, h: 0.1, d: 0.12, y: 0.42, z });
-  g.push().at(0, 0.7, z).rotX(90);
-  g.torus({ R: 0.13, r: 0.035, segments: g.seg(10, 6, 4), tube: 4 });
-  g.pop();
-  const pts = [];
-  const n = g.seg(8, 4, 3);
-  for (let i = 0; i <= n; i++) {
-    const a = Math.PI * (0.06 + (0.88 * i) / n);
-    pts.push([-Math.cos(a) * 0.55, -0.95 - Math.sin(a) * 0.38]);
+  const z = rf + 0.1;
+  g.box({ w: 0.15, h: 1.75, d: 0.12, y: -1.05, z, open: 'k' });
+  if (!g.near) g.box({ w: 0.86, h: 0.13, d: 0.16, y: 0.33, z: z + 0.01, open: 'k' });
+  else g.extrude({ pts: [[-0.46, 0.4], [-0.36, 0.33], [0.36, 0.33], [0.46, 0.4], [0.36, 0.47], [-0.36, 0.47]], z0: z - 0.07, z1: z + 0.09 });
+  if (g.near) {
+    g.push().at(0, 0.84, z).rotX(90);
+    g.torus({ R: 0.14, r: 0.036, segments: 10, tube: 4 });
+    g.pop();
+    const cable = []; for (let i = 0; i <= 26; i++) { const a = i * 0.95, y = 0.62 - i * 0.058; cable.push([Math.sin(a) * 0.12, y, z + 0.02 + Math.cos(a) * 0.1]); }
+    g.tube({ path: cable, r: 0.036, segments: 4 });
   }
-  for (let i = n; i >= 0; i--) {
-    const a = Math.PI * (0.06 + (0.88 * i) / n);
-    pts.push([-Math.cos(a) * 0.43, -0.95 - Math.sin(a) * 0.27]);
+  const N = g.near ? 10 : 3, arc = (r, x) => { const p = []; for (let i = 0; i <= N; i++) { const a = Math.PI * (0.02 + (0.96 * i) / N); p.push([-Math.cos(a) * x, -0.72 - Math.sin(a) * r]); } return p; };
+  g.extrude({ pts: [...arc(0.52, 0.78), ...arc(0.36, 0.64).reverse()], z0: z - 0.06, z1: z + 0.07 });
+  for (const s of [1, -1]) {
+    const fluke = [[s * 0.72, -0.42], [s * 0.95, -0.72], [s * 0.7, -0.86], [s * 0.52, -0.66]];
+    if (g.near) g.extrude({ pts: fluke, z0: z - 0.08, z1: z + 0.1 });
+    else g.face((s > 0 ? fluke.slice().reverse() : fluke).map(([x, y]) => [x, y, z + 0.1]));
   }
-  g.extrude({ pts, z0: z - 0.05, z1: z + 0.06 });
 }
 
 export function collision(c) {
   for (const sp of SPHERES) c.box({ x: sp.x, z: sp.z, w: 2.4, d: 2.4, y0: -0.2, y1: 3.4 });
   for (const col of COLS) {
-    c.box({ x: col.x, z: col.z, w: 11.6, d: 11.3, y0: 0, y1: SLAB });
-    c.box({ x: col.x, z: col.z, w: 6.1, d: 6.1, y0: SLAB, y1: SHAFT1 });
+    const at = (o) => c.box({ ...o, x: col.x + o.x, z: col.z + o.z });
+    at({ x: 0, z: 0, w: 2 * TER.x, d: 2 * (TER.z - TER.nz), y0: -0.2, y1: Y.terrace });
+    at({ x: 0, z: 0, w: 2 * (TER.x - TER.nx), d: 2 * TER.z, y0: -0.2, y1: Y.terrace });
+    at({ x: 0, z: 0, w: 2 * FOOT.w, d: 2 * FOOT.d, y0: 0, y1: Y.slab });
+    at({ x: 0, z: 0, w: 2 * HALF, d: 2 * HALF, y0: Y.slab, y1: Y.ped });
+    at({ x: 0, z: 0, w: 2 * R0, d: 2 * R0, y0: Y.ped, y1: Y.shaft });
     for (const s of [1, -1]) {
-      const sx = col.rot ? -s : s;
-      c.box({ x: col.x + sx * 6.93, z: col.z, w: 6.13, d: 2.63, y0: 0, y1: 3.35 });
+      at({ x: s * (HALF + LEDGE.out / 2), z: 0, w: LEDGE.out, d: 2 * LEDGE.half, y0: 0, y1: Y.ledge });
+      at({ x: s * (HALF + STEP.out / 2), z: 0, w: STEP.out, d: 2 * STEP.half, y0: Y.ledge, y1: Y.slab - 0.33 });
+      at({ x: 0, z: s * (FOOT.d + 0.25), w: 3.4, d: 0.7, y0: 0, y1: 2.6 });
     }
+    for (const [x, z] of bollards()) at({ x, z, w: 0.6, d: 0.6, y0: 0, y1: Y.terrace + 1.1 });
   }
 }

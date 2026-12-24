@@ -1,0 +1,18 @@
+{
+  "name": "wreaths",
+  "title": "Три венка и два факела над воротами Адмиралтейства",
+  "source": "Clay in code, made for this project: scripts/monuments/gate.js. scripts/monuments/cast.sh gate <this file> 7 --parts=wreaths",
+  "height": 1.42,
+  "floor": 0.8,
+  "folds": 0.5,
+  "bounce": 0.35,
+  "crisp": 0.05,
+  "regions": [],
+  "fine": [],
+  "levels": {
+    "near": 9000,
+    "lite": 3800,
+    "mid": 800,
+    "far": 40
+  }
+}

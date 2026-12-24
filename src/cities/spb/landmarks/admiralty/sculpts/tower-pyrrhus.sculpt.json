@@ -1,0 +1,33 @@
+{
+  "name": "tower-pyrrhus",
+  "title": "Башня Адмиралтейства: воин на углу куба, рука на щите (Ф. Щедрин)",
+  "source": "scripts/monuments/roof/admiralty.js, part pyrrhus (node scripts/monuments/roof/bake.mjs tower-pyrrhus)",
+  "height": 3.587,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.348,
+        2.684,
+        -0.453,
+        0.349,
+        3.381,
+        0.244
+      ],
+      "tris": {
+        "near": 544,
+        "lite": 305,
+        "mid": 78,
+        "far": 8
+      }
+    }
+  ],
+  "levels": {
+    "near": 3400,
+    "lite": 1904,
+    "mid": 544,
+    "far": 48
+  }
+}

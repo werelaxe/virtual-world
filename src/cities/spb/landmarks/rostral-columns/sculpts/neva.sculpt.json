@@ -1,0 +1,89 @@
+{
+ "name": "neva",
+ "title": "Нева у южной Ростральной колонны: пудостский камень, мастерская С. К. Суханова по моделям Ж. Тибо и И. Камберлена, 1805-1810",
+ "source": "Clay in code, made for this project: scripts/monuments/river/neva.js. scripts/monuments/cast.sh river/neva <this file> 4.7 --parts=all,lift",
+ "height": 1.74,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.5,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "head",
+   "box": [
+    -0.12,
+    1.325,
+    0.12,
+    0.24,
+    1.775,
+    0.62
+   ],
+   "tris": {
+    "near": 9000,
+    "lite": 3700,
+    "mid": 640,
+    "far": 40
+   }
+  },
+  {
+   "name": "hand-r",
+   "box": [
+    -0.62,
+    1.495,
+    0.2,
+    -0.4,
+    1.815,
+    0.56
+   ],
+   "tris": {
+    "near": 1900,
+    "lite": 800,
+    "mid": 150,
+    "far": 14
+   }
+  },
+  {
+   "name": "hand-l",
+   "box": [
+    0.34,
+    0.455,
+    0.62,
+    0.56,
+    0.775,
+    0.95
+   ],
+   "tris": {
+    "near": 1500,
+    "lite": 650,
+    "mid": 130,
+    "far": 12
+   }
+  },
+  {
+   "name": "foot",
+   "box": [
+    -0.26,
+    0.0,
+    1.1,
+    -0.06,
+    0.175,
+    1.46
+   ],
+   "tris": {
+    "near": 1100,
+    "lite": 450,
+    "mid": 90,
+    "far": 10
+   }
+  }
+ ],
+ "fine": [
+  "head"
+ ],
+ "levels": {
+  "near": 30000,
+  "lite": 12500,
+  "mid": 2700,
+  "far": 230
+ }
+}

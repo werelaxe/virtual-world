@@ -1,0 +1,36 @@
+{
+  "name": "trophies",
+  "title": "Трофеи с двуглавым орлом под аркой ворот Адмиралтейства (И. И. Теребенёв, 1812)",
+  "source": "Clay in code, made for this project: scripts/monuments/gate.js. scripts/monuments/cast.sh gate <this file> 10 --parts=trophies",
+  "height": 4.677,
+  "floor": 0.5,
+  "folds": 0.8,
+  "bounce": 0.35,
+  "crisp": 0.05,
+  "regions": [
+    {
+      "name": "eagle",
+      "box": [
+        -1.12,
+        3.05,
+        0.02,
+        1.12,
+        4.8,
+        0.6
+      ],
+      "tris": {
+        "near": 7500,
+        "lite": 3200,
+        "mid": 640,
+        "far": 50
+      }
+    }
+  ],
+  "fine": [],
+  "levels": {
+    "near": 27000,
+    "lite": 11500,
+    "mid": 2600,
+    "far": 200
+  }
+}

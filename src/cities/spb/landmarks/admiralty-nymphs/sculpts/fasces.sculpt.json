@@ -1,0 +1,18 @@
+{
+  "name": "fasces",
+  "title": "Ликторский пучок с секирой в лавровых ветвях на пилонах ворот Адмиралтейства",
+  "source": "Clay in code, made for this project: scripts/monuments/gate.js. scripts/monuments/cast.sh gate <this file> 9 --parts=fasces",
+  "height": 5.128,
+  "floor": 0.5,
+  "folds": 0.8,
+  "bounce": 0.35,
+  "crisp": 0.05,
+  "regions": [],
+  "fine": [],
+  "levels": {
+    "near": 7000,
+    "lite": 3000,
+    "mid": 700,
+    "far": 40
+  }
+}

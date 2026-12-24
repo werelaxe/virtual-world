@@ -1,0 +1,70 @@
+{
+ "name": "rostrum-boar",
+ "title": "Нос корабля с головой зверя и тараном, второй и четвёртый ярусы Ростральных колонн: медь",
+ "source": "Clay in code, made for this project: scripts/monuments/rostrum.js. scripts/monuments/cast.sh rostrum <this file> 4 --parts=boar",
+ "height": 0.792,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.4,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "beast",
+   "box": [
+    -0.17,
+    0.06,
+    0.72,
+    0.17,
+    0.42,
+    1.2
+   ],
+   "tris": {
+    "near": 1900,
+    "lite": 800,
+    "mid": 150,
+    "far": 12
+   }
+  },
+  {
+   "name": "horse-r",
+   "box": [
+    -0.75,
+    -0.62,
+    0.1,
+    -0.2,
+    0.02,
+    0.76
+   ],
+   "tris": {
+    "near": 950,
+    "lite": 420,
+    "mid": 90,
+    "far": 6
+   }
+  },
+  {
+   "name": "horse-l",
+   "box": [
+    0.2,
+    -0.62,
+    0.1,
+    0.75,
+    0.02,
+    0.76
+   ],
+   "tris": {
+    "near": 950,
+    "lite": 420,
+    "mid": 90,
+    "far": 6
+   }
+  }
+ ],
+ "fine": [],
+ "levels": {
+  "near": 7600,
+  "lite": 3300,
+  "mid": 900,
+  "far": 96
+ }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "tower-fire",
+  "title": "Башня Адмиралтейства: статуя над колоннадой: Огонь",
+  "source": "scripts/monuments/roof/admiralty.js, part fire (node scripts/monuments/roof/bake.mjs tower-fire)",
+  "height": 3.49,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.276,
+        2.265,
+        -0.172,
+        0.234,
+        2.775,
+        0.338
+      ],
+      "tris": {
+        "near": 104,
+        "lite": 58,
+        "mid": 15,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 800,
+    "lite": 448,
+    "mid": 128,
+    "far": 12
+  }
+}

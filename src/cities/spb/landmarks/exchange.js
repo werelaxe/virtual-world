@@ -10,11 +10,16 @@
  * unfluted Greek Doric columns without bases, 11.35 m, standing on the podium (10 on each end, 14 on each side,
  * the centres read from the parts), its entablature with triglyphs to 17.7 m and the attic over it to 19.6 m;
  * the cella 44.4 x 68.8 m rising above it to the cornice at 24.8 m, the low green gable roof to 31.9 m with the
- * skylight of the hall; on each end the huge semicircular window (20 m span, to 28.9 m) in a broad arch of
- * voussoirs, and in front of it on the attic a sculpture group: east, Neptune in a shell chariot drawn by
- * seahorses between two rivers; west, Navigation with Mercury and two rivers.
+ * skylight of the hall; on each end the huge semicircular window (12.8 m, in a ring of wedge stones 20 m across) in a broad arch of
+ * voussoirs, and in front of it on the attic a sculpture group: east, Neptune with two pairs of sea horses between
+ * two rivers; west, Navigation with Mercury and two rivers.
  */
 
+import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import neptune from './exchange/sculpts/exchange-neptune.far.js';
+import navigation from './exchange/sculpts/exchange-navigation.far.js';
+
+const FAR = { neptune, navigation };
 const ID = -3084726;
 const PODIUM = 3.0, COL_H = 11.35, COL_D = 2.0, ENT_Y = 14.35, ENT_TOP = 17.7, ATTIC = 19.6;
 const CX = 22.2, CZ = 34.4; // half sizes of the cella
@@ -42,11 +47,12 @@ function palette(k) {
     steps: k.mat(KIND.stone, '#9C8A83'),
     wall: k.mat(KIND.plaster, '#D8D5CB'),
     wallRustic: k.M.rustic('#D8D5CB', 0.55),
+    field: k.M.rustic('#C6C8BF', 0.42), // the masonry of the gable between the white wedge stones, a grey with a breath of green
     column: k.mat(KIND.plaster, '#E4E1D8'),
     roof: k.M.roof('#6B8076'),
     glass: k.M.glass,
     frame: k.mat(KIND.flat, '#E9E6DE'),
-    statue: k.M.pudost,
+    statue: k.mat(KIND.porous, '#B9B0A2'), // Pudost stone, stained
     door: k.M.wood('#4A3426'),
     dark: k.M.flat('#2A2B2C'),
   };
@@ -102,7 +108,7 @@ export function build(k, env) {
   cella(g, k, Q, cols);
   for (const s of [1, -1]) endWall(g, k, Q, s);
   roof(g, k, Q);
-  for (const s of [1, -1]) group(g, k, Q, s);
+  for (const s of [1, -1]) group(g, k, Q, env, s);
   return g;
 }
 
@@ -149,7 +155,9 @@ function cella(g, k, Q, cols) {
   for (const s of [-1, 1]) g.box({ w: 1.2, h: EAVE - 1.0 - ATTIC, d: 2 * CZ - 1.2, x: s * (CX - 0.6), y: ATTIC });
   if (g.far) return;
   // cornice of the cella
-  g.sweep({ path: k.rectPath(2 * CX, 2 * CZ), closed: true, y: EAVE - 1.0, profile: [[0, 0], [0.15, 0.1], [0.2, 0.35], [0.45, 0.5], [0.75, 0.8], [0.75, 1.0], [0, 1.0]] });
+  // along the sides and a step round the corners: nothing crosses the great window
+  const turn = CX - 1.1;
+  for (const s of [1, -1]) g.sweep({ path: [[s * turn, s * CZ], [s * CX, s * CZ], [s * CX, -s * CZ], [s * turn, -s * CZ]], y: EAVE - 1.0, profile: [[0, 0], [0.15, 0.1], [0.2, 0.35], [0.45, 0.5], [0.75, 0.8], [0.75, 1.0], [0, 1.0]] });
   // pilasters and windows on the long sides, under the peristyle roof
   if (!g.near) return;
   // flat windows on the wall face (the wall is a plain box; under the peristyle they are seen through the columns)
@@ -180,19 +188,20 @@ function cella(g, k, Q, cols) {
   }
 }
 
-/** The end wall above the peristyle with its semicircular window in an arch of voussoirs, and the gable. */
+/**
+ * The end wall above the peristyle: the semicircular window in its arch of voussoirs, and the gable. Its measures come from two photographs of
+ * the east side taken square on: with `r` the radius of the glass, a plain band reaches to 1.22 r, the wedge stones to 1.45 and 1.56 r in turn, the
+ * ridge stands 1.9 r above the springing; two piers of plaster divide the glass at 0.39-0.58 r, the bars make a plain grid.
+ */
 function endWall(g, k, Q, t) {
   g.push().rotY(t > 0 ? 0 : 180);
-  const r = 10, spring = 19.8, zf = CZ;
-  const n = g.far ? 10 : g.seg(24, 12, 6);
-  const hole = [];
-  for (let i = 0; i <= n; i++) {
-    const a = Math.PI * (1 - i / n);
-    hole.push([Math.cos(a) * r, spring + Math.sin(a) * r]);
-  }
+  const r = 6.4, spring = 19.8, zf = CZ;
+  const n = g.far ? 10 : g.seg(28, 14, 6);
+  const arc = (q, m = n) => Array.from({ length: m + 1 }, (_, i) => { const a = Math.PI * (1 - i / m); return [Math.cos(a) * q, spring + Math.sin(a) * q]; });
+  const hole = arc(r);
   // the gable outline: the wall from the attic to the eaves, then the triangle to the ridge
   const outline = [[-CX, ATTIC], [CX, ATTIC], [CX, EAVE], [0, RIDGE], [-CX, EAVE]];
-  g.mat(Q.wall);
+  g.mat(g.near ? Q.field : Q.wall);
   if (g.far) {
     g.extrude({ pts: outline, z0: zf - 0.5, z1: zf, back: false });
     g.mat(Q.dark);
@@ -201,47 +210,39 @@ function endWall(g, k, Q, t) {
     return;
   }
   g.extrude({ pts: outline, holes: [hole], z0: zf - 0.6, z1: zf, back: false });
-  // raking cornices
-  g.mat(Q.wall);
+  // raking cornices on flat brackets, a plain band under them
+  g.mat(Q.column);
+  const len = Math.hypot(CX + 0.8, RIDGE - EAVE), ang = (Math.atan2(RIDGE - EAVE, CX) * 180) / Math.PI;
   for (const s of [-1, 1]) {
-    const len = Math.hypot(CX + 0.8, RIDGE - EAVE);
-    const ang = (Math.atan2(RIDGE - EAVE, CX) * 180) / Math.PI;
     g.push().at(s * (CX + 0.8) / 2, (EAVE + RIDGE) / 2 + 0.15, zf + 0.35).rotZ(s * -ang);
-    g.box({ w: len + 0.6, h: 0.7, d: 0.7, y: -0.35 });
+    g.box({ w: len + 0.6, h: 0.42, d: 0.9, y: -0.07, z: 0.1 });
+    g.box({ w: len + 0.2, h: 1.22, d: 0.2, y: -1.25, z: -0.27 });
+    if (g.near) for (let i = 0; i < 12; i++) g.box({ w: 0.75, h: 0.24, d: 0.62, x: -len / 2 + ((i + 0.6) * len) / 12, y: -0.31, z: 0.08, open: 't' });
     g.pop();
   }
-  // the arch of voussoirs round the window
-  g.mat(Q.wallRustic);
-  g.arch({ w: 2 * r + 0.1, rise: r, thick: 2.0, depth: 0.35, y: spring, z: zf + 0.18, faces: 'fe', segments: n });
-  if (g.near) {
-    g.push().mat(Q.frame);
-    for (let i = 1; i < 15; i++) {
-      const a = Math.PI * (i / 15);
-      g.push().at(0, spring, zf + 0.22).rotZ(90 - (a * 180) / Math.PI);
-      g.box({ w: 0.35, h: 0.06, d: 0.1, x: 0, y: r + 1.0 });
-      g.pop();
-    }
-    g.pop();
+  // the plain band round the window and the wedge stones, long and short in turn
+  g.arch({ w: 2 * r + 0.05, rise: r, thick: 0.22 * r, depth: 0.3, y: spring, z: zf + 0.16, faces: 'fe', segments: n });
+  const m = g.near ? 45 : 23, gap = g.near ? 0.001 : 0;
+  for (let i = 0; i < m; i++) {
+    const a0 = Math.PI * (i / m + gap), a1 = Math.PI * ((i + 1) / m - gap), q0 = 1.215 * r, q1 = (i % 2 ? 1.45 : 1.56) * r, p = (q, a) => [Math.cos(a) * q, spring + Math.sin(a) * q];
+    g.extrude({ pts: [p(q0, a0), p(q1, a0), p(q1, a1), p(q0, a1)], z0: zf - 0.05, z1: zf + 0.09, back: false });
   }
-  // the glazing with radial bars
+  // the glass, the two piers, the grid of bars
   g.push().mat({ ...Q.glass, aux: g.litAux(0.6) });
   g.extrude({ pts: hole, z0: zf - 0.5, z1: zf - 0.45, back: false, sides: false });
   g.pop();
+  const top = (x) => spring + Math.sqrt(Math.max(0, r * r - x * x));
+  for (const s of [-1, 1]) { const x0 = 0.39 * r, x1 = 0.585 * r; g.box({ w: x1 - x0, h: top(x0) - spring, d: 0.3, x: (s * (x0 + x1)) / 2, y: spring, z: zf - 0.32, open: 'tb' }); }
   g.mat(Q.frame);
-  const bars = g.near ? 9 : 5;
-  for (let i = 1; i < bars; i++) {
-    const a = 180 * (i / bars);
-    g.push().at(0, spring, zf - 0.4).rotZ(90 - a);
-    g.box({ w: 0.18, h: r, d: 0.12, y: 0 });
-    g.pop();
+  const bar = g.near ? 0.09 : 0.16, z = zf - 0.42;
+  for (let i = g.near ? -9 : -3; i <= (g.near ? 9 : 3); i++) {
+    const x = i * (g.near ? 0.098 : 0.3) * r;
+    if (Math.abs(x) < 0.39 * r || Math.abs(x) > 0.585 * r) g.box({ w: bar, h: top(x) - spring, d: 0.08, x, y: spring, z, open: 'tb' });
   }
-  g.box({ w: 2 * r, h: 0.25, d: 0.15, y: spring, z: zf - 0.4 });
-  const inner = [];
-  for (let i = 0; i <= 12; i++) {
-    const a = Math.PI * (i / 12);
-    inner.push([Math.cos(a) * r * 0.45, spring + Math.sin(a) * r * 0.45, zf - 0.4]);
+  for (let j = 1; j < (g.near ? 8 : 3); j++) {
+    const y = j * (g.near ? 0.125 : 0.35) * r, w = 2 * Math.sqrt(r * r - y * y), heavy = j === 3 && g.near;
+    g.box({ w, h: heavy ? 0.22 : bar, d: heavy ? 0.14 : 0.08, y: spring + y - 0.05, z, open: 'lr' });
   }
-  g.tube({ path: inner, r: 0.1, segments: 4 });
   g.pop();
 }
 
@@ -260,51 +261,38 @@ function roof(g, k, Q) {
 }
 
 /**
- * Sculpture over the colonnade at the end `t` (+1 east, −1 west): a central figure on a chariot or plinth
- * between two reclining river figures, Pudost stone.
+ * Sculpture over the colonnade at the end `t` (+1 east, −1 west), Pudost stone on a stepped plinth of the attic: Neptune with the trident
+ * and two rivers, Navigation with Mercury and two rivers. Sculpted by scripts/monuments/roof/exchange.js; on the photographs
+ * the group is as wide as 1.8 radii of the window behind it: 11.8 m, the god 3.7 m from his feet to his crown (`GROUP` brings the clay to that).
  */
-function group(g, k, Q, t) {
-  g.push().rotY(t > 0 ? 0 : 180).mat(Q.statue).flood(1);
-  const z = 38.4, y = ATTIC;
-  g.box({ w: 7.2, h: 0.6, d: 2.6, y, z });
-  if (g.far) {
-    g.box({ w: 1.4, h: 4.0, d: 1.0, y: y + 0.6, z });
-    g.pop();
-    return;
+const GROUP = 0.7;
+function group(g, k, Q, env, t) {
+  const name = t > 0 ? 'neptune' : 'navigation', z = 38.35, y = ATTIC;
+  g.push().rotY(t > 0 ? 0 : 180);
+  if (!g.far) {
+    g.mat(Q.wall);
+    g.box({ w: 12.4, h: 0.8, d: 2.6, y, z, open: 'b' });
+    g.box({ w: 6.9, h: 0.3, d: 2.4, y: y + 0.8, z, open: 'b' });
   }
-  g.withLod(g.near ? 'mid' : 'far', () => {
-    if (t > 0) {
-      // Neptune in a shell chariot drawn by two seahorses
-      g.push().at(0, y + 0.6, z - 0.4);
-      g.lathe({ profile: [[0.2, 0], [1.2, 0.3], [1.5, 0.9], [1.3, 1.2]], segments: g.seg(12, 8, 6), lobes: 8, lobeDepth: 0.12 });
-      g.push().at(0, 0.9, 0);
-      g.figure({ h: 4.6, pose: { base: 'stand', armR: [150, 20, 10], armL: [40, 40, 40] }, robe: 'short', holdR: 'spear' });
-      g.pop();
+  // stained by rain and soot: a grey-brown darker than the walls
+  g.mat(Q.statue).flood(1.1).at(0, y + (g.far ? 0 : 0.78), z).scale(GROUP);
+  if (!drawSculpt(g, env, `exchange-${name}`, { far: FAR[name], height: 8 }) && !g.far) {
+    // until the sculpture has come: a seated figure with a staff between two lying ones
+    g.withLod('mid', () => {
+      g.push().at(0, 0.6, 0);
+      g.figure({ h: 5.6, pose: { base: 'sit', armR: [90, 60, 10], armL: [150, 20, 10] }, robe: 'short', holdL: 'staff' });
       g.pop();
       for (const s of [-1, 1]) {
-        g.push().at(s * 1.3, y + 0.6, z + 1.0).scale(0.75);
-        g.horse({ pose: 'rear' });
+        g.push().at(s * 4.8, 0.3 - 2.4, 0).rotY(s * 90);
+        g.figure({ h: 5.4, female: s < 0, pose: { base: 'sit', lean: -20, legR: [80, 20, 6], legL: [70, 40, 8] }, robe: 'long' });
         g.pop();
       }
-    } else {
-      // Navigation with Mercury
-      g.push().at(0.8, y + 0.6, z);
-      g.figure({ h: 4.4, female: true, pose: 'victory', robe: 'long' });
-      g.pop();
-      g.push().at(-1.0, y + 0.6, z - 0.2);
-      g.figure({ h: 4.2, pose: 'contrapposto', robe: 'short', helmet: true, holdL: 'staff' });
-      g.pop();
-    }
-    // the two rivers, reclining at the ends
-    for (const s of [-1, 1]) {
-      // hips (half the figure's height above its origin) on the plinth
-      g.push().at(s * 3.0, y + 0.6 + 0.3 - 4.4 * 0.5, z).rotY(s * 90);
-      g.figure({ h: 4.4, female: s > 0, pose: { base: 'sit', lean: -35, legR: [80, 20, 6], legL: [70, 40, 8], armR: [20, 30, 70], armL: [60, 20, 40] }, robe: 'long' });
-      g.pop();
-    }
-  });
+    });
+  }
   g.pop();
 }
+
+export const sculpts = (q) => sculptFiles(['exchange-neptune', 'exchange-navigation'], q, (name) => new URL(`./exchange/sculpts/${name}.vws`, import.meta.url));
 
 export function collision(c, env) {
   c.box({ w: 71, d: 95.4, y0: 0, y1: PODIUM });

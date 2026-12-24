@@ -475,9 +475,16 @@ export function pediment(g, o = {}) {
   g.cur = base.slice();
   const depth = o.depth || 0;
   if (depth > 0) {
-    if (o.roofMat) g.mat(o.roofMat);
     // roof planes follow the top of the raking cornice
     const off = ch;
+    // the cheeks: the eaves lie a cornice's height above the horizontal cornice, seen from the side the sky would show between
+    for (const [a, b, s] of [[line[0], line[1], -1], [line[line.length - 1], line[line.length - 2], 1]]) {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = a[0] + (s * Math.abs(b[1] - a[1]) * off) / l, ty = a[1] + (Math.abs(b[0] - a[0]) * off) / l;
+      const lo = [a[0], a[1], z - depth], lf = [a[0], a[1], z], tf = [tx, ty, z], tb = [tx, ty, z - depth];
+      if (s < 0) g.quad(lo, lf, tf, tb);
+      else g.quad(lf, lo, tb, tf);
+    }
+    if (o.roofMat) g.mat(o.roofMat);
     for (let i = 0; i + 1 < line.length; i++) {
       const a = line[i], b = line[i + 1];
       const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;

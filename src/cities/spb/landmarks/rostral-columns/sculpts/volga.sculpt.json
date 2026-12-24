@@ -1,0 +1,89 @@
+{
+ "name": "volga",
+ "title": "Волга у северной Ростральной колонны: пудостский камень, мастерская С. К. Суханова по моделям Ж. Тибо и И. Камберлена, 1805-1810",
+ "source": "Clay in code, made for this project: scripts/monuments/river/volga.js. scripts/monuments/cast.sh river/volga <this file> 4.5 --parts=all,lift",
+ "height": 1.655,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.5,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "head",
+   "box": [
+    -0.15,
+    1.26,
+    0.2,
+    0.16,
+    1.68,
+    0.64
+   ],
+   "tris": {
+    "near": 9500,
+    "lite": 3900,
+    "mid": 660,
+    "far": 40
+   }
+  },
+  {
+   "name": "hand-r",
+   "box": [
+    -0.46,
+    1.35,
+    0.42,
+    -0.27,
+    1.61,
+    0.66
+   ],
+   "tris": {
+    "near": 1700,
+    "lite": 700,
+    "mid": 130,
+    "far": 12
+   }
+  },
+  {
+   "name": "horn",
+   "box": [
+    0.21,
+    0.81,
+    0.5,
+    0.42,
+    1.17,
+    0.7
+   ],
+   "tris": {
+    "near": 2600,
+    "lite": 1050,
+    "mid": 190,
+    "far": 14
+   }
+  },
+  {
+   "name": "feet",
+   "box": [
+    -0.14,
+    0.0,
+    0.86,
+    0.28,
+    0.21,
+    1.36
+   ],
+   "tris": {
+    "near": 1500,
+    "lite": 620,
+    "mid": 120,
+    "far": 12
+   }
+  }
+ ],
+ "fine": [
+  "head"
+ ],
+ "levels": {
+  "near": 30000,
+  "lite": 12500,
+  "mid": 2700,
+  "far": 230
+ }
+}

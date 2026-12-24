@@ -1,0 +1,33 @@
+{
+  "name": "tower-isis",
+  "title": "Башня Адмиралтейства: статуя над колоннадой: Изида",
+  "source": "scripts/monuments/roof/admiralty.js, part isis (node scripts/monuments/roof/bake.mjs tower-isis)",
+  "height": 2.895,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.219,
+        2.31,
+        -0.202,
+        0.291,
+        2.82,
+        0.308
+      ],
+      "tris": {
+        "near": 104,
+        "lite": 58,
+        "mid": 15,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 800,
+    "lite": 448,
+    "mid": 128,
+    "far": 12
+  }
+}

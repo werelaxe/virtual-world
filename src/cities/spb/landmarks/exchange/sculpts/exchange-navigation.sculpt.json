@@ -1,0 +1,84 @@
+{
+  "name": "exchange-navigation",
+  "title": "Биржа, западный аттик: Навигация с Меркурием и двумя реками",
+  "source": "scripts/monuments/roof/exchange.js, part navigation (node scripts/monuments/roof/bake.mjs exchange-navigation)",
+  "height": 6.249,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -1.278,
+        5.009,
+        -1.008,
+        -0.122,
+        6.165,
+        0.148
+      ],
+      "tris": {
+        "near": 315,
+        "lite": 175,
+        "mid": 47,
+        "far": 5
+      }
+    },
+    {
+      "name": "head1",
+      "box": [
+        1.104,
+        4.747,
+        -0.476,
+        2.107,
+        5.75,
+        0.527
+      ],
+      "tris": {
+        "near": 315,
+        "lite": 175,
+        "mid": 47,
+        "far": 5
+      }
+    },
+    {
+      "name": "head2",
+      "box": [
+        -5.426,
+        2.413,
+        -0.406,
+        -4.27,
+        3.569,
+        0.75
+      ],
+      "tris": {
+        "near": 315,
+        "lite": 175,
+        "mid": 47,
+        "far": 5
+      }
+    },
+    {
+      "name": "head3",
+      "box": [
+        4.177,
+        2.404,
+        -0.36,
+        5.333,
+        3.56,
+        0.796
+      ],
+      "tris": {
+        "near": 315,
+        "lite": 175,
+        "mid": 47,
+        "far": 5
+      }
+    }
+  ],
+  "levels": {
+    "near": 9000,
+    "lite": 5000,
+    "mid": 1500,
+    "far": 130
+  }
+}

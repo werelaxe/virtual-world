@@ -1,0 +1,36 @@
+{
+ "name": "rostrum-mask",
+ "title": "Нос корабля с головой морского бога, третий ярус Ростральных колонн: медь",
+ "source": "Clay in code, made for this project: scripts/monuments/rostrum.js. scripts/monuments/cast.sh rostrum <this file> 4 --parts=mask",
+ "height": 0.812,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.4,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "god",
+   "box": [
+    -0.2,
+    -0.45,
+    0.6,
+    0.2,
+    0.32,
+    1.05
+   ],
+   "tris": {
+    "near": 3000,
+    "lite": 1300,
+    "mid": 260,
+    "far": 20
+   }
+  }
+ ],
+ "fine": [],
+ "levels": {
+  "near": 6600,
+  "lite": 2900,
+  "mid": 800,
+  "far": 84
+ }
+}

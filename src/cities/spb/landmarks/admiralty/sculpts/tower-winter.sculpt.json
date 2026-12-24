@@ -1,0 +1,33 @@
+{
+  "name": "tower-winter",
+  "title": "Башня Адмиралтейства: статуя над колоннадой: Зима",
+  "source": "scripts/monuments/roof/admiralty.js, part winter (node scripts/monuments/roof/bake.mjs tower-winter)",
+  "height": 2.79,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.24,
+        2.3,
+        -0.1,
+        0.27,
+        2.81,
+        0.41
+      ],
+      "tris": {
+        "near": 120,
+        "lite": 67,
+        "mid": 17,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 800,
+    "lite": 448,
+    "mid": 128,
+    "far": 12
+  }
+}

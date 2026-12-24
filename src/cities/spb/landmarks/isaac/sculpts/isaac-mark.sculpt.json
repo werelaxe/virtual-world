@@ -1,0 +1,33 @@
+{
+  "name": "isaac-mark",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): евангелист Марк со львом",
+  "source": "scripts/monuments/roof/isaac.js, part mark (node scripts/monuments/roof/bake.mjs isaac-mark)",
+  "height": 3.187,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.319,
+        2.541,
+        -0.285,
+        0.344,
+        3.204,
+        0.378
+      ],
+      "tris": {
+        "near": 264,
+        "lite": 145,
+        "mid": 36,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 2200,
+    "lite": 1210,
+    "mid": 330,
+    "far": 31
+  }
+}

@@ -301,8 +301,8 @@ head is about 3 950, the hair 1 650–4 250, a gown 5 000, a mantle 3 000–5 40
 3 200, a full horn 2 500, the feet 900–1 300. The richest statue of the catalogue (Abundance of the Summer
 Garden: gown, swag, shoulder end, horn, feathers) is 26 400 / 980 / 36; a general in a cloak 22 000. A busy model
 stays under the 300 000 near cap only with about 15 high figures, so: `'high'` for the statues people walk up to
-(a monument, a garden statue), `'medium'` for figures a storey up (the Admiralty nymphs, 5 100–6 500 each: that
-model is at 299 thousand), `'low'` for everything above that.
+(a monument, a garden statue), `'medium'` for figures a storey up (5 100–6 500 each),
+`'low'` for everything above that.
 
 **Materials.** `M.statueMarble` (warm white Carrara) and `M.statueBronze` (dark green-brown patina). The figure
 adds its own finish to the current material: cavity darkening in the folds, the eyes and under the chin, faint
@@ -934,3 +934,33 @@ in `.cache/monuments/`, so `pack-statue.mjs` alone tunes the triangles).
 - **Traps of the fields.** One `limb` round a sharp bend (a seated knee) leaves a step along its bisector: two limbs and `union(0.02, …)`. A nose shorter than the library's needs its knots further apart.
   A front cloth with u to his left, v down needs `side: -1` in `sheet`. Folds as `exp(-|d|^1.75)` read as cloth, `^1.25` as wire.
 - **Mid level.** 8 000 to 12 000 triangles for a whole monument; a saint in a niche 360, no more than the kit figure he replaces, for the triangles shown round Palace Square stand at their limit.
+
+### 11.10 Sculpture on roofs: judged from the square
+
+Figures over 60 m away are outlines first. `scripts/monuments/roof/` (parts in `parts.mjs`, `node scripts/monuments/roof/bake.mjs <name|prefix->`) makes
+those of the Winter Palace, St Isaac's, the Admiralty tower and the Exchange; the files lie in `<work>/sculpts/`.
+
+- `scripts/monuments/lib/saint.js`: `saint({ pose, dress, mantle, hair, beard, head, legs, arms, props, seed })` returns `{ f, b }`, a draped figure of
+  1.8 m in one call; poses stand, step, sit, kneel, adore, bow, lie. `lib/roof.js` has the cloth (`hanging`, `roll`, `clad`), shields, staffs, slabs.
+- Few distinct figures, turned and mirrored; the list keeps neighbours unlike. Give each an outline of its own: an arm thrown up, a spear, a shield, a bent head.
+- Budget by pixels: 700-1200 triangles for a statue seen at 80 m, 12 000 for a pediment of 18 figures, 100-150 for its far level. The heads keep their
+  share (`marks`): a figure moved into a scene must move its marks too (`place` in pediments.js), or the thinning eats the wrong head.
+- High relief in a pediment: whole figures flattened to 0.62 of their depth, a second row in low relief behind to close the gaps, everything cut at the floor.
+- The sculpture is a model of its own (`isaac-sculpture.js`, `admiralty-sculpture.js`, `winter-palace-roof-*.js`) so that only what is near is dense. The
+  places live in one small file (`isaac/roof.js`, `admiralty/tower.js`) that the building reads too, for its plinths. The mid level is drawn twice more
+  than one thinks (shadow, other views): keep it under a sixth of the near one.
+
+### 11.11 Stone giants: the atlantes, the rivers of the Rostral Columns, the nymphs of the Admiralty
+
+`scripts/monuments/atlas.js` (one giant, ten times), `river/{volga,neva,dnieper,volkhov}.js`, `siren.js`, `rostrum.js`, `nymphs.js` with `nymphs/`, `gate.js`.
+
+- `scripts/monuments/lib/river.js` is for a figure drawn over a photograph: `sketch` lays strokes of cloth, hair and muscle on the body where the picture has
+  them (`cam.reach` for far cameras), `face(kind, o)` gives measured heads. `nymphs/base.js` holds the same for women: `woman()`, `fold`, `pit`, `dale`.
+- **Two equal casts in one picture are a ruler.** The camera of the whole gate was found from the two groups of nymphs, already known in clay from close
+  views; every other measure of the wall followed, and showed pedestals almost twice as tall as the kit had. Do this before building the stand.
+- The measures of a front live in one small file (`atlantes/plan.js`, `rostral-columns/plan.js`, `admiralty/gate.js`), read by the building, by the sculpture
+  before it and by the tests. The sculpture is a model of its own with its own `nearTo` (56 to 62 m).
+- Two like models at far places are one factory: `rostral-columns/rivers.js`, called by `rostral-rivers-north.js` and `-south.js`.
+- Pedestals of blocks: every block a quad with a shade of its own, a dark core 12 mm behind for the joints (`pedestal` in `admiralty-nymphs.js`).
+- Low relief over an arch: things of a metre, modelled upright, flattened to half their depth and set by angle and radius (`on` in `gate.js`).
+- Cloth pushed off a body by a clearance loses its folds: give torso cloth `clear: -0.01` and a slimmer trunk under it.

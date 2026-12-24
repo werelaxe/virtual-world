@@ -1,0 +1,33 @@
+{
+  "name": "roof-mars",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): воин со щитом",
+  "source": "scripts/monuments/roof/winter.js, part mars (node scripts/monuments/roof/bake.mjs roof-mars)",
+  "height": 3.201,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.221,
+        2.528,
+        -0.244,
+        0.337,
+        3.087,
+        0.314
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 23,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 150,
+    "far": 18
+  }
+}

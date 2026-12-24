@@ -1,0 +1,33 @@
+{
+  "name": "roof-youth",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): юноша с плодами",
+  "source": "scripts/monuments/roof/winter.js, part youth (node scripts/monuments/roof/bake.mjs roof-youth)",
+  "height": 3.158,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.332,
+        2.594,
+        -0.245,
+        0.241,
+        3.167,
+        0.328
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 23,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 150,
+    "far": 18
+  }
+}

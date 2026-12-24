@@ -1,0 +1,19 @@
+{
+  "name": "atlas",
+  "title": "Атлант портика Нового Эрмитажа (А. И. Теребенёв, 1849): одна фигура, повторённая десять раз",
+  "source": "Clay in code, made for this project: scripts/monuments/atlas.js. scripts/monuments/cast.sh atlas <this file> 3 --parts=body,head,hide",
+  "height": 1.904,
+  "floor": 0.3,
+  "folds": 0.8,
+  "bounce": 0.3,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "head", "box": [-0.13, 1.47, 0.0, 0.14, 1.79, 0.29], "tris": {"near": 9000, "lite": 4000, "mid": 640, "far": 24}},
+    {"name": "hand-l", "box": [0.09, 1.68, -0.2, 0.36, 1.9, 0.1], "tris": {"near": 1900, "lite": 800, "mid": 150, "far": 12}},
+    {"name": "hand-r", "box": [-0.36, 1.68, -0.2, -0.1, 1.9, 0.1], "tris": {"near": 1900, "lite": 800, "mid": 150, "far": 12}},
+    {"name": "feet", "box": [-0.2, -0.02, -0.12, 0.2, 0.13, 0.28], "tris": {"near": 3600, "lite": 1500, "mid": 260, "far": 24}},
+    {"name": "hide", "box": [-0.3, 0.55, -0.24, 0.3, 1.07, 0.3], "tris": {"near": 6400, "lite": 3000, "mid": 760, "far": 40}}
+  ],
+  "fine": ["head"],
+  "levels": {"near": 28500, "lite": 13000, "mid": 2700, "far": 210}
+}

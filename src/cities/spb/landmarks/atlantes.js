@@ -1,16 +1,14 @@
 /**
- * The New Hermitage (Leo von Klenze, 1842–1851) and its portico of atlantes on Millionnaya Street
- * (docs/style/landmarks.md §4.2, `atlantes`).
+ * The New Hermitage (Leo von Klenze, 1842–1851) with its porch on Millionnaya Street (docs/style/landmarks.md §4.2, `atlantes`).
  *
- * Ten naked giants of polished grey Serdobol granite `#5C6064`, 5 m tall, on granite pedestals 2 m high, carry
- * the portico's entablature on raised forearms, heads bowed, a fur cloth round the hips; six along the front
- * (single at each corner, pairs at the two inner piers) and two on each return. Their big toes are polished
- * bright. Over the portico a balcony with a balustrade. The building: sand-coloured `#D9C9A0`, a rusticated ground
- * floor with tall windows, the top-lit upper floor closed, with statues of artists in niches along it.
+ * The building: sand-coloured `#D9C9A0`, a rusticated ground floor with tall windows, the top-lit upper floor closed, with statues
+ * of artists in niches along it. The porch (`atlantes/portico.js`, numbers in `atlantes/plan.js`): a covered carriage drive on
+ * a podium of red granite, piers, pedestals, a beam with wreaths, a balcony. The ten giants of grey granite that stand in it are a
+ * model of their own (`atlantes-giants.js`).
  */
 import { buildBlock, blockCollision } from '../../../world/landmark/ext/palace-square/block.js';
-import { entProfile, balustradeRun, balusterPart } from '../../../world/landmark/ext/palace-square/classic.js';
-import { atlas } from '../../../world/landmark/ext/palace-square/atlas.js';
+import { porch, porchCollision } from './atlantes/portico.js';
+import { RUN, P } from './atlantes/plan.js';
 
 export const meta = {
   id: 'atlantes',
@@ -26,13 +24,6 @@ export const meta = {
 };
 
 const L = { plinth: 1.2, base: 8.6, cornice: 17.4, entH: 2.2, top: 20.4 };
-/** The portico: 17 m wide, 8.5 m deep, pedestals 2 m, atlantes 5 m, the entablature over their hands. */
-const P = { w: 17, d: 8.5, ped: 2.0, h: 5.0, ent: 7.15, entH: 1.6 };
-/** Where the ten stand, from the portico's middle and the wall: six on the front, two on each return. */
-const SPOTS = [
-  ...[-7.9, -3.5, -1.85, 1.85, 3.5, 7.9].map((d) => [d, P.d - 1.45]),
-  ...[-7.4, 7.4].flatMap((d) => [1.9, 4.2].map((z) => [d, z])),
-];
 
 const SPEC = {
   ids: [-1202918],
@@ -48,7 +39,7 @@ const SPEC = {
   // on Millionnaya the upper floor is closed: statues in niches; no windows behind the portico
   skipWindows: (e, xs) => {
     if (e.normal[1] < 0.7) return null;
-    const mid = e.len / 2, inPortico = (x) => Math.abs(x - mid) < P.w / 2 + 0.4;
+    const mid = e.len / 2, inPortico = (x) => Math.abs(x - mid - RUN.mid) < P.half + 0.4;
     const main = e.len > 50;
     return (i, j) => (main && inPortico(xs[i]) ? (j === 0 ? 'none' : 'window') : j === 1 ? 'niche' : null);
   },
@@ -58,98 +49,17 @@ export function build(k, env) {
   const g = k.geo(env);
   buildBlock(k, g, env, {
     ...SPEC,
-    extra: (gg, e, xs, bw, mat) => {
+    extra: (gg, e) => {
       if (e.normal[1] < 0.7 || e.len < 50) return;
-      portico(k, gg, e.len / 2, mat);
+      porch(k, gg, e.len / 2 + RUN.mid);
     },
   });
   return g;
 }
 
-/** The portico, in the frame of the Millionnaya run: wall plane z = 0, the street on +z, centred on `cx`. */
-function portico(k, g, cx, mat) {
-  const K = k.KIND;
-  const granite = k.M.graniteGrey;
-  const x0 = cx - P.w / 2, x1 = cx + P.w / 2;
-  const zf = P.d;
-  // positions of the ten: six on the front, two on each return
-  const all = SPOTS.map(([dx, dz]) => [cx + dx, dz]);
-  // the platform and the pedestals
-  g.push().mat(k.M.graniteGreyRough);
-  k.box(g, { w: P.w + 0.6, h: 0.3, d: zf + 0.3, x: cx, y: 0, z: (zf + 0.3) / 2, open: 'kb' });
-  for (const [x, z] of all) {
-    k.box(g, { w: 1.5, h: P.ped - 0.3, d: 1.5, x, y: 0.3, z, open: 'b' });
-    if (!g.far) {
-      k.box(g, { w: 1.7, h: 0.25, d: 1.7, x, y: 0.3, z, open: 'b' });
-      k.box(g, { w: 1.7, h: 0.2, d: 1.7, x, y: P.ped - 0.2, z, open: 'b' });
-    }
-  }
-  g.pop();
-  // the giants
-  if (g.far) {
-    g.push().mat(granite);
-    for (const [x, z] of all) k.box(g, { w: 1.2, h: P.h, d: 0.9, x, y: P.ped, z, open: 'b' });
-    g.pop();
-  } else {
-    // two casts with the relaxed leg on either side, so that neighbours are not clones
-    const giants = [-1, 1].map((free) =>
-      g.part((q) => {
-        q.mat(granite);
-        const r = atlas(k, q, { h: 4.65, free, furMat: k.M.stone('#6A6D70') });
-        // the load on the hands: a granite block with a moulded lip from the hands to the architrave
-        const top = P.ent - P.ped;
-        const hy = r.hands - 0.04;
-        k.box(q, { w: 0.95, h: Math.max(0.2, top - hy), d: 0.85, y: hy, z: 0, open: 'b' });
-        if (q.near) k.box(q, { w: 1.1, h: 0.14, d: 1.0, y: top - 0.14, z: 0, open: 'b' });
-        if (q.near) {
-          // the big toes, polished bright by the hands of visitors
-          q.mat({ kind: K.polished, rgb: [196, 192, 184], pattern: 0, param: 0 });
-          for (const t of r.toes) k.ball(q, { rx: 0.05, ry: 0.045, rz: 0.06, x: t[0], y: t[1] + 0.005, z: t[2] - 0.035, segments: 7, rings: 4 });
-        }
-      }),
-    );
-    all.forEach(([x, z], i) => {
-      // on the returns they face outwards along the street
-      const ry = z < zf - 2.5 ? (x < cx ? -90 : 90) : 0;
-      g.put(giants[i % 2], x, P.ped, z, ry);
-    });
-  }
-  // the entablature round the three open sides, the coffered ceiling, the balcony and its balustrade
-  g.push().mat(mat.trim);
-  if (g.far) {
-    k.box(g, { w: P.w, h: P.entH, d: zf, x: cx, y: P.ent, z: zf / 2, open: 'k' });
-  } else {
-    k.sweep(g, { path: [[x0, 0], [x0, zf], [x1, zf], [x1, 0]], profile: entProfile(P.entH, 0.35, g.mid), y: P.ent, caps: true, crease: 40 });
-    g.mat(k.withPattern(mat.trim, 'coffers', 10));
-    g.face([[x0, P.ent, 0], [x1, P.ent, 0], [x1, P.ent, zf], [x0, P.ent, zf]]);
-    g.mat(mat.trim);
-    g.face([[x0 - 0.3, P.ent + P.entH, zf + 0.3], [x1 + 0.3, P.ent + P.entH, zf + 0.3], [x1 + 0.3, P.ent + P.entH, 0], [x0 - 0.3, P.ent + P.entH, 0]]);
-    const yb = P.ent + P.entH;
-    const bal = g.near ? balusterPart(k, g, 0.75) : null;
-    const run = (ax, az, deg, len) => {
-      g.push().at(ax, yb, az).rotY(deg);
-      balustradeRun(k, g, { x0: 0, x1: len, y: 0, h: 1.0, pw: 0.5, pitch: 0.4, thick: 0.4, posts: [0, len / 2, len], bal, inset: 0.2 });
-      g.pop();
-    };
-    run(x0, zf, 0, P.w);
-    run(x0, 0, -90, zf);
-    run(x1, zf, 90, zf);
-  }
-  g.pop();
-  // the door behind the portico
-  if (!g.far) {
-    g.push().mat({ kind: K.wood, rgb: [92, 64, 44], pattern: 0, param: 0 });
-    k.door(g, { w: 2.6, h: 4.6, head: 'flat', x: cx, y: 0.3, z: -0.4, reveal: 0, leaves: 2, panels: [2, 4], transom: 1.0, surround: false });
-    g.pop();
-    g.push().mat(mat.trim);
-    k.box(g, { w: 3.4, h: 0.35, d: 0.3, x: cx, y: 5.3, z: 0.15, open: 'k' });
-    g.pop();
-  }
-}
-
 export function collision(c, env) {
   blockCollision(c, env, SPEC);
-  // the pedestals of the giants: with the frame of the Millionnaya run, approximated by boxes in model space
+  // the porch, in the frame of the Millionnaya run
   const o = env.outline(-1202918);
   if (!o) return;
   let best = null;
@@ -163,13 +73,7 @@ export function collision(c, env) {
   const ux = (best.b[0] - best.a[0]) / best.len, uz = (best.b[1] - best.a[1]) / best.len;
   const nx = -uz, nz = ux;
   const at = (s, d) => [best.a[0] + ux * s + nx * d, best.a[1] + uz * s + nz * d];
-  const cx = best.len / 2;
+  const cx = best.len / 2 + RUN.mid;
   const deg = (Math.atan2(ux, uz) * 180) / Math.PI - 90;
-  for (const [dx, dz] of SPOTS) {
-    const p = at(cx + dx, dz);
-    c.box({ x: p[0], z: p[1], w: 1.7, d: 1.7, deg, y0: 0, y1: P.ped + P.h });
-  }
-  // the balcony is walkable
-  const q = [at(cx - P.w / 2, 0), at(cx + P.w / 2, 0), at(cx + P.w / 2, P.d), at(cx - P.w / 2, P.d)];
-  c.floor(q, P.ent + P.entH);
+  porchCollision(c, (x, z) => at(cx + x, z), deg);
 }

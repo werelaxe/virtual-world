@@ -15,7 +15,8 @@
  * walls to 19.2; entablature to 23.4; attic to 28; bell towers to 52; drum base to 43; colonnade to 57;
  * entablature and balustrade with angels to 64; upper drum to 68.6; dome to 86; lantern to 95; cross 101.5.
  */
-import { portico, tympanum, statue, kneelingAngel } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { portico } from '../../../world/landmark/ext/isaac-admiralty/index.js';
+import { ATTIC_TOP, BLOCKS, COL_D, COL_H, DOOR, ENT_H, HX, HZ, LAMP, PODIUM, RISE, SPAN, front } from './isaac/roof.js';
 
 export const meta = {
   id: 'isaac',
@@ -37,15 +38,8 @@ export const meta = {
 const A = 19.3; // half the width between the corner blocks = the deep portico
 const B = 31.9; // outer face of the corner blocks
 const C = 33.0; // front of the corner blocks
-const HX = 38.9; // the east and west walls
-const HZ = 25.5; // the long walls behind the deep porticos
 const PE = 19.6; // where the shallow portico meets the east / west wall
-const PODIUM = 2.2;
-const COL_H = 17, COL_D = 1.85;
 const WALL_TOP = PODIUM + COL_H; // 19.2
-const ENT_H = 4.2; // to 23.4
-const ATTIC_TOP = 28;
-const SPAN = 36.05; // between the outer column axes of a portico (8 columns at 5.15 m)
 
 /** The outline of the walls, kit order (left to right seen from outside), split where the porticos stand. */
 function mainRing() {
@@ -62,65 +56,25 @@ const RUNS = {
   21: { w: 1, p: [1] }, 22: { w: 1, p: [0, 1] }, 23: {},
 };
 
-/** The four sides: rotation of the frame whose +z is that side, wall plane, portico depth, sculpture. */
+/** The four sides: rotation of the frame whose +z is that side, wall plane, portico depth. Their bronze is `isaac-sculpture.js`. */
 const SIDES = [
   {
     key: 'south', rot: 0, wall: HZ, deep: true, door: true,
     text: 'ХРАМЪ МОЙ ХРАМЪ МОЛИТВЫ НАРЕЧЕТСЯ',
-    // the Adoration of the Magi: the Virgin seated with the Child in the middle
-    centre: { pose: 'sit', female: true, h: 0.62, lift: 0.75 },
-    seed: 11,
   },
   {
     key: 'east', rot: 90, wall: HX, deep: false, door: false,
     text: 'НА ТЯ ГОСПОДИ УПОВАХОМЪ ДА НЕ ПОСТЫДИМСЯ ВО ВѢКИ',
-    // St Isaac stops Emperor Valens: the saint with the arm raised
-    centre: { pose: 'victory', cloak: true },
-    seed: 23,
   },
   {
     key: 'north', rot: 180, wall: HZ, deep: true, door: true,
     text: 'ГОСПОДИ СИЛОЮ ТВОЕЮ ВОЗВЕСЕЛИТСЯ ЦАРЬ',
-    // the Resurrection: Christ rising with the right arm raised
-    centre: { pose: 'pointUp', cloak: true },
-    seed: 37,
   },
   {
     key: 'west', rot: 270, wall: HX, deep: false, door: true,
     text: 'ЦАРЮ ЦАРСТВУЮЩИХЪ',
-    // St Isaac blesses Emperor Theodosius
-    centre: { pose: 'blessing', cloak: true },
-    seed: 53,
   },
 ];
-
-/**
- * The three statues of each pediment: [apex, left corner, right corner] (seen from outside). Evangelists with the
- * Gospel, John with his eagle; Peter with the keys (drawn as a short staff), Paul with the sword, Andrew with his
- * cross. The assignment to sides is an estimate.
- */
-const PEDIMENT_STATUES = {
-  south: [
-    { pose: 'blessing', holdL: { type: 'book', open: true } },
-    { pose: 'contrapposto', holdR: { type: 'staff', h: 0.3 }, holdL: 'book' },
-    { pose: 'stride', holdL: 'sword', holdR: 'book' },
-  ],
-  east: [
-    { pose: { base: 'stand', armR: [60, 25, 70], armL: [40, 30, 80], look: 6 }, holdL: { type: 'book', open: true }, holdR: { type: 'eagle', ground: true } },
-    { pose: 'contrapposto', holdL: 'cross' },
-    { pose: 'handOnBreast', holdL: 'book' },
-  ],
-  north: [
-    { pose: 'blessing', holdL: 'book' },
-    { pose: 'stride', holdR: 'sword', holdL: 'book' },
-    { pose: 'contrapposto', holdR: { type: 'staff', h: 0.3 }, holdL: 'scroll' },
-  ],
-  west: [
-    { pose: { base: 'stand', armR: [70, 20, 60], armL: [40, 35, 80], look: -6 }, holdL: { type: 'book', open: true } },
-    { pose: 'handOnBreast', holdL: 'scroll' },
-    { pose: 'contrapposto', holdL: 'cross' },
-  ],
-};
 
 function materials(k) {
   const M = k.M;
@@ -132,9 +86,7 @@ function materials(k) {
     // polished red rapakivi granite: the dossier's #8E4A45 reads salmon under the sky light, darkened here
     column: k.mat(k.KIND.polished, '#6A4A45'),
     bronze: k.mat(k.KIND.bronze, '#45412F'), // capitals, bases, doors: dark, never gilded
-    // the statues and the high reliefs: cast bronze gone dark brown-green, greener in the folds (a dull patina, not
-    // polished metal: as metal they read as black cut-outs against the sky)
-    statue: k.mat(k.KIND.patina, '#55533F'),
+    plinth: k.mat(k.KIND.patina, '#4A4A44'), // the sheet copper over the plinths of the attic, dark
     tympanum: k.mat(k.KIND.patina, '#3E3D33'), // the ground of the bronze high reliefs
     roof: M.roof('#6B7570'),
     gold: M.gold,
@@ -160,38 +112,35 @@ function sidePortico(g, k, S, Q) {
     pilasterMat: Q.marbleTrim,
     entablature: { h: ENT_H, proj: 1.15, dentils: true, modillions: true, beams: deep },
     ceilingMat: k.withPattern(Q.marbleTrim, 'coffers', 14),
-    pediment: { rise: 4.6, tympanumMat: Q.tympanum },
+    pediment: { rise: RISE, tympanumMat: Q.tympanum, recess: 0.55 }, // deep: the back row of the relief stands before it, not in it
     roofMat: Q.roof,
   });
   // the inscription in gilded bronze letters on the frieze
   g.text({ text: S.text, h: 0.62, w: SPAN - 2, x: 0, y: p.friezeY + (p.friezeH - 0.62) / 2, z: p.zf + 0.04, mat: Q.letters, font: 'serif', spacing: 0.1 });
-  // the bronze high relief of the tympanum
-  g.mat(Q.statue).flood(1.15);
-  tympanum(g, k, {
-    w: p.xr - p.xl - 1.0, rise: p.rise - 0.25, x: 0, y: p.entTop + 0.05, z: p.zf - 0.1, seed: S.seed, figures: 15,
-    centre: S.centre.lift ? { ...S.centre, h: S.centre.h } : S.centre,
-  });
-  // statues (Vitali): an evangelist on the apex and an apostle on each lower corner, bearded, in long robes with
-  // a mantle, each with his own attribute (which saint stands where is an estimate). They stand 28 m up and are seen
-  // from the square, so they keep the kit's low detail at near (faces, beards, hands) rather than a cheap mid figure.
-  const sh = 4.4;
-  const [apex, left, right] = PEDIMENT_STATUES[S.key];
-  g.push().at(0, p.apex - 0.15, p.zf - 0.6);
-  g.box({ w: 1.6, h: 0.5, d: 1.4, open: 'b' });
-  g.at(0, 0.5, 0);
-  statue(g, { h: sh, hair: 'curls', beard: 'long', mantle: 'L', seed: S.seed, ...apex });
-  g.pop();
-  for (const sx of [-1, 1]) {
-    g.push().at(sx * (p.xr - p.xl - 1.4) / 2, p.entTop - 0.05, p.zf - 0.7);
-    g.box({ w: 1.5, h: 0.45, d: 1.4, open: 'b' });
-    g.at(0, 0.45, 0).rotY(-sx * 18);
-    statue(g, { h: sh * 0.94, hair: 'curls', beard: 'long', mantle: sx < 0 ? 'R' : 'L', seed: S.seed + (sx < 0 ? 3 : 5), ...(sx < 0 ? left : right) });
-    g.pop();
+  // the gabled roof runs on behind the wall, over the attic to the drum
+  const f = front(S.key), back = S.wall - (deep ? 9 : 17), eave = f.hw - 2.2, slope = RISE / (f.hw + 1.15), ey = p.apex - eave * slope;
+  g.mat(Q.roof).flood(0);
+  g.quad([-eave, ey, S.wall + 0.02], [0, p.apex, S.wall + 0.02], [0, p.apex, back], [-eave, ey, back]);
+  g.quad([0, p.apex, S.wall + 0.02], [eave, ey, S.wall + 0.02], [eave, ey, back], [0, p.apex, back]);
+  // the marble blocks under the statues: a tall one across the ridge, one on each end
+  if (!g.far) {
+    for (const B of [BLOCKS.apex(f), BLOCKS.end(f, -1), BLOCKS.end(f, 1)]) {
+      const cap = 0.42;
+      g.mat(Q.marbleTrim).flood(1);
+      g.box({ w: B.w - 0.4, h: B.top - cap - B.y0, d: B.d - 0.4, x: B.x, y: B.y0, z: B.z, open: 'tb' });
+      g.sweep({ path: k.rectPath(B.w - 0.4, B.d - 0.4, B.x, B.z), closed: true, y: B.top - cap, profile: g.near ? [[0, 0], [0.06, 0.05], [0.08, 0.16], [0.2, 0.24], [0.2, cap], [-0.3, cap]] : [[0, 0], [0.2, 0.24], [0.2, cap], [-0.3, cap]] });
+      g.quad([B.x - B.w / 2, B.top, B.z + B.d / 2], [B.x + B.w / 2, B.top, B.z + B.d / 2], [B.x + B.w / 2, B.top, B.z - B.d / 2], [B.x - B.w / 2, B.top, B.z - B.d / 2]);
+    }
   }
-  // the bronze door (5 × 9.5 m) with its relief panels and a marble surround
+  // the plate of the bronze door (5 × 9.6 m) in a marble surround; its reliefs are in isaac-sculpture.js
   if (S.door && !g.far) {
     g.mat(Q.bronze).flood(0.9);
-    g.door({ w: 5.0, h: 9.6, head: 'flat', leaves: 2, panels: [1, 4], x: 0, y: p.floor, z: S.wall, mat: Q.bronze, reveal: 0.5, surround: { type: 'architrave', w: 0.7, proj: 0.18, mat: Q.marbleTrim }, pediment: { type: 'cornice', h: 0.8, proj: 0.4 }, trimMat: Q.marbleTrim });
+    const D = DOOR, side = D.half - D.w / 2, z = S.wall + D.out;
+    g.mat(Q.marbleTrim).flood(1);
+    for (const sx of [-1, 1]) g.box({ w: side, h: D.h, d: D.out, x: sx * (D.half - side / 2), y: p.floor, z: S.wall + D.out / 2, open: 'kb' });
+    g.box({ w: 2 * D.half, h: 1.5, d: D.out, y: p.floor + D.h, z: S.wall + D.out / 2, open: 'k' });
+    g.mat(Q.bronze).flood(0.9);
+    g.door({ w: D.w, h: D.h, head: 'flat', leaves: 2, ...(g.near ? {} : { panels: [1, 4] }), x: 0, y: p.floor, z, mat: Q.bronze, reveal: D.reveal, surround: { type: 'architrave', w: 0.7, proj: 0.18, mat: Q.marbleTrim }, pediment: { type: 'cornice', h: 0.8, proj: 0.4 }, trimMat: Q.marbleTrim });
   }
   g.pop();
   return p;
@@ -202,7 +151,7 @@ function sidePortico(g, k, S, Q) {
 /** A bell tower on a corner block: square pavilion with an open arch on each face between two columns. */
 function belfry(g, k, Q, x, z) {
   g.push().at(x, ATTIC_TOP - 0.4, z);
-  const S = 10; // pavilion
+  const S = 10; // pavilion (a walker sees the sky through its arches)
   g.mat(Q.marble).flood(0.9);
   g.box({ w: S + 2.4, h: 1.6, d: S + 2.4 });
   g.mat(Q.marbleTrim);
@@ -216,15 +165,29 @@ function belfry(g, k, Q, x, z) {
     g.mat(Q.marble);
     for (let i = 0; i < 4; i++) {
       g.push().rotY(i * 90);
-      g.wallOpenings({ x0: -S / 2 + 0.6, y0, w: S - 1.2, h: ch, z: S / 2 - 0.6, depth: 1.2, holes: [{ x: S / 2 - 0.6, y: 0.6, w: 3.4, h: 6.6, head: 'round' }] });
+      g.wallOpenings({ x0: -S / 2 + 0.6, y0, w: S - 1.2, h: ch, z: S / 2 - 0.6, depth: 1.2, holes: [{ x: 0, y: y0 + 0.6, w: 3.4, h: 6.6, head: 'round' }] });
       g.pop();
     }
-    g.mat(k.mat(k.KIND.flat, '#1E1D1C')).ao(0.4);
-    g.box({ w: S - 3.6, h: ch, d: S - 3.6, y: y0 });
+    // the inside of the four walls: one looks through the chamber to the sky, the bells hang against it
+    g.ao(0.45);
+    const I = S / 2 - 1.8;
+    for (let i = 0; i < 4; i++) {
+      g.push().rotY(i * 90);
+      g.wallOpenings({ x0: -I, y0, w: 2 * I, h: ch, z: -I, depth: 0, holes: [{ x: 0, y: y0 + 0.6, w: 3.4, h: 6.6, head: 'round' }] });
+      g.pop();
+    }
+    g.face([[-I, y0 + ch - 0.4, I], [-I, y0 + ch - 0.4, -I], [I, y0 + ch - 0.4, -I], [I, y0 + ch - 0.4, I]]);
+    g.face([[-I, y0 + 0.02, I], [I, y0 + 0.02, I], [I, y0 + 0.02, -I], [-I, y0 + 0.02, -I]]);
+    // the soffit from the wall out over the columns: without it the sky shows between the capitals and the architrave
+    const J = S / 2 + 0.7;
+    g.ao(0.7).face([[-J, y0 + ch, J], [-J, y0 + ch, -J], [J, y0 + ch, -J], [J, y0 + ch, J]]);
     g.ao(1);
-    // a bell in the opening
+    // the great bell and four small ones on their beam
     g.mat(Q.bronze);
-    g.lathe({ profile: [[0.9, y0 + 3.6], [0.85, y0 + 3.8], [0.6, y0 + 4.6], [0.55, y0 + 5.3], [0.2, y0 + 5.5]], segments: g.seg(14, 8) });
+    const bell = (r, x, z, y) => g.push().at(x, y, z).lathe({ profile: [[0.98 * r, 0], [1.0 * r, 0.08 * r], [0.72 * r, 0.75 * r], [0.6 * r, 1.3 * r], [0.42 * r, 1.62 * r], [0.1 * r, 1.7 * r], [0.08 * r, 2.4 * r]], segments: g.seg(14, 8) }).pop();
+    bell(1.05, 0, 0, y0 + 3.3);
+    if (g.near) for (const [bx, bz] of [[-1.7, 1.4], [1.7, 1.4], [-1.7, -1.4], [1.7, -1.4]]) bell(0.42, bx, bz, y0 + 4.9);
+    g.box({ w: 2 * I, h: 0.3, d: 0.3, y: y0 + 5.8 });
     // columns flanking each arch
     const col = g.part((p) => {
       p.cur = g.cur.slice();
@@ -255,8 +218,8 @@ function belfry(g, k, Q, x, z) {
   g.mat(Q.marbleTrim);
   g.lathe({ profile: [[3.7, dy + 2.4], [4.0, dy + 2.55], [4.05, dy + 2.75], [3.7, dy + 2.8]], segments: g.seg(28, 14, 8) });
   g.mat(Q.goldRibs).flood(1.7);
-  g.push().at(0, dy + 2.8, 0);
-  const dm = g.dome({ type: 'hemisphere', r: 3.75, h: 4.1, top: 0.55 });
+  g.push();
+  const dm = g.dome({ y: dy + 2.8, type: 'hemisphere', r: 3.75, h: 4.1, top: 0.55 });
   g.pop();
   g.mat(Q.gold);
   g.cyl({ r: 0.55, h: 0.7, y: dm.top, segments: g.seg(12, 8, 6) });
@@ -337,27 +300,12 @@ function drumAndDome(g, k, Q) {
   const ped = g.part((p) => {
     p.cur = g.cur.slice();
     p.box({ w: 1.1, h: 1.35, d: 1.1 });
-    p.box({ w: 1.3, h: 0.15, d: 1.3, y: 1.35 });
+    p.box({ w: 1.3, h: 0.15, d: 1.3, y: 1.35 }); // on it stands an angel (isaac-sculpture.js, `RING`)
   });
   for (let i = 0; i < 24; i++) {
     const a = ((i + 0.5) * 15 * Math.PI) / 180;
     g.put(ped, rb * Math.sin(a), by, rb * Math.cos(a), (i + 0.5) * 15);
   }
-  // 24 bronze angels, 3.5 m, two poses alternating
-  g.mat(Q.statue).flood(1.1);
-  const angels = [0, 1].map((v) =>
-    g.part((p) => {
-      p.cur = g.cur.slice();
-      const fig = () => p.figure({ h: 3.5, robe: 'long', female: true, wings: { span: 0.5, raise: 30, sweep: 55 }, pose: v ? { base: 'stand', armR: [70, 30, 70], armL: [70, 30, 70], bow: 12 } : { base: 'contrapposto', armR: [110, 30, 30], armL: [30, 40, 60] }, holdR: v ? undefined : 'wreath' });
-      p.withLod(p.near ? 'mid' : 'far', fig);
-    }),
-  );
-  for (let i = 0; i < 24; i++) {
-    const deg = (i + 0.5) * 15;
-    const a = (deg * Math.PI) / 180;
-    g.put(angels[i % 2], rb * Math.sin(a), by + 1.5, rb * Math.cos(a), deg);
-  }
-
   // the upper drum: pilasters and small windows, a cornice
   const UY = Y0 + 18; // 61
   g.mat(Q.marble).flood(0.8);
@@ -366,8 +314,8 @@ function drumAndDome(g, k, Q) {
   // the gilded dome, raised a little, with ribs
   g.mat(Q.goldRibs).flood(2.1);
   g.lathe({ profile: [[13.2, DY - 0.05], [12.9, DY + 0.25], [12.9, DY + 0.5]], segments: segs });
-  g.push().at(0, DY + 0.5, 0);
-  const dm = g.dome({ type: 'hemisphere', r: 12.9, h: 17.2, top: 2.9, ribs: g.near ? 24 : 0, ribW: 0.16, ribMat: Q.gold, segments: g.seg(64, 32, 14), rings: g.seg(16, 9, 5) });
+  g.push();
+  const dm = g.dome({ y: DY + 0.5, type: 'hemisphere', r: 12.9, h: 17.2, top: 2.9, ribs: g.near ? 24 : 0, ribW: 0.16, ribMat: Q.gold, segments: g.seg(64, 32, 14), rings: g.seg(16, 9, 5) });
   g.pop();
 
   // the lantern: 8 Corinthian columns round a glazed core, its own gilded cupola, the cross
@@ -394,8 +342,8 @@ function drumAndDome(g, k, Q) {
   g.entablature({ path: k.arcPath({ r: 3.2, n: g.seg(24, 12, 8) }), closed: true, y: LY + 0.6 + LC, h: 0.75, order: 'corinthian', depth: 0.95, proj: 0.3 });
   const cy = LY + 0.6 + LC + 0.75;
   g.mat(Q.goldRibs).flood(2.1);
-  g.push().at(0, cy, 0);
-  const cu = g.dome({ type: 'hemisphere', r: 3.2, h: 2.8, top: 0.45, segments: g.seg(32, 16, 8) });
+  g.push();
+  const cu = g.dome({ y: cy, type: 'hemisphere', r: 3.2, h: 2.8, top: 0.45, segments: g.seg(32, 16, 8) });
   g.pop();
   g.mat(Q.gold).flood(2.1);
   g.cyl({ r: 0.45, h: 0.5, y: cu.top, segments: g.seg(12, 8, 6) });
@@ -470,8 +418,8 @@ function buildFar(g, k, Q) {
   g.mat(Q.marble);
   g.cyl({ r: 13.4, h: 8.2, y: 60.4, segments: 16, caps: false });
   g.mat(Q.goldRibs).flood(2.1);
-  g.push().at(0, 68.6, 0);
-  const dm = g.dome({ type: 'hemisphere', r: 13.1, h: 17.4, top: 2.9, segments: 16, rings: 6 });
+  g.push();
+  const dm = g.dome({ y: 68.6, type: 'hemisphere', r: 13.1, h: 17.4, top: 2.9, segments: 16, rings: 6 });
   g.pop();
   g.mat(Q.marbleTrim).flood(1.3);
   g.cyl({ r: 3.1, h: 6.2, y: dm.top, segments: 8, caps: false });
@@ -526,30 +474,13 @@ export function build(k, env) {
   /* the four porticos */
   for (const S of SIDES) sidePortico(g, k, S, Q);
 
-  /* kneeling angels with torches on the four corners of the attic */
+  /* the plinths of the lamp angels: a corner of dark stone that follows the two edges of the attic */
   if (!g.far) {
-    g.mat(Q.statue).flood(1.1);
+    g.mat(Q.plinth).flood(0.9);
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) {
-      g.push().at(sx * (HX - 1.6), ATTIC_TOP, sz * (HZ - 1.6)).rotY(Math.atan2(sx, sz) * (180 / Math.PI));
-      g.box({ w: 3.2, h: 0.6, d: 3.2, open: 'b' });
-      g.push().at(0, 0.6, 0);
-      // the torch stand between the two angels
-      g.lathe({ profile: [[0.45, 0], [0.3, 0.3], [0.16, 0.5], [0.13, 3.2], [0.4, 3.6], [0.48, 3.9], [0.3, 4.0]], segments: g.seg(12, 8) });
-      g.mat(Q.gold).flood(1.4);
-      g.lathe({ profile: [[0.3, 4.0], [0.36, 4.4], [0.18, 4.9], [0.02, 5.3]], segments: g.seg(10, 6) });
-      g.mat(Q.statue).flood(1.1);
-      // the eight kneeling angels stand at the corners right above the street: the kit's low detail at near
-      const pair = () => {
-        for (const m of [false, true]) {
-          g.push().at(m ? 1.05 : -1.05, 0, 0.2).rotY(m ? -35 : 35);
-          kneelingAngel(g, { h: 4.6, mirror: m });
-          g.pop();
-        }
-      };
-      if (g.near) pair();
-      else g.withLod('far', pair);
-      g.pop();
-      g.pop();
+      const x = sx * LAMP.x, z = sz * LAMP.z, edge = 2.6;
+      g.box({ w: 7.0, h: LAMP.up, d: 3.0, x: x - sx * (3.5 - edge), y: ATTIC_TOP - 0.02, z: z + sz * (edge - 1.5), open: 'b' });
+      g.box({ w: 3.0, h: LAMP.up, d: 4.0, x: x + sx * (edge - 1.5), y: ATTIC_TOP - 0.02, z: z - sz * (5.0 - edge), open: 'b' });
     }
   }
 
@@ -585,6 +516,7 @@ export function collision(c) {
       const [cx, cz] = lx(0, (S.wall + zf) / 2);
       c.box({ x: cx, z: cz, w, d: zf - S.wall, deg, y0: 0, y1: ((i + 1) * PODIUM) / 12 });
     }
+    if (S.door) { const [cx, cz] = lx(0, S.wall + DOOR.out / 2); c.box({ x: cx, z: cz, w: 2 * DOOR.half, d: DOOR.out, deg, y0: 0, y1: PODIUM + DOOR.h + 1.5 }); }
     // the columns of the front row (and the rows behind)
     const xs = [];
     for (let i = 0; i < 8; i++) xs.push(-SPAN / 2 + (SPAN * i) / 7);

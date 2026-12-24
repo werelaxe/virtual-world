@@ -1,0 +1,2 @@
+/** The far level of isaac-peter.sculpt.json (14 triangles), written by scripts/pack-statue.mjs. */
+export default 'VldTQwEAAAAKAAAADgAAAPApKb+9Nwa2vsQQv28SAzoqAAAAnh97xgAA3OSoyPFxKZAAvLoWXIugC4zfysmGTskCkx5J3gAABwAGCg0AAAIAAAMsAgsPBggDAAAEBAIDAwcEAe67bCibqHNZKc64P/zOuqXMN5iPAgIAAgAFAAIAAQAAAAQAAgIDAwMAACf89e4IBvwIAAAAAwECAQAAAwEABAEDAwADBAAABgEDBgQCBQMABgEFBQEDAwECAgEE';

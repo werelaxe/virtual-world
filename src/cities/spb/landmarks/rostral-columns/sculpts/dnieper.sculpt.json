@@ -1,0 +1,89 @@
+{
+ "name": "dnieper",
+ "title": "Днепр у северной Ростральной колонны: пудостский камень, мастерская С. К. Суханова по моделям Ж. Тибо и И. Камберлена, 1805-1810",
+ "source": "Clay in code, made for this project: scripts/monuments/river/dnieper.js. scripts/monuments/cast.sh river/dnieper <this file> 4.4 --parts=all,lift",
+ "height": 1.57,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.5,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "head",
+   "box": [
+    -0.18,
+    1.19,
+    0.2,
+    0.2,
+    1.59,
+    0.66
+   ],
+   "tris": {
+    "near": 9000,
+    "lite": 3800,
+    "mid": 640,
+    "far": 36
+   }
+  },
+  {
+   "name": "hands",
+   "box": [
+    0.46,
+    1.11,
+    0.4,
+    0.8,
+    1.37,
+    0.9
+   ],
+   "tris": {
+    "near": 1600,
+    "lite": 700,
+    "mid": 140,
+    "far": 14
+   }
+  },
+  {
+   "name": "hand-r",
+   "box": [
+    -0.7,
+    0.79,
+    0.2,
+    -0.38,
+    1.08,
+    0.62
+   ],
+   "tris": {
+    "near": 2200,
+    "lite": 900,
+    "mid": 160,
+    "far": 14
+   }
+  },
+  {
+   "name": "feet",
+   "box": [
+    -0.35,
+    0.0,
+    0.98,
+    0.3,
+    0.23,
+    1.52
+   ],
+   "tris": {
+    "near": 2400,
+    "lite": 1000,
+    "mid": 200,
+    "far": 20
+   }
+  }
+ ],
+ "fine": [
+  "head"
+ ],
+ "levels": {
+  "near": 30000,
+  "lite": 12500,
+  "mid": 2700,
+  "far": 230
+ }
+}

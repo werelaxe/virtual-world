@@ -1,0 +1,33 @@
+{
+  "name": "isaac-watch",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): ангел балюстрады с молитвенно сложенными руками",
+  "source": "scripts/monuments/roof/isaac.js, part watch (node scripts/monuments/roof/bake.mjs isaac-watch)",
+  "height": 3.519,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.275,
+        2.934,
+        -0.28,
+        0.364,
+        3.573,
+        0.359
+      ],
+      "tris": {
+        "near": 112,
+        "lite": 62,
+        "mid": 15,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 700,
+    "lite": 385,
+    "mid": 105,
+    "far": 12
+  }
+}

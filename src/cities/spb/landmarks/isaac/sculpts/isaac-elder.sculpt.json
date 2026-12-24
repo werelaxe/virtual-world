@@ -1,0 +1,33 @@
+{
+  "name": "isaac-elder",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): апостол с книгой",
+  "source": "scripts/monuments/roof/isaac.js, part elder (node scripts/monuments/roof/bake.mjs isaac-elder)",
+  "height": 3.624,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.331,
+        2.99,
+        -0.129,
+        0.332,
+        3.653,
+        0.534
+      ],
+      "tris": {
+        "near": 180,
+        "lite": 99,
+        "mid": 24,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1200,
+    "lite": 660,
+    "mid": 180,
+    "far": 17
+  }
+}

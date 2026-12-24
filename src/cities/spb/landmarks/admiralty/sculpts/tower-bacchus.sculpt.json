@@ -1,0 +1,33 @@
+{
+  "name": "tower-bacchus",
+  "title": "Башня Адмиралтейства: статуя над колоннадой: Осень",
+  "source": "scripts/monuments/roof/admiralty.js, part bacchus (node scripts/monuments/roof/bake.mjs tower-bacchus)",
+  "height": 2.812,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.209,
+        2.31,
+        -0.223,
+        0.301,
+        2.82,
+        0.287
+      ],
+      "tris": {
+        "near": 120,
+        "lite": 67,
+        "mid": 17,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 800,
+    "lite": 448,
+    "mid": 128,
+    "far": 12
+  }
+}

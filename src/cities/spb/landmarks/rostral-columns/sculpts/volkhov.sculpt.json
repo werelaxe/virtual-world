@@ -1,0 +1,72 @@
+{
+ "name": "volkhov",
+ "title": "Волхов у южной Ростральной колонны: пудостский камень, мастерская С. К. Суханова по моделям Ж. Тибо и И. Камберлена, 1805-1810",
+ "source": "Clay in code, made for this project: scripts/monuments/river/volkhov.js. scripts/monuments/cast.sh river/volkhov <this file> 4.7 --parts=all,lift",
+ "height": 2.01,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.5,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "head",
+   "box": [
+    -0.2,
+    1.125,
+    0.1,
+    0.3,
+    1.755,
+    0.75
+   ],
+   "tris": {
+    "near": 10500,
+    "lite": 4300,
+    "mid": 700,
+    "far": 40
+   }
+  },
+  {
+   "name": "hand-r",
+   "box": [
+    -0.62,
+    1.755,
+    0.36,
+    -0.36,
+    2.035,
+    0.7
+   ],
+   "tris": {
+    "near": 2000,
+    "lite": 850,
+    "mid": 160,
+    "far": 14
+   }
+  },
+  {
+   "name": "feet",
+   "box": [
+    -0.5,
+    0.0,
+    0.96,
+    0.5,
+    0.235,
+    1.5
+   ],
+   "tris": {
+    "near": 3600,
+    "lite": 1500,
+    "mid": 280,
+    "far": 24
+   }
+  }
+ ],
+ "fine": [
+  "head"
+ ],
+ "levels": {
+  "near": 30000,
+  "lite": 12500,
+  "mid": 2700,
+  "far": 230
+ }
+}

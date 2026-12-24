@@ -1,0 +1,2 @@
+/** The far level of isaac-guard.sculpt.json (12 triangles), written by scripts/pack-statue.mjs. */
+export default 'VldTQwEAAAAIAAAADAAAAMDzgb+gNRVAiyFJv28SAzokAAAAMhSQqpIwAMF4TiOtsI49wBjXACVuAG1OZZm+DAwEBhYRDAsDDAUPAwMJDwEMAAwRAwIDAQp7eUaAfrWPBFS7tDR9UhgFAQMABAIBAgcABgMAAQEAP8IJ9jvNBw8AAAADAQAEAAQFAgEEAAQFAAMGAwAHBAMHAQIGAwUFAwQEAgE=';

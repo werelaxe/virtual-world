@@ -1,0 +1,89 @@
+{
+ "name": "siren",
+ "title": "Сирена на носу корабля, нижний ярус Ростральных колонн: медь, 1805-1810",
+ "source": "Clay in code, made for this project: scripts/monuments/siren.js. scripts/monuments/cast.sh siren <this file> 4.8 --parts=all",
+ "height": 1.996,
+ "floor": 0.5,
+ "folds": 0.8,
+ "bounce": 0.4,
+ "crisp": 0.05,
+ "regions": [
+  {
+   "name": "head",
+   "box": [
+    -0.13,
+    1.6,
+    0.68,
+    0.13,
+    1.98,
+    1.02
+   ],
+   "tris": {
+    "near": 3600,
+    "lite": 1500,
+    "mid": 260,
+    "far": 20
+   }
+  },
+  {
+   "name": "hand-r",
+   "box": [
+    -0.31,
+    1.2,
+    0.58,
+    -0.18,
+    1.38,
+    0.76
+   ],
+   "tris": {
+    "near": 620,
+    "lite": 260,
+    "mid": 50,
+    "far": 6
+   }
+  },
+  {
+   "name": "hand-l",
+   "box": [
+    0.18,
+    1.2,
+    0.58,
+    0.31,
+    1.38,
+    0.76
+   ],
+   "tris": {
+    "near": 620,
+    "lite": 260,
+    "mid": 50,
+    "far": 6
+   }
+  },
+  {
+   "name": "tails",
+   "box": [
+    -0.14,
+    0.78,
+    0.6,
+    0.14,
+    1.45,
+    0.94
+   ],
+   "tris": {
+    "near": 3000,
+    "lite": 1200,
+    "mid": 220,
+    "far": 22
+   }
+  }
+ ],
+ "fine": [
+  "head"
+ ],
+ "levels": {
+  "near": 12000,
+  "lite": 5000,
+  "mid": 1100,
+  "far": 110
+ }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "isaac-john",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): евангелист Иоанн с орлом",
+  "source": "scripts/monuments/roof/isaac.js, part john (node scripts/monuments/roof/bake.mjs isaac-john)",
+  "height": 3.593,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.108,
+        2.515,
+        -0.407,
+        0.555,
+        3.178,
+        0.256
+      ],
+      "tris": {
+        "near": 264,
+        "lite": 145,
+        "mid": 36,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 2200,
+    "lite": 1210,
+    "mid": 330,
+    "far": 31
+  }
+}

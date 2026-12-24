@@ -1,0 +1,15 @@
+{
+  "name": "roof-trophy",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): арматура с двумя путти на углах ризалитов",
+  "source": "scripts/monuments/roof/winter.js, part trophy (node scripts/monuments/roof/bake.mjs roof-trophy)",
+  "height": 2.881,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [],
+  "levels": {
+    "near": 1800,
+    "lite": 1000,
+    "mid": 260,
+    "far": 26
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "tower-water",
+  "title": "Башня Адмиралтейства: статуя над колоннадой: Вода",
+  "source": "scripts/monuments/roof/admiralty.js, part water (node scripts/monuments/roof/bake.mjs tower-water)",
+  "height": 2.763,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.281,
+        2.308,
+        -0.182,
+        0.229,
+        2.818,
+        0.328
+      ],
+      "tris": {
+        "near": 120,
+        "lite": 67,
+        "mid": 17,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 800,
+    "lite": 448,
+    "mid": 128,
+    "far": 12
+  }
+}

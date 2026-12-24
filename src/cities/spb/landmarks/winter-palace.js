@@ -9,14 +9,14 @@
  * are plain. Heights (dossier, [E] split of the sourced 23.5 m): plinth to 1.2; rusticated ground floor with
  * white Ionic columns (D 0.7, H 6.4) to their entablature 7.6–9.2; first and second floors bound by Composite
  * columns (D 1.0, H 10.4) to 19.6; main entablature broken forward over every column to 22.3; balustrade to 23.5
- * with dark copper statues and vases on the pedestals over the columns; a low green roof with white chimneys; the
+ * with dark copper statues and vases on the pedestals over the columns (models of their own, winter-palace-roof-*.js); a low green roof with white chimneys; the
  * gilded dome of the Great Church over the south-east block. Three wrought-iron gates in the arches of the centre
  * of the square front lead through a vaulted passage into the Great Courtyard (the middle one stands open).
  *
  * Local frame: +z = the Palace Square front (144°), +x = towards the Hermitage (54°). The column stands on the
  * gate axis at x ≈ −4, z ≈ 189.
  */
-import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, roofStatues, vasePart, area2, cutRing, notchedPanel, archReveal, inside } from '../../../world/landmark/ext/palace-square/classic.js';
+import { column, pilaster, entProfile, ressaut, balusterPart, balustradeRun, ringRoof, ringEdges, area2, cutRing, notchedPanel, archReveal, inside } from '../../../world/landmark/ext/palace-square/classic.js';
 import { windowParts, gate, chimney } from './winter-palace/parts.js';
 
 /** A run of the outer ring the public never sees from the ground: the east front behind the Small Hermitage. */
@@ -36,7 +36,7 @@ export const meta = {
   studio: { detail: [-5, 12, 90, 34, 20, 8] },
 };
 
-const WALL = '#9CC4B4', TRIM = '#F4F1E8', ORN = '#C2A15A', STATUE = '#35342F', ROOF = '#6B8076';
+const WALL = '#9CC4B4', TRIM = '#F4F1E8', ORN = '#C2A15A', ROOF = '#6B8076';
 /** Levels, metres above the pavement. */
 const H = { plinth: 1.2, g1: 7.6, e1: 9.2, band: 15.8, top: 19.6, cor: 22.3, bal: 23.5 };
 /** Windows: width, height, sill. */
@@ -116,7 +116,6 @@ export function build(k, env) {
     trim: k.mat(K.plaster, TRIM),
     orn: k.mat(K.plaster, ORN),
     plinth: k.mat(K.stone, '#8D918C', { pattern: 'ashlar', param: 40 }),
-    statue: k.mat(K.bronze, STATUE),
     roof: M.roof(ROOF),
   };
   const capMat = { ...mat.orn };
@@ -154,14 +153,11 @@ export function build(k, env) {
         return p;
       })();
   const bal = g.near ? balusterPart(k, g, 0.8) : null;
-  const statues = g.far ? [] : roofStatues(k, g, 3.0, mat.statue);
-  const vase = g.far ? null : vasePart(k, g, 2.3, mat.statue);
 
   const lowProf = entProfile(H.e1 - H.g1, 0.42, g.mid);
   const upProf = entProfile(H.cor - H.top, 1.0, g.mid);
   const lowRes = entProfile(H.e1 - H.g1, 0.42, true);
   const upRes = entProfile(H.cor - H.top, 1.0, true);
-  let statueN = 0;
 
   /** world x of the three gate arches, on the square front and on the courtyard side of the passage */
   const gateX = { outer: [], court: [] };
@@ -320,20 +316,11 @@ export function build(k, env) {
         }
       }
     }
-    /* balustrade, statues and vases */
+    /* the balustrade; the statues and vases on its posts are models of their own (winter-palace/roof.js) */
     const posts = L.cols.filter((c) => c.kind === 'full').map((c) => c.x);
     g.push().mat(mat.trim);
     balustradeRun(k, g, { x0: 0, x1: len, y: H.cor, h: H.bal - H.cor, posts: isCourt ? [] : posts, bal: side ? null : bal, inset: 0.05, pitch: 0.42, postZ: 0.45, postD: 1.3 });
     g.pop();
-    if (!isCourt) {
-      for (const c of L.cols) {
-        if (c.kind !== 'full') continue;
-        const useStatue = !side && (e.cls === 'front' ? !c.corner : statueN % 2 === 0);
-        statueN++;
-        if (useStatue) g.put(statues[(statueN * 7 + Math.round(c.x)) % statues.length], c.x, H.bal + 0.18, 0.45, 0, 1);
-        else g.put(vase, c.x, H.bal + 0.18, 0.45, 0, 1);
-      }
-    }
   };
 
   /* ------------------------------------------------------------------------------------------ the rings */

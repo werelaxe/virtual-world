@@ -1,0 +1,2 @@
+/** The far level of tower-bacchus.sculpt.json (12 triangles), written by scripts/pack-statue.mjs. */
+export default 'VldTQwEAAAAIAAAADAAAANa3Vr8L9GM9dzPTvm8SAzokAAAASBil3QAAOIyWz265QD+iK1gKOke4t7inrk1T9AAFBwICBQIACAgkGAAdAQYFBQUDCQQBAvKHJEaLycr64BsmeSLy+M0AAAEFAQMBAAICBQUDAAIEB/saCusQ8hQAAAADAAAFAwQFAwQFBAIFAQMEAwIDAQIDAAAFAAMGAgEDAQI=';

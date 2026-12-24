@@ -1,0 +1,33 @@
+{
+  "name": "isaac-lamp",
+  "title": "Исаакиевский собор (И. Витали, 1841–1846): коленопреклонённые ангелы у светильника на углу аттика",
+  "source": "scripts/monuments/roof/isaac.js, part lamp (node scripts/monuments/roof/bake.mjs isaac-lamp)",
+  "height": 6.2,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.17,
+        1.065,
+        -0.12,
+        0.17,
+        1.405,
+        0.22
+      ],
+      "tris": {
+        "near": 252,
+        "lite": 139,
+        "mid": 34,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 4200,
+    "lite": 2310,
+    "mid": 630,
+    "far": 59
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "roof-goddess",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): богиня в плаще",
+  "source": "scripts/monuments/roof/winter.js, part goddess (node scripts/monuments/roof/bake.mjs roof-goddess)",
+  "height": 3.245,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.282,
+        2.714,
+        -0.146,
+        0.282,
+        3.278,
+        0.418
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 23,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 150,
+    "far": 18
+  }
+}

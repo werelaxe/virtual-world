@@ -1,0 +1,33 @@
+{
+  "name": "roof-minerva",
+  "title": "Зимний дворец, фигуры на балюстраде (выколотная медь, 1892–1902): Минерва с копьём",
+  "source": "scripts/monuments/roof/winter.js, part minerva (node scripts/monuments/roof/bake.mjs roof-minerva)",
+  "height": 3.891,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.275,
+        2.646,
+        -0.142,
+        0.275,
+        3.195,
+        0.407
+      ],
+      "tris": {
+        "near": 170,
+        "lite": 95,
+        "mid": 23,
+        "far": 4
+      }
+    }
+  ],
+  "levels": {
+    "near": 1000,
+    "lite": 560,
+    "mid": 150,
+    "far": 18
+  }
+}

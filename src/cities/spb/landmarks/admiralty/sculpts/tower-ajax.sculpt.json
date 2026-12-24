@@ -1,0 +1,33 @@
+{
+  "name": "tower-ajax",
+  "title": "Башня Адмиралтейства: воин на углу куба с копьём (Ф. Щедрин)",
+  "source": "scripts/monuments/roof/admiralty.js, part ajax (node scripts/monuments/roof/bake.mjs tower-ajax)",
+  "height": 5.158,
+  "floor": 0,
+  "bounce": 0.4,
+  "regions": [
+    {
+      "name": "head",
+      "box": [
+        -0.419,
+        2.67,
+        -0.341,
+        0.278,
+        3.367,
+        0.356
+      ],
+      "tris": {
+        "near": 544,
+        "lite": 305,
+        "mid": 78,
+        "far": 8
+      }
+    }
+  ],
+  "levels": {
+    "near": 3400,
+    "lite": 1904,
+    "mid": 544,
+    "far": 48
+  }
+}
