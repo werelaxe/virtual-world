@@ -35,6 +35,8 @@ export const meta = {
   ground: 'curb',
   radius: 56,
   height: 71.5,
+  // the map's fence before the portico has no type and came out as chain-link; the real one is a movable steel barrier
+  clear: [{ x: 0, z: 38, r: 18.5, props: false, barriers: true }],
   // life.md §10.2: each column lit from its base, the dome washed; 3000 K
   flood: { color: '#FFE2B8', strength: 0.8 },
   studio: { detail: [-16, 9, 44, 30, 20, 8] },

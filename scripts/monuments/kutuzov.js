@@ -17,6 +17,7 @@ import { waveLock } from '../garden-statues/lib/hair.js';
 import { column, relief, drawFrom, drawRound, hollowed } from '../garden-statues/lib/cloth.js';
 import { sheet } from '../horse-tamers/lib/drape.js';
 import { snap } from '../horse-tamers/lib/clay.js';
+import { net as laid, mantle as draped } from '../garden-statues/lib/mantle.js';
 import { RAD, ALL, E, region, onto, roundOf, azimuth, curveOf, collar, stock, epaulette, star, crossOf, boot, baton, staff, eagle, heap } from './lib/general.js';
 
 // the cameras: kutuzov.marks.json, lib/fit.mjs
@@ -83,13 +84,15 @@ function mantle(F) {
     fold(p5, [[786, 262], [789, 345], [788, 400]], 0.03, -0.024, 0.3, [0.5, 1]), fold(p5, [[770, 262], [776, 345], [782, 392]], 0.035, 0.036, 0.4, [0.6, 1]), fold(p5, [[812, 266], [814, 345], [814, 404]], 0.022, -0.016, 0.3, [0.4, 1]), fold(p5, [[836, 275], [840, 350], [842, 404]], 0.02, -0.014, 0.3, [0.4, 1]),
   ];
   // the right side and the back: folds that hang to the ground, uneven, some die out
-  for (const i of [0, 1, 2, 3, 11, 12, 13, 14]) {
+  for (const i of [5, 6, 7, 11, 12, 13, 14]) {
     const a = -62 - i * 15.4 + 4 * (hash(i, 1) - 0.5) * 2, top = 1.12 + 0.1 * hash(i, 2), w = 0.03 + 0.014 * hash(i, 3), h = 0.024 + 0.022 * hash(i, 4), b = a + (hash(i, 5) - 0.5) * 9;
     strokes.push({ draw: r, sharp: 0.45, knots: [[a - 3, top, 0.02, 0.02, 0.004], [a, top - 0.28, w, w, h * 0.7], [b, 0.5, w, w, h], [b + 2, 0.02, w * 1.1, w * 1.1, h * 1.15]] });
   }
   const topF = (x) => 1.408 + 0.74 * x - 0.03 * Math.sin(Math.min(1, Math.max(0, (x + 0.2) / 0.4)) * Math.PI), topB = (x) => 1.47 + 0.95 * x;
-  const hem = curveOf([[-180, 0.02], [-60, 0.015], [-38, 0.04], [-22, 0.14], [-8, 0.29], [6, 0.44], [20, 0.565], [32, 0.64], [44, 0.62], [56, 0.5], [70, 0.36], [88, 0.24], [112, 0.12], [145, 0.03], [180, 0.02]]);
-  const edge = (x, y, z) => { const k = smoothstep(0.05, -0.05, z), t = topF(x) * (1 - k) + topB(x) * k, d = V.dot(V.sub([x, y, z], sh.L), armDir), free = smoothstep(0.12, 0.2, x + 0.3 * Math.max(0, z)); return Math.max((y - t) * 0.72 - free * 0.6, (hem(at(x, z)) - y) * 0.55, x > 0.1 && y > 1.2 ? d - 0.215 : -1); };
+  const hem = curveOf([[-180, 0.02], [-60, 0.015], [-20, 0.02], [-2, 0.035], [8, 0.08], [15, 0.22], [22, 0.42], [30, 0.56], [40, 0.63], [48, 0.61], [58, 0.5], [70, 0.36], [88, 0.24], [112, 0.12], [145, 0.03], [180, 0.02]]);
+  // under the cloth of the front the lining ends sooner than the cloth; `steep` keeps the field a distance where the edge climbs almost upright beside the leg
+  const open = (a) => a > 60 ? hem(a) : Math.max(hem(a), 0.66 * smoothstep(-66, -50, a) * smoothstep(62, 52, a)), steep = (a) => 0.85 / Math.hypot(1, (open(a + 1.5) - open(a - 1.5)) / 3 / (0.24 * RAD));
+  const edge = (x, y, z) => { const k = smoothstep(0.05, -0.05, z), t = topF(x) * (1 - k) + topB(x) * k, d = V.dot(V.sub([x, y, z], sh.L), armDir), free = smoothstep(0.12, 0.2, x + 0.3 * Math.max(0, z)); return Math.max((y - t) * 0.72 - free * 0.6, (open(at(x, z)) - y) * steep(at(x, z)), x > 0.1 && y > 1.2 ? d - 0.215 : -1); };
   let m = intersect(relief(hull, strokes), region(edge), 0.008);
   m = hollowed(m, 0.022, region((x, y, z) => (y - 0.05 - Math.max(0.6, hem(at(x, z)))) * 0.8), 0.006);
   const list = [];
@@ -100,21 +103,33 @@ function mantle(F) {
   const ridge = (q) => 1 - Math.abs(2 * (q - Math.floor(q)) - 1) ** 1.5, guard = union(0.02, offset(F.T, 0.035), hull);
   const pleat = (n, amp, seed, slant = 0) => (u, v) => { const q = u * n + 0.22 * Math.sin(v * 3 + seed) + 0.18 * Math.sin(u * 7 + seed * 2) + slant * v, k = Math.floor(q); return amp * (0.65 + 0.7 * hash(k, seed)) * (0.08 + 0.92 * smoothstep(0, 0.4, v)) * (ridge(q) - 0.45); };
   const net = (rows, n = 10) => Array.from({ length: n + 1 }, (_, j) => { const q = j / n * (rows.length - 1), a = Math.min(rows.length - 2, Math.floor(q)), t = q - a, R = (k) => rows[Math.max(0, Math.min(rows.length - 1, k))]; return rows[0].map((_p, i) => [0, 1, 2].map((c) => { const [A, B, C, D] = [R(a - 1)[i][c], R(a)[i][c], R(a + 1)[i][c], R(a + 2)[i][c]]; return 0.5 * (2 * B + (C - A) * t + (2 * A - 5 * B + 4 * C - D) * t * t + (3 * B - A - 3 * C + D) * t * t * t); })); });
-  // folds that run along the cloth from the left shoulder, where they are gathered: [where across the cloth, its drift along it, reach, height, where it is born, where it dies]
-  const ribs = (list) => (u, v) => { let h = 0; for (const [a, b, w, t, v0 = -1, v1 = 2] of list) { const c = a + b * v + 0.02 * Math.sin(v * 6 + a * 40), d = (u - c) / w, k = Math.min(smoothstep(v0, v0 + 0.25, v), smoothstep(v1, v1 - 0.25, v)); h += t * k * Math.exp(-(Math.abs(d * (d > 0 ? 1.25 : 0.85)) ** 1.35)); } return h * (0.45 + 0.55 * smoothstep(0, 0.3, v)); };
-  const q6 = (list) => list.map(([x, y]) => under(K06, hull, x, y, 0.004)), tight = () => 0.92;
-  // across the breast to the right side: the upper edge a thick turned fold, the belly smooth under it
-  list.push([sheet(net([
-    [[0.1, 1.535, 0.01], [0.13, 1.535, 0.02], [0.16, 1.53, 0.03], [0.19, 1.52, 0.045], [0.22, 1.505, 0.07]],
-    q6([[510, 373], [514, 385], [518, 398], [521, 412], [522, 428]]), q6([[470, 393], [478, 415], [484, 440], [490, 470], [497, 505]]), q6([[425, 418], [434, 445], [444, 480], [452, 520], [460, 560]]),
-    q6([[380, 452], [388, 485], [398, 525], [405, 565], [410, 610]]), q6([[345, 495], [352, 525], [358, 560], [362, 590], [366, 622]]),
-    [[-0.225, 1.24, -0.03], [-0.235, 1.2, -0.02], [-0.245, 1.15, -0.015], [-0.25, 1.1, -0.01], [-0.255, 1.04, -0.01]], [[-0.17, 1.29, -0.12], [-0.185, 1.22, -0.13], [-0.195, 1.15, -0.135], [-0.2, 1.08, -0.14], [-0.205, 1.0, -0.145]]], 21),
-  { nu: 90, nv: 150, thick: 0.012, body: hull, gap: 0.004, hold: tight, side: -1, hem: 1.5, fold: ribs([[0.04, 0, 0.075, 0.036], [0.19, -0.03, 0.06, 0.031, -1, 1.05], [0.3, 0.02, 0.04, 0.02, -1, 0.72], [0.41, 0.05, 0.05, 0.03, -1, 0.9], [0.55, 0.03, 0.035, 0.013, -1, 0.5], [0.76, 0.03, 0.045, 0.022, 0.15, 1.3], [0.92, 0.02, 0.055, 0.03]]) }), 0.008]);
-  // from the shoulder down before the left thigh and in long swags across both legs to the right side and round it
-  list.push([sheet(net([
-    q6([[500, 440], [506, 455], [512, 470], [518, 485], [524, 500]]), q6([[478, 520], [486, 545], [494, 570], [502, 600], [510, 630]]), q6([[440, 590], [455, 630], [468, 670], [478, 705], [486, 735]]), q6([[395, 630], [415, 685], [430, 740], [440, 790], [446, 845]]),
-    q6([[352, 655], [372, 730], [388, 800], [398, 870], [402, 935]]), [[-0.25, 0.92, 0.02], [-0.25, 0.7, 0.02], [-0.24, 0.48, 0.02], [-0.225, 0.25, 0.02], [-0.21, 0.03, 0.02]], [[-0.21, 0.88, -0.13], [-0.21, 0.66, -0.14], [-0.2, 0.44, -0.15], [-0.19, 0.22, -0.16], [-0.17, 0.03, -0.17]]], 18),
-  { nu: 130, nv: 150, thick: 0.013, body: hull, gap: 0.003, hold: tight, side: -1, hem: 1.5, fold: ribs([[0.03, 0.02, 0.05, 0.02, -1, 0.8], [0.15, 0.05, 0.05, 0.04, -1, 0.95], [0.27, 0.02, 0.03, 0.018, 0.1, 0.7], [0.38, 0.06, 0.05, 0.043, -1, 1.1], [0.52, 0.01, 0.03, 0.018, 0.15, 0.75], [0.66, 0.03, 0.05, 0.046, -1, 1.3], [0.8, 0.02, 0.028, 0.016, 0.2, 0.8], [0.96, -0.01, 0.06, 0.036]]) }), 0.007]);
+  // The cloth itself, one piece from under the right arm over the belly and both legs [k04, k06]: it is held at the left shoulder, and from there the folds run
+  // down in long narrow rolls with broad smooth cloth between them: the upper ones to the right armpit, the next in the shape of a J round the belly to the
+  // right hip, the last steeply past the hem to the right foot. The front edge climbs over the left knee; from there down the leg is free.
+  const skin = roundOf(hull, AX), brim = curveOf([[-128, 1.27], [-90, 1.225], [-60, 1.25], [-30, 1.325], [0, 1.415], [30, 1.505], [54, 1.535]]), roll = (points, h, up = [0, -1], cam = K04) => ({ lap: points, h, up, in: cam, ends: [0.05, 0.03] });
+  const rows = Array.from({ length: 15 }, (_, j) => Array.from({ length: 19 }, (_, i) => { const a = -128 + 182 * i / 18, t = j / 14, y = brim(a) + (hem(a) - 0.004 - brim(a)) * t, p = skin(a, y), d = [Math.sin(a * RAD), 0, Math.cos(a * RAD)]; return V.mad(p, d, 0.013 + 0.012 * smoothstep(0.75, 1, t)); }));
+  const cloth = draped(laid(rows, { cell: 0.012 }), { photo: K04, half: 0.0062, step: 0.0042, spread: 0.075, belly: 0.2, close: 0.008, against: hull, lines: [
+    roll([[290.7, 401.3], [300.4, 396.1], [322.8, 372.2], [360.0, 360.7], [397.3, 351.3], [426.3, 348.4]], [0.014, 0.024, 0.026, 0.024, 0.02]),
+    roll([[288.9, 416.5], [298.6, 408.3], [319.0, 386.0], [356.3, 374.8], [397.3, 363.6], [429.3, 355.4]], [0.012, 0.02, 0.022, 0.016]),
+    roll([[292.2, 428.5], [303.4, 419.5], [330.2, 403.5], [363.8, 394.6], [397.3, 380.4], [427.1, 364.0]], [0.01, 0.018, 0.022, 0.016]),
+    roll([[302.3, 410.2], [317.2, 411.0], [356.3, 413.9], [386.1, 408.3], [408.5, 391.6], [428.6, 371.1]], [0.008, 0.013, 0.02, 0.016]),
+    roll([[296.7, 438.2], [322.8, 429.6], [356.3, 426.6], [382.4, 419.2], [404.7, 403.5], [423.4, 381.1]], [0.007, 0.012, 0.015, 0.013]),
+    roll([[287.0, 456.4], [296.7, 466.1], [319.0, 480.3], [348.9, 477.3], [374.9, 454.9], [397.3, 425.1], [415.9, 395.3], [428.6, 374.8]], [0.014, 0.02, 0.02, 0.016]),
+    roll([[286.3, 481.0], [295.9, 492.2], [322.8, 507.1], [352.6, 503.4], [378.7, 478.0], [404.7, 438.2], [421.9, 399.0]], [0.013, 0.02, 0.022, 0.016]),
+    roll([[284.0, 507.1], [296.7, 523.8], [322.8, 525.7], [348.9, 515.3], [371.2, 492.2], [393.6, 458.6], [412.2, 425.1]], [0.01, 0.012, 0.012, 0.008]),
+    roll([[284.0, 500.0], [293.0, 512.7], [315.3, 536.1], [337.7, 538.7], [363.8, 519.0], [386.1, 488.5], [408.5, 445.6], [424.9, 406.5]], [0.014, 0.024, 0.026, 0.018]),
+// the long ones, from the front photograph: from the shoulder down before the thighs to the right foot and to the edge above the left knee
+    roll([[473.3, 484.6], [442.8, 535.5], [404.6, 599.1], [372.7, 659.6], [347.3, 716.9], [334.6, 748.7]], [0.01, 0.018, 0.022, 0.024, 0.022], [1, 0], K06),
+    roll([[484.8, 497.3], [456.8, 560.9], [423.7, 631.0], [388.7, 704.2], [358.7, 774.2], [339.6, 821.9]], [0.01, 0.02, 0.026, 0.028, 0.026], [1, 0], K06),
+    roll([[491.1, 510.0], [469.5, 580.0], [440.2, 650.1], [412.2, 720.1], [388.0, 796.5], [374.0, 872.8], [368.9, 944.1]], [0.01, 0.02, 0.028, 0.032, 0.034, 0.032], [1, 0], K06),
+    roll([[497.5, 516.4], [486.1, 580.0], [467.0, 650.1], [446.6, 707.3], [427.5, 758.3], [412.2, 796.5]], [0.008, 0.016, 0.022, 0.024, 0.018], [1, 0], K06),
+    roll([[405.8, 828.3], [393.1, 879.2], [385.5, 944.1]], [0.01, 0.02, 0.022], [1, 0], K06),
+    roll([[350.5, 828.3], [346.0, 885.6], [344.1, 942.9]], [0.008, 0.018, 0.02], [1, 0], K06),
+    // the right side: it hangs from the hip to the slab
+    { lap: [{ u: 0.050, v: 0.20 }, { u: 0.062, v: 0.62 }, { u: 0.052, v: 1 }], h: [0.008, 0.02, 0.026], up: [1, 0], ends: [0.08, 0] },
+    { lap: [{ u: 0.130, v: 0.30 }, { u: 0.150, v: 0.62 }, { u: 0.142, v: 1 }], h: [0.008, 0.02, 0.026], up: [1, 0], ends: [0.08, 0] },
+    { lap: [{ u: 0.215, v: 0.36 }, { u: 0.235, v: 0.62 }, { u: 0.240, v: 1 }], h: [0.008, 0.02, 0.026], up: [1, 0], ends: [0.08, 0] }] });
+  list.push([cloth.field, 0.004]);
   // over the arm: it hangs outside to the hip, a corner of it lowest; behind, the hem climbs to the shoulder blade in a zigzag
   list.push([sheet(net([
     [[0.318, 1.482, 0.215], [0.282, 1.512, 0.15], [0.245, 1.53, 0.08], [0.2, 1.535, 0.0], [0.145, 1.54, -0.055], [0.09, 1.545, -0.08]],
@@ -123,10 +138,10 @@ function mantle(F) {
     [[0.47, 0.88, 0.14], [0.425, 0.91, 0.09], [0.395, 0.94, 0.0], [0.345, 1.04, -0.095], [0.265, 1.17, -0.17], [0.185, 1.28, -0.19]]]), { nu: 100, nv: 80, thick: 0.012, body: guard, gap: 0.004, side: -1, hem: 1.35, fold: pleat(5.6, 0.045, 3) }), 0.006]);
   // before the left hip: the end that falls from the shoulder, its edge waves down to the knee
   list.push([sheet(net([
-    [[0.11, 1.41, 0.15], [0.145, 1.43, 0.145], [0.185, 1.445, 0.14], [0.225, 1.45, 0.145], [0.262, 1.44, 0.165]],
-    [[0.13, 1.2, 0.235], [0.17, 1.2, 0.225], [0.21, 1.2, 0.21], [0.25, 1.2, 0.195], [0.3, 1.2, 0.18]],
-    [[0.12, 0.95, 0.272], [0.17, 0.95, 0.262], [0.22, 0.95, 0.25], [0.265, 0.96, 0.225], [0.31, 0.99, 0.18]],
-    [[0.03, 0.55, 0.3], [0.11, 0.6, 0.315], [0.19, 0.67, 0.3], [0.265, 0.76, 0.25], [0.32, 0.87, 0.18]]]), { nu: 90, nv: 90, thick: 0.012, body: guard, gap: 0.002, side: -1, hem: 1.4, fold: (u, v) => { const q = u * 3.3 - 0.35 * v + 0.12 * Math.sin(v * 7 + u * 3), k = Math.floor(q); return (0.02 + 0.045 * smoothstep(0.1, 0.8, v)) * (0.75 + 0.5 * hash(k, 6)) * (ridge(q) - 0.45); } }), 0.006]);
+    [[0.205, 1.44, 0.144], [0.222, 1.446, 0.143], [0.24, 1.448, 0.146], [0.256, 1.444, 0.156], [0.27, 1.432, 0.172]],
+    [[0.206, 1.2, 0.216], [0.232, 1.2, 0.208], [0.26, 1.2, 0.196], [0.288, 1.2, 0.178], [0.31, 1.2, 0.15]],
+    [[0.2, 0.93, 0.262], [0.236, 0.945, 0.25], [0.272, 0.965, 0.23], [0.306, 1.0, 0.196], [0.332, 1.04, 0.15]],
+    [[0.18, 0.64, 0.3], [0.225, 0.69, 0.29], [0.272, 0.76, 0.262], [0.316, 0.85, 0.212], [0.342, 0.94, 0.15]]]), { nu: 110, nv: 100, thick: 0.0105, body: guard, gap: 0.002, side: -1, hem: 1.3, fold: (u, v) => { const q = u * 3.1 - 0.35 * v + 0.12 * Math.sin(v * 5 + u * 3), k = Math.floor(q); return (0.006 + 0.06 * smoothstep(0.05, 0.9, v) * smoothstep(0.1, 0.7, u)) * (0.75 + 0.5 * hash(k, 6)) * (ridge(q) - 0.45); } }), 0.006]);
   // his left side: the mantle falls from the hip behind the left leg, its front edge climbs in a zigzag
   list.push([sheet(net([
     [[0.262, 1.0, 0.17], [0.29, 1.0, 0.1], [0.297, 1.0, 0.02], [0.28, 1.0, -0.07], [0.23, 1.0, -0.15]],

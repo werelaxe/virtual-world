@@ -8,8 +8,8 @@
   "folds": 1,
   "regions": [],
   "levels": {
-    "near": 7000,
-    "lite": 3200,
+    "near": 5200,
+    "lite": 2600,
     "mid": 340,
     "far": 48
   }

@@ -58,8 +58,8 @@ export function build(k, env) {
   const g = k.geo(env);
   const K = k.KIND;
   const Q = {
-    granite: k.mat(K.stone, '#644A44', { flood: 0.5 }),
-    step: k.mat(K.stone, '#6A524B', { flood: 0.4 }),
+    granite: k.mat(K.stone, '#8E6C61', { flood: 0.5, param: 3 }),
+    step: k.mat(K.stone, '#7E6359', { flood: 0.4, param: 3 }),
     slab: k.mat(K.stone, '#8F847B', { flood: 0.3 }),
     kerb: k.mat(K.stone, '#8D847C', { flood: 0.15 }),
     earth: k.mat(K.porous, '#4A3B30', { flood: 0.12 }),

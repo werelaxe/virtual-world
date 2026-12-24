@@ -2,7 +2,7 @@
   "name": "catherine",
   "title": "Памятник Екатерине II: императрица (М. Микешин, М. Чижов, А. Опекушин, 1873)",
   "source": "scripts/monuments/catherine.js, part catherine (node scripts/monuments/catherine/bake.mjs catherine)",
-  "height": 4.441,
+  "height": 4.418,
   "floor": 0,
   "crisp": 0.06,
   "folds": 1,

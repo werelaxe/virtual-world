@@ -1,5 +1,5 @@
 /** What the four walls of the pedestal of the monument to Krylov share: the wall with its rough ground, bark, the cello. */
-import { V, M3, T, leaf, box, ellipsoid, sphere, union, add, carve, displace, noise3, hash, tube } from '../lib/fauna.js';
+import { V, M3, T, leaf, box, ellipsoid, sphere, union, add, carve, displace, noise3, hash, tube, smoothstep, HEADS } from '../lib/fauna.js';
 
 /** Half the width of the wall, and of the bronze plate under the beasts (its edge stands this far out of the wall). */
 export const HALF = 1.1, OUT = 0.36;
@@ -10,7 +10,7 @@ export const bark = (f) => displace(f, (x, y, z) => 0.006 * (0.6 - 2 * Math.abs(
 /**
  * The wall and the earth at its foot, strewn with fallen leaves. `mound`: `[u, height]` of the earth along the wall.
  */
-export function ground({ seed = 1, wall = true, mound = 0.05, litter = 60 } = {}) {
+export function ground({ seed = 1, wall = true, mound = 0.05, litter = 44 } = {}) {
   const w = displace(box([0, 0.9, -0.02], [HALF + 0.02, 0.9, 0.02], 0.004), (x, y, z) => 0.014 * noise3(x / 0.16 + seed * 7, y / 0.12, 0.3) + 0.006 * noise3(x / 0.04, y / 0.05 + seed, 0.7), 0.02, 0.05);
   const plate = box([0, 0.022, OUT / 2 - 0.02], [HALF + OUT - 0.004, 0.022, OUT / 2 + 0.018], 0.004);
   const earth = displace(union(0.05, ellipsoid([-0.75, 0.0, 0.06], [0.62, 0.1 + mound, 0.21]), ellipsoid([0, 0.0, 0.06], [0.7, 0.09 + mound, 0.2]), ellipsoid([0.75, 0.0, 0.06], [0.62, 0.1 + mound, 0.21])), (x, y, z) => 0.012 * noise3(x / 0.05, y / 0.04, z / 0.05 + seed), 0.014, 0.03);
@@ -27,11 +27,13 @@ export function ground({ seed = 1, wall = true, mound = 0.05, litter = 60 } = {}
 export function cello(foot, head, half, out) {
   const t = V.norm(V.sub(head, foot)), len = V.dist(foot, head), n = V.norm(V.mad(out, t, -V.dot(out, t))), b = V.cross(t, n), at = (u, s, h) => V.add(foot, V.add(V.mul(t, u * len), V.add(V.mul(b, s * half), V.mul(n, h * half))));
   const body = len * 0.56;
-  const outline = (y) => { const u = Math.min(1, Math.max(0, y / body)); return half * Math.sqrt(Math.max(0, Math.sin(Math.PI * Math.min(1, u * 1.0)))) ** 0.6 * (0.86 - 0.24 * u + 0.2 * Math.cos(u * 10.8 - 2.38)); };
-  const th = half * 0.3, f = (x, y, z) => {
+  // half its width from the foot to the neck: the broad lower bouts, the corners, the waist cut in between them, the upper bouts, round shoulders
+  const W = [[0, 0.42], [0.03, 0.68], [0.08, 0.88], [0.15, 0.98], [0.22, 1], [0.3, 0.95], [0.37, 0.86], [0.4, 0.87], [0.43, 0.7], [0.5, 0.6], [0.57, 0.6], [0.63, 0.66], [0.66, 0.77], [0.7, 0.75], [0.77, 0.78], [0.84, 0.75], [0.91, 0.62], [0.96, 0.42], [1, 0.16]];
+  const outline = (y) => { const u = Math.min(1, Math.max(0, y / body)); let i = 1; while (i < W.length - 1 && W[i][0] < u) i++; const [a, p] = W[i - 1], [b, q] = W[i]; return half * (p + (q - p) * (u - a) / (b - a)); };
+  const th = half * 0.24, f = (x, y, z) => {
     const px = x - foot[0], py = y - foot[1], pz = z - foot[2], s = px * b[0] + py * b[1] + pz * b[2], v = px * t[0] + py * t[1] + pz * t[2] - len * 0.05, h = px * n[0] + py * n[1] + pz * n[2];
-    const w = outline(v), over = Math.max(-v, v - body), e = Math.max(Math.abs(s) - w, over), arch = th + half * 0.16 * Math.max(0, 1 - (s / (w + 1e-6)) ** 2), g = Math.abs(h) - arch;
-    return (e > 0 && g > 0 ? Math.hypot(e, g) : Math.max(e, g)) * 0.7;
+    const w = outline(v), over = Math.max(-v, v - body), e = Math.max(Math.abs(s) - w, over), rim = w - Math.abs(s), arch = th + half * 0.17 * Math.max(0, 1 - (s / (w + 1e-6)) ** 2) + half * 0.045 * smoothstep(half * 0.1, half * 0.03, rim), g = Math.abs(h) - arch;
+    return (e > 0 && g > 0 ? Math.hypot(e, g) : Math.max(e, g)) * 0.55;
   };
   const c = at(0.33, 0, 0), e = [0, 1, 2].map((i) => Math.abs(b[i]) * half * 1.15 + Math.abs(t[i]) * body * 0.55 + Math.abs(n[i]) * half * 0.6);
   f.b = [c[0] - e[0], c[1] - e[1], c[2] - e[2], c[0] + e[0], c[1] + e[1], c[2] + e[2]]; f.slack = 0.01;
@@ -43,6 +45,7 @@ export function cello(foot, head, half, out) {
   P.push([line([[0.26, -0.24, 0.52, 0.05], [0.265, 0, 0.62, 0.05], [0.26, 0.24, 0.52, 0.05]]), 0.001], [tube([[...at(0.08, 0, 0.5), 0.09 * half], [...at(0.2, 0, 0.6), 0.16 * half]], { flat: 0.4, up: n }), 0.001], [line([[0, 0, 0, 0.07], [0.08, 0, 0, 0.06]]), 0.002]);
   for (const s of [-0.09, -0.03, 0.03, 0.09]) P.push([line([[0.2, s, 0.66, 0.018], [0.265, s * 1.15, 0.7, 0.018], [0.9, s * 0.8, 0.66, 0.016]]), 0]);
   const holes = [-1, 1].map((s) => [line([[0.2, s * 0.42, 0.42, 0.05], [0.25, s * 0.36, 0.44, 0.045], [0.31, s * 0.3, 0.45, 0.05]]), 0.001]);
+  HEADS.push({ kind: 'cello', p: at(0.42, 0, 0.3), s: len });
   return add(carve(f, holes), P);
 }
 

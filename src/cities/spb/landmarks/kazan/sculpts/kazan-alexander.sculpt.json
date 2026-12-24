@@ -1,0 +1,18 @@
+{
+  "name": "kazan-alexander",
+  "title": "Святой Александр Невский в нише Казанского собора (С. С. Пименов, 1811)",
+  "source": "Clay in code, made for this project: scripts/monuments/saint-alexander.js. scripts/monuments/cast.sh saint-alexander <this file> 5",
+  "height": 1.761,
+  "floor": 0.45,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "face", "box": [-0.02, 1.545, 0.075, 0.12, 1.7, 0.2], "tris": {"near": 3200, "lite": 1300}},
+    {"name": "head", "box": [-0.08, 1.47, -0.12, 0.2, 1.83, 0.2], "tris": {"near": 5200, "lite": 2200, "mid": 50}},
+    {"name": "right-hand", "box": [0.15, 1.14, 0.1, 0.27, 1.33, 0.27], "tris": {"near": 1500, "lite": 600, "mid": 6}},
+    {"name": "left-hand", "box": [0.4, 0.74, 0.05, 0.62, 0.92, 0.24], "tris": {"near": 1700, "lite": 700, "mid": 12}},
+    {"name": "shield", "box": [0.16, 0.0, -0.3, 0.6, 0.7, 0.3], "tris": {"near": 5200, "lite": 2300, "mid": 50}}
+  ],
+  "levels": {"near": 34000, "lite": 14000, "mid": 340, "far": 900}
+}

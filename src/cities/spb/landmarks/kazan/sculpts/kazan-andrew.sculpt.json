@@ -1,0 +1,18 @@
+{
+  "name": "kazan-andrew",
+  "title": "Святой Андрей Первозванный в нише Казанского собора (В. И. Демут-Малиновский, 1811)",
+  "source": "Clay in code, made for this project: scripts/monuments/saint-andrew.js. scripts/monuments/cast.sh saint-andrew <this file> 5",
+  "height": 1.946,
+  "floor": 0.45,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "face", "box": [-0.12, 1.53, 0.04, 0.05, 1.72, 0.22], "tris": {"near": 3000, "lite": 1200}},
+    {"name": "head", "box": [-0.18, 1.44, -0.12, 0.08, 1.8, 0.2], "tris": {"near": 5600, "lite": 2300, "mid": 54}},
+    {"name": "right-hand", "box": [-0.56, 0.78, 0.05, -0.37, 1.03, 0.24], "tris": {"near": 1900, "lite": 800, "mid": 14}},
+    {"name": "left-hand", "box": [0.38, 1.58, -0.08, 0.58, 1.84, 0.16], "tris": {"near": 1800, "lite": 760, "mid": 8}},
+    {"name": "feet", "box": [-0.28, -0.01, -0.1, 0.22, 0.13, 0.25], "tris": {"near": 2200, "lite": 900, "mid": 16}}
+  ],
+  "levels": {"near": 35000, "lite": 14500, "mid": 380, "far": 900}
+}

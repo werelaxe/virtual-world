@@ -43,10 +43,24 @@ const PIT = [-0.088, 1.462, 0.185], CH = frame(PIT, [0, 1, -0.06], [0.06, 0, 1])
 const HEAD = [-0.126, 1.643, 0.15], HS = 0.97, HR = M3.mul(M3.rotY(-42), M3.mul(M3.rotX(-3), M3.rotZ(2)));
 const toHead = (p) => V.add(HEAD, V.mul(M3.apply(HR, p), HS)), dirHead = (d) => M3.apply(HR, d);
 
-/** Lames: plates that lie over each other along an axis, the edge of each a small step. `t` in metres from `a` towards `b`. */
-function lames(f, a, b, { from, to, step, h = 0.0045, up = 1 }) {
-  const d = V.norm(V.sub(b, a)), g = (x, y, z) => { const t = (x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]; if (t < from || t > to) return 0; const q = (t - from) / step, u = q - Math.floor(q), v = up > 0 ? u : 1 - u; return h * (0.25 + 0.75 * v) * (1 - smoothstep(0.86, 1, v)); };
-  return displace(f, g, h * 1.1, 0.01);
+/**
+ * Lames: thin plates close to the limb [photo s06]. A broad plate and a narrow one by turns, each a hair wider at its lower edge, where it ends in a step of
+ * two or three millimetres with a fine line above it; the edges sag a little to the front and no two lie quite level. `t` in metres from `a` towards `b`.
+ */
+function lames(f, a, b, { from, to, step, h = 0.0026, narrow = 0.3, sag = 0.006, front = [0, 0, 1], seed = 1 }) {
+  const d = V.norm(V.sub(b, a)), u = V.norm(V.mad(front, d, -V.dot(front, d))), w = V.cross(d, u), edges = [from]; let n = 0;
+  while (edges[edges.length - 1] < to - 0.3 * step) edges.push(Math.min(to, edges[edges.length - 1] + step * (n++ % 2 ? narrow : 1) * (0.93 + 0.14 * hash(seed, n))));
+  const g = (x, y, z) => {
+    const p = [x - a[0], y - a[1], z - a[2]], pu = V.dot(p, u), pw = V.dot(p, w), r = Math.hypot(pu, pw) || 1, c = pu / r, e = pw / r;
+    let t = V.dot(p, d) - sag * c; if (t < from - 0.004 || t > to + 0.004) return 0;
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const lo = edges[i], hi = edges[i + 1] + 0.0022 * (hash(seed, i, 3) - 0.5) * e; if (t > hi && i + 2 < edges.length) continue;
+      const q = Math.max(0, Math.min(1, (t - lo) / (hi - lo))), broad = hi - lo > step * 0.6;
+      return h * (0.12 + 0.88 * q ** 1.5) * (1 - smoothstep(hi - 0.0026, hi + 0.0012, t)) - (broad ? 0.0011 * Math.exp(-(((hi - t - 0.0095) / 0.0022) ** 2)) : 0);
+    }
+    return 0;
+  };
+  return displace(f, g, h * 1.3, 0.004);
 }
 /** Points round the body at angles (degrees from the front to his left) and heights, laid on the skin of `f`. */
 const round = (f, c, list, out = 0.35) => list.map(([deg, y, r]) => { const d = [Math.sin(deg * RAD), 0, Math.cos(deg * RAD)], o = [c[0] + d[0] * out, y, c[2] + d[2] * out]; let t = 0; for (let i = 0; i < 60; i++) { const v = f(o[0] - d[0] * t, y, o[2] - d[2] * t); if (v < 5e-4 || t > out) break; t += v * 0.8; } return [o[0] - d[0] * t, y, o[2] - d[2] * t, r]; });
@@ -70,15 +84,15 @@ function figure() {
 
   // legs: lames down to the knee, plain greaves with a narrow band, shoes
   for (const q of ['L', 'R']) {
-    const L = lames(legs[q].field, hip[q], knee[q], { from: 0.02, to: 0.405, step: 0.0427, h: 0.005 }), a = knee[q], d = V.norm(V.sub(ankle[q], a));
+    const L = lames(legs[q].field, hip[q], knee[q], { from: 0.02, to: 0.405, step: 0.046, h: 0.0032, front: look[q], seed: q === 'L' ? 3 : 8 }), a = knee[q], d = V.norm(V.sub(ankle[q], a));
     parts.push([L, 0.03], [shoe(ankle[q], q === 'L' ? [-0.12, 0, 1] : [-0.97, 0, 0.1]), 0.022]);
     void d;
     const s = q === 'L' ? 1 : -1, out = V.norm(V.cross([0, 1, 0], V.norm(look[q])));      // the hinges at the outer side of every lame
     for (let i = 1; i < 9; i++) { const c = V.lerp(hip[q], knee[q], 0.06 + i * 0.1), p = snap(L, V.mad(c, out, 0.09 * s)); parts.push([sphere(p, 0.0062), 0.002]); }
   }
   // the right sleeve in lames to the elbow and over the forearm, a rolled edge at the wrist
-  let A = lames(armR.field, sh.R, el.R, { from: -0.03, to: 0.3, step: 0.034, h: 0.006 });
-  A = lames(A, el.R, wr.R, { from: 0.03, to: 0.225, step: 0.039, h: 0.005 });
+  let A = lames(armR.field, sh.R, el.R, { from: -0.03, to: 0.3, step: 0.035, h: 0.003, front: [0.2, 1, 0.2], seed: 4 });
+  A = lames(A, el.R, wr.R, { from: 0.03, to: 0.225, step: 0.038, h: 0.0028, front: [0.2, 1, 0.2], seed: 6 });
   parts.push([A, 0.012], [torus(V.lerp(el.R, wr.R, 0.9), 0.0325, 0.0065, M3.alongY(V.norm(V.sub(wr.R, el.R)), [0.1, 0.9, 0.2])), 0.004], [armL.field, 0.03]);
 
   // the cuirass: smooth, a raised frame round the monogram that runs out under the breast to both sides, rivets along it
@@ -302,6 +316,8 @@ function altarClay() {
   const top = [0.098, 0.93, 0.262], tip = [0.11, 0.098, 0.13], d = V.norm(V.sub(tip, top)), nn = V.norm(V.mad([0.35, 0, 0.94], d, -V.dot([0.35, 0, 0.94], d))), w = V.cross(d, nn), Q = M3.fromAxes(w, d, nn), len = V.dist(top, tip), S = (t, a = 0, b = 0) => V.add(V.mad(top, d, t), V.add(V.mul(w, a), V.mul(nn, b)));
   const sheath = [[box(S(len * 0.5), [0.0185, len * 0.5, 0.0065], 0.004, Q), 0.001], [limb([[...S(0.02, 0, 0.006), 0.005], [...S(len - 0.02, 0, 0.006), 0.005]]), 0.002], ...[-1, 1].map((s) => [limb([[...S(0.02, 0.0165 * s, 0.003), 0.0036], [...S(len - 0.02, 0.0165 * s, 0.003), 0.0036]]), 0.0015]), [E(S(len + 0.004), [0.026, 0.024, 0.012], Q), 0.004], [E(S(len + 0.002, 0, 0.008), [0.013, 0.013, 0.008], Q), 0.002]];
   for (const t of [0.36, 0.375, 0.71, 0.725]) sheath.push([box(S(t * 1.01), [0.0215, 0.0045, 0.0095], 0.003, Q), 0.0015]);
+  // (the field of a cherub's face has a second, stray zero a hand's breadth before the altar: nothing of the stone reaches as far as that)
+  f = intersect(f, region((x, y, z) => Math.hypot(x - AL.c[0], z - AL.c[1]) - 0.335, [AL.c[0] - 0.34, -0.05, AL.c[1] - 0.34, AL.c[0] + 0.34, 1.1, AL.c[1] + 0.34]), 0.001);
   return [[f, 0.001], ...sheath];
 }
 

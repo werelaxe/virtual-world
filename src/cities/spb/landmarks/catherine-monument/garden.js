@@ -2,6 +2,8 @@
  * What stands round the monument to Catherine II: the ring of granite bollards with its chain of beads, the low hoop fence of the
  * flower bed, and the four candelabra of the garden, each with one hexagonal lantern above three.
  */
+import { rng } from '../../../../core/rng.js';
+
 const D = Math.PI / 180;
 
 /** The ring of the map: thirty bollards on a radius of 9.4 m (12 degrees apart on the photographs), the first 6 degrees off the front. */
@@ -34,11 +36,11 @@ export function chain(g, M) {
   });
   for (let i = 0; i < n; i++) g.push().rotY(from + (i * 360) / n).at(0, 0, r).stamp(post).pop();
   g.mat(M.iron);
-  const bead = g.near ? g.part((q) => q.ball({ rx: 0.036, ry: 0.088, rz: 0.036, segments: 5, rings: 3 })) : 0;
+  const bead = g.near ? g.part((q) => q.ball({ rx: 0.037, ry: 0.105, rz: 0.037, segments: 4, rings: 3 })) : 0;
   for (let i = 0; i < n; i++) {
     const at = (t) => { const a = (from + ((i + t) * 360) / n) * D; return [Math.sin(a) * r, 0.47 - 0.3 * (1 - (2 * t - 1) ** 2), Math.cos(a) * r]; };
     if (!g.near) { g.tube({ path: [at(0.06), at(0.25), at(0.5), at(0.75), at(0.94)], r: 0.026, segments: 3 }); continue; }
-    for (let k = 0; k < 11; k++) { const a = at(0.085 + (0.83 * k) / 11), b = at(0.085 + (0.83 * (k + 1)) / 11); g.push().at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).aim(b[0] - a[0], b[1] - a[1], b[2] - a[2]).stamp(bead).pop(); }
+    for (let k = 0; k < 9; k++) { const a = at(0.085 + (0.83 * k) / 9), b = at(0.085 + (0.83 * (k + 1)) / 9); g.push().at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).aim(b[0] - a[0], b[1] - a[1], b[2] - a[2]).stamp(bead).pop(); }
   }
 }
 
@@ -56,6 +58,52 @@ export function hoops(g, M) {
     for (const [a, l] of [[0, 0.1], [36, 0.09], [-36, 0.09], [76, 0.075], [-76, 0.075]]) { q.push().at(0, 0.115, 0).rotZ(-a); q.face([[-0.006, 0, 0.004], [0.006, 0, 0.004], [0.017, l * 0.7, 0.004], [0, l, 0.004], [-0.017, l * 0.7, 0.004]]); q.face([[0.006, 0, -0.004], [-0.006, 0, -0.004], [-0.017, l * 0.7, -0.004], [0, l, -0.004], [0.017, l * 0.7, -0.004]]); q.pop(); }
   });
   for (let i = 0; i < n; i++) g.push().rotY((i * 360) / n).at(0, 0, r).stamp(pal).pop();
+}
+
+/** The bed between the bollards and the hoops, and the days it changes on: pansies in the late spring, silver leaves with a dark red band in the summer, earth. */
+export const BED = { r0: 9.66, r1: 11.62, pansies: 125, summer: 181, empty: 283, heads: 8200 };
+
+/** The planting [photos Commons]: spring in drifts of white, lilac and crimson, summer in two bands with a wavy border between them. */
+export function bed(g, M, env) {
+  if (g.far) return;
+  const { r0, r1 } = BED, day = env && Number.isFinite(env.dayOfYear) ? env.dayOfYear : 180, look = day >= BED.pansies && day < BED.summer ? 'spring' : day >= BED.summer && day < BED.empty ? 'summer' : '', seg = g.seg(72, 36), w = r1 - r0;
+  // where the inner colour ends, 0..1 across the bed; the drifts of the spring run along the ring
+  const border = (a) => (look === 'summer' ? 0.42 + 0.13 * Math.cos(a * 6) : 0.4 + 0.2 * Math.sin(a * 5 + 1) + 0.1 * Math.sin(a * 11));
+  if (!look) { g.mat(M.earth); g.lathe({ profile: [[r1, 0.02], [r1 - 0.12, 0.1], [r0 + 0.1, 0.13], [r0, 0.04]], segments: seg, crease: 50 }); return; }
+  const inner = look === 'summer' ? M.wine : M.crimson, outer = look === 'summer' ? M.silver : M.lilac, top = g.near ? 0.12 : 0.2;
+  for (let i = 0; i < seg; i++) { // the mass of the leaves
+    const at = (j, t, y) => { const a = (j / seg) * 2 * Math.PI, r = r0 + w * t; return [Math.sin(a) * r, y, Math.cos(a) * r]; }, b = [i, i + 1].map((j) => border((j / seg) * 2 * Math.PI)), band = (t0, t1, y0, y1) => g.quad(at(i, t1[0], y1), at(i + 1, t1[1], y1), at(i + 1, t0[1], y0), at(i, t0[0], y0));
+    if (g.near) { g.mat(M.leaf); band([0, 0], [0.02, 0.02], 0.03, top); band([0.98, 0.98], [1, 1], top, 0.03); continue; }
+    g.mat(inner); band([0, 0], [0.05, 0.05], 0.03, top); band([0.05, 0.05], b, top, top);
+    g.mat(outer); band(b, [0.95, 0.95], top, top); band([0.95, 0.95], [1, 1], top, 0.03);
+  }
+  if (!g.near) return;
+  // Near: a low cushion, closed and uneven, patches of flowers in the shade of others with leaves between them, and over it the flowers
+  // themselves: small faces tilted up and outwards, as pansies turn theirs, for a head that lies flat is a line from the path. The ring is wide
+  // and the budget short, so a flower is one small triangle: many small dots read as flowers, a few large folded ones read as scraps of paper.
+  const r = rng('catherine-monument', 'bed'), dense = Math.sqrt(Math.max(0.35, Math.min(1.3, g.quality || 1))), step = 0.5 / dense, rows = Math.round(w / step / 0.9), n = Math.round((2 * Math.PI * (r0 + r1)) / 2 / step), knot = [];
+  const colour = (a, t, c) => (look === 'summer' ? (t < border(a) ? M.wine : M.silver) : t < border(a) ? (c < 0.85 ? M.crimson : M.lilac) : Math.sin(a * 9 + t * 5) > 0.1 ? (c < 0.8 ? M.white : M.lilac) : c < 0.8 ? M.lilac : M.white);
+  for (let j = 0; j <= rows; j++) for (let i = 0; i < n; i++) {
+    const rim = !j || j === rows, a = ((i + (j % 2) * 0.5 + r.range(-0.3, 0.3)) / n) * 2 * Math.PI, t = j / rows + (rim ? 0 : r.range(-0.3, 0.3) / rows), rr = r0 + w * (0.02 + 0.96 * t);
+    const lean = r.range(-0.5, 0.5), way = r.range(0, 6.28);
+    g.mat(rim || r.next() < 0.45 ? M.leaf : colour(a, t, r.next())).ao(rim ? 0.6 : r.range(0.3, 0.75));
+    knot.push(g.vert(Math.sin(a) * rr, rim ? 0.07 : r.range(0.1, 0.17), Math.cos(a) * rr, Math.sin(way) * lean, Math.sqrt(1 - lean * lean), Math.cos(way) * lean));
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) {
+    // every other row stands half a plant further on
+    const o = j * n, u = o + n, s = j % 2, i1 = (i + 1) % n, A = knot[o + i], B = knot[o + i1], C = knot[u + ((i + s) % n)], E = knot[u + ((i + s + 1) % n)];
+    if (s) { g.tri(A, C, B); g.tri(B, C, E); } else { g.tri(A, C, E); g.tri(A, E, B); }
+  }
+  g.ao(1);
+  const heads = Math.round(BED.heads * dense * dense), gold = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < heads; i++) { // spread evenly, like the seeds of a sunflower, and shaken
+    const a = i * gold + r.range(-0.01, 0.01), t = 0.04 + (0.92 * (Math.sqrt(((i + 0.5) / heads) * (r1 * r1 - r0 * r0) + r0 * r0) - r0)) / w, rr = r0 + w * t, k = r.next();
+    // three of four look to the path outside, the rest to the monument
+    const face = a + (r.next() < 0.76 ? 0 : Math.PI) + r.range(-0.9, 0.9), e = r.range(0.45, 1.05), F = [Math.sin(face) * Math.cos(e), Math.sin(e), Math.cos(face) * Math.cos(e)], U = [Math.cos(face), 0, -Math.sin(face)], V = [-Math.sin(face) * Math.sin(e), Math.cos(e), -Math.cos(face) * Math.sin(e)];
+    const s = look === 'summer' ? r.range(0.05, 0.072) : r.range(0.04, 0.056), turn = r.range(0, 6.28), c = [Math.sin(a) * rr, r.range(0.15, 0.2), Math.cos(a) * rr];
+    const P = (q) => { const x = Math.cos(q + turn) * s, y = Math.sin(q + turn) * s; return c.map((v, m) => v + U[m] * x + V[m] * y); };
+    g.mat(colour(a, t, k)).ao(r.range(0.75, 1)).face([P(0), P(2.09), P(4.19)]);
+  }
 }
 
 /** A hexagonal lantern that widens upwards, under a glazed roof with a cresting; origin at the foot of its cup. */

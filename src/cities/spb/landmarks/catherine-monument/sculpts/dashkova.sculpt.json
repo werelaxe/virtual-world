@@ -2,7 +2,7 @@
   "name": "dashkova",
   "title": "Памятник Екатерине II: Е. Р. Дашкова",
   "source": "scripts/monuments/catherine.js, part dashkova (node scripts/monuments/catherine/bake.mjs dashkova)",
-  "height": 2.523,
+  "height": 2.552,
   "floor": 0,
   "crisp": 0.06,
   "folds": 1,
@@ -10,12 +10,12 @@
     {
       "name": "handL",
       "box": [
-        -0.094,
-        1.095,
-        2.075,
-        0.266,
-        1.455,
-        2.435
+        -0.275,
+        0.996,
+        1.935,
+        0.085,
+        1.356,
+        2.295
       ],
       "tris": {
         "near": 736,
@@ -25,12 +25,12 @@
     {
       "name": "head",
       "box": [
-        -0.428,
-        1.914,
-        1.674,
-        0.148,
-        2.49,
-        2.25
+        -0.449,
+        1.915,
+        1.531,
+        0.127,
+        2.491,
+        2.107
       ],
       "tris": {
         "near": 4968,

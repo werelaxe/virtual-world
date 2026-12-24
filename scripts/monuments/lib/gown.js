@@ -4,6 +4,12 @@
  */
 import * as K from './court.js';
 import { skirt, pleats } from '../../chariots/lib/lady.js';
+import { portrait } from '../../garden-statues/lib/portrait.js';
+import { snail, tress } from '../../garden-statues/lib/hair.js';
+import { leaf } from './fauna.js';
+import { lockHair } from './bronze.js';
+import { onto } from './general.js';
+import { silkGown, pump } from './dashkova-gown.js';
 
 const { V, M3, sphere, cone, torus, union, add, intersect, offset, hash, noise3, smoothstep, ellipsoid, limb, orth, fold, grown, D, sheet, snap, strapOn, posed, visage } = K, both = (fn) => [fn(1), fn(-1)];
 
@@ -15,9 +21,14 @@ function arm(sh, el, wr, { r = [0.05, 0.041, 0.036, 0.027], creases = 0.008, see
 /** A flounce round an arm: rings of loops. */
 const flounce = (c, d, r, { rows = 2, out = 0.03, len = 0.045, n = 8, seed = 1 } = {}) => union(0.003, ...Array.from({ length: rows }, (_, i) => K.lace(V.mad(c, V.norm(d), i * 0.02 - 0.012), d, { r: r * (1 - 0.06 * i), out: out * (1 - 0.15 * i), len, n: n + i, seed: seed + i })));
 /** A ruffle along a line of points that lies on a body: `w` high, standing out along `n`. */
-export function ruffle(pts, normal, { w = 0.016, loops = 22, seed = 1, r = 0.0062 } = {}) {
-  const L = K.spline(pts, 14), S = L.length, a = [], b = []; for (let i = 0; i < S; i++) { const t = i / (S - 1) * loops * Math.PI * 2, n = V.norm(normal(L[i])), e = V.norm(V.sub(L[Math.min(S - 1, i + 1)], L[Math.max(0, i - 1)])), u = V.cross(n, e); a.push([...V.add(V.mad(L[i], n, w * 0.55 + w * 0.35 * Math.sin(t)), V.mul(u, w * 0.6 * Math.cos(t * 0.5 + seed))), r]); b.push([...V.mad(L[i], n, w * 0.12), r * 1.35]); }
-  return union(0.006, K.tube(a), K.tube(b));
+export function ruffle(pts, normal, { w = 0.016, loops = 22, seed = 1, r = 0.0062, stand = 0.5 } = {}) {
+  const S = loops * 7, L = K.spline(pts, S), P = [], edge = [];
+  for (let i = 0; i <= S; i++) {
+    const p = L[Math.min(i, L.length - 1)], q = i / 7 * Math.PI * 2 * (1 + 0.04 * Math.sin(i * 0.31 + seed)), n = V.norm(normal(p)), e = V.norm(V.sub(L[Math.min(L.length - 1, i + 1)], L[Math.max(0, i - 1)])); let u = V.norm(V.cross(n, e)); if (u[1] > 0) u = V.mul(u, -1);
+    const deep = 1 + 0.25 * hash(seed, Math.floor(i / 7)), root = V.mad(p, n, r * 0.3), end = V.add(V.mad(V.mad(root, u, w * (0.92 + 0.1 * Math.cos(q)) * deep), n, w * stand * (0.55 + 0.5 * Math.sin(q))), V.mul(e, w * 0.42 * Math.cos(q)));
+    P.push(cone(root, end, r * 0.62, r * 0.44)); edge.push([...end, r * 0.6]);
+  }
+  return union(0.002, ...P, K.tube(edge));
 }
 
 /**
@@ -25,43 +36,91 @@ export function ruffle(pts, normal, { w = 0.016, loops = 22, seed = 1, r = 0.006
  * Frame as the men: z out of the axis of the monument, y = 0 the bronze ring.
  */
 export function dashkova(mark) {
-  const P = [-0.005, 0.63, 0.93], N = [-0.055, 1.12, 1.0], up = V.norm(V.sub(N, P)), Sx = orth([0.98, 0.03, -0.16], up), Cz = V.cross(Sx, up), C = (a, b, c) => V.add(V.lerp(P, N, b), V.add(V.mul(Sx, a), V.mul(Cz, c))), CR = M3.fromAxes(Sx, up, Cz);
-  const sh = { L: C(0.138, 0.82, -0.012), R: C(-0.138, 0.82, -0.012) }, wr = { L: [0.085, 0.735, 1.2], R: [-0.15, 0.745, 1.185] }, el = { L: K.joint(sh.L, wr.L, 0.265, 0.235, [0.9, -0.5, -0.4]), R: K.joint(sh.R, wr.R, 0.265, 0.235, [-0.9, -0.5, -0.4]) };
+  // everything in the frame of the sitting figure (dashkova-gown.js); at the end she is turned to her right, towards Derzhavin, as on the photographs
+  const TURN = M3.rotY(-31), PLACE = [0, 0, 0.885], note = (n, c, r) => mark(n, V.add(PLACE, M3.apply(TURN, c)), r);
+  const P = [0, 0.63, 0], N = [0, 1.12, 0.065], up = V.norm(V.sub(N, P)), Sx = orth([1, 0, 0], up), Cz = V.cross(Sx, up), C = (a, b, c) => V.add(V.lerp(P, N, b), V.add(V.mul(Sx, a), V.mul(Cz, c))), CR = M3.fromAxes(Sx, up, Cz);
+  const sh = { L: C(0.138, 0.82, -0.012), R: C(-0.138, 0.82, -0.012) }, wr = { L: [0.142, 0.688, 0.228], R: [-0.135, 0.69, 0.21] }, el = { L: K.joint(sh.L, wr.L, 0.265, 0.235, [0.9, -0.5, -0.4]), R: K.joint(sh.R, wr.R, 0.265, 0.235, [-0.9, -0.5, -0.4]) };
   const waist = C(0, 0.27, 0.0), torso = union(0.045, ellipsoid(C(0, 0.6, 0.002), [0.13, 0.135, 0.098], CR), ellipsoid(C(0, 0.8, -0.012), [0.118, 0.07, 0.07], CR), ellipsoid(C(0, 0.4, 0.004), [0.108, 0.12, 0.09], CR), ...both((s) => ellipsoid(C(0.058 * s, 0.665, 0.074), [0.056, 0.055, 0.05], CR)), cone(V.mad(sh.L, up, 0.0), V.mad(sh.R, up, 0.0), 0.047), ...['L', 'R'].map((q) => cone(V.mad(N, Cz, -0.018), V.mad(sh[q], up, 0.006), 0.036, 0.04)));
   // the bodice: a fitted front with folds drawn to the point of the waist, a low neck
   const neck = (x, y, z) => { const p = V.sub([x, y, z], P), a = V.dot(p, Sx), b = V.dot(p, up), c = V.dot(p, Cz), e = Math.hypot(a, (b - 0.5) * (c > 0 ? 0.72 : 1.25)); return Math.max(0.1 - e, Math.abs(a) - 0.15); }, bod = intersect(grown(offset(torso, 0.012), (x, y, z) => { const p = V.sub([x, y, z], waist), a = V.dot(p, Sx), b = V.dot(p, up); return 0.006 * fold(Math.atan2(a, b + 0.05) * 3.4 + 0.5 * noise3(x * 9, y * 9, z * 9)) * smoothstep(0.02, 0.1, b); }, 0.008), K.cutter((x, y, z) => neck(x, y, z) * 0.8), 0.006);
-  /* ---- the gown: the lap, the knees under the cloth, the fall to the ring and the train on the bench on both sides */
-  const kn = { L: [0.14, 0.6, 1.2], R: [-0.13, 0.575, 1.215] }, base = union(0.07, ellipsoid([0, 0.6, 0.95], [0.2, 0.13, 0.16]), cone([0.1, 0.6, 1.0], kn.L, 0.105, 0.082), cone([-0.1, 0.6, 1.0], kn.R, 0.105, 0.082), ellipsoid([0.0, 0.52, 1.13], [0.22, 0.12, 0.12]),
-    cone(kn.L, [0.16, 0.13, 1.17], 0.085, 0.13), cone(kn.R, [-0.14, 0.1, 1.15], 0.085, 0.135), ellipsoid([0, 0.2, 1.1], [0.3, 0.22, 0.14]), ellipsoid([0.02, 0.05, 1.1], [0.37, 0.09, 0.14]), ellipsoid([0.27, 0.5, 1.0], [0.12, 0.115, 0.16]), ellipsoid([-0.27, 0.5, 1.0], [0.13, 0.115, 0.15]), ellipsoid([0.32, 0.28, 1.06], [0.095, 0.26, 0.11]), ellipsoid([-0.32, 0.26, 1.06], [0.095, 0.26, 0.11]));
-  const floor = K.cutter((x, y, z) => Math.max(-0.002 - y, Math.hypot(x, z) - 1.232 - 0.22 * smoothstep(0.08, 0.5, y)));
-  // folds spread from the waist over the lap, hang from the knees, break on the ring
-  const cloth = grown(base, (x, y, z) => { const a = Math.atan2(x * 0.9, z - 0.86), n = noise3(x * 5 + 2, y * 4, z * 5), low = smoothstep(0.62, 0.3, y), side = smoothstep(0.16, 0.34, Math.abs(x)), q = a * (3.3 + 1.2 * low) + 0.45 * n + 0.4 * Math.sin(y * 6 + x * 3 + 1), k = Math.floor(q), h = 0.4 + 0.9 * hash(7, k), t = q - k; return (0.018 + 0.034 * low + 0.014 * side) * h * (1 - Math.abs(2 * t - 1) ** 1.25) + 0.011 * low * h * fold(q * 2.3 + 0.8 * Math.sin(y * 11 + k), 1.2) + 0.012 * smoothstep(0.75, 0.6, y) * fold(a * 4.2 - y * 5 + 1.1 * n, 1.2) * smoothstep(0.25, 0.5, y); }, 0.1);
-  const ridge = (...l) => limb(l, 18), deep = union(0.022,
-    ridge([-0.12, 0.655, 1.245, 0.02], [-0.02, 0.52, 1.31, 0.026], [0.1, 0.33, 1.305, 0.03], [0.17, 0.12, 1.27, 0.034], [0.2, 0.03, 1.25, 0.03]), ridge([-0.2, 0.6, 1.2, 0.018], [-0.13, 0.42, 1.31, 0.026], [-0.02, 0.24, 1.315, 0.032], [0.05, 0.08, 1.285, 0.034], [0.06, 0.02, 1.27, 0.026]), ridge([-0.24, 0.52, 1.14, 0.02], [-0.22, 0.32, 1.25, 0.028], [-0.16, 0.13, 1.285, 0.034], [-0.13, 0.03, 1.275, 0.03]),
-    ridge([0.16, 0.66, 1.2, 0.018], [0.2, 0.5, 1.255, 0.026], [0.26, 0.3, 1.21, 0.032], [0.29, 0.1, 1.19, 0.036], [0.31, 0.03, 1.18, 0.03]), ridge([-0.3, 0.56, 1.04, 0.02], [-0.35, 0.36, 1.12, 0.03], [-0.33, 0.14, 1.18, 0.036], [-0.29, 0.03, 1.21, 0.034]), ridge([0.22, 0.6, 1.05, 0.02], [0.36, 0.46, 1.08, 0.03], [0.4, 0.24, 1.09, 0.036], [0.4, 0.06, 1.1, 0.036]), ridge([-0.24, 0.6, 0.98, 0.02], [-0.4, 0.48, 1.0, 0.03], [-0.42, 0.26, 1.05, 0.034], [-0.4, 0.06, 1.1, 0.036]), ridge([-0.4, 0.045, 1.14, 0.03], [-0.25, 0.04, 1.235, 0.036], [-0.05, 0.05, 1.262, 0.03], [0.12, 0.045, 1.255, 0.036], [0.3, 0.045, 1.2, 0.034]));
-  const hung = union(0.028, cloth, deep), drawnIn = Object.assign((x, y, z) => { const k = 1 + 0.075 * smoothstep(0.55, 0.08, y); return hung(x * k, y, z * k) / k; }, { b: hung.b, slack: (hung.slack || 0) + 0.12 }), gown = intersect(drawnIn, floor, 0.012), girdle = Array.from({ length: 19 }, (_, i) => { const a = i / 18 * 2 * Math.PI; return [...C(Math.sin(a) * 0.118, 0.245 - 0.03 * Math.cos(a), Math.cos(a) * 0.1), 0.011]; });
+  const gown = intersect(silkGown().field, K.cutter((x, y, z) => { const a = M3.apply(TURN, [x, 0, z]); return Math.max(-0.002 - y, Math.hypot(a[0], a[2] + PLACE[2]) - 1.236 - 0.2 * smoothstep(0.05, 0.3, y)); }), 0.012), girdle = Array.from({ length: 19 }, (_, i) => { const a = i / 18 * 2 * Math.PI; return [...C(Math.sin(a) * 0.112, 0.245 - 0.03 * Math.cos(a), Math.cos(a) * 0.094), 0.012]; });
   const wear = [[bod, 0.004], [gown, 0.02], [limb(girdle, 54), 0.005]];
   /* ---- arms: a ruched sleeve to the elbow, two flounces, the bare forearm */
   for (const [q, s] of [['L', 1], ['R', -1]]) {
-    const d = V.norm(V.sub(wr[q], el[q])), up1 = arm(sh[q], V.mad(el[q], d, 0.02), V.mad(el[q], d, 0.045), { r: [0.055, 0.05, 0.047, 0.045], creases: 0.013, seed: 3 + s, n: 17 });
+    const d = V.norm(V.sub(wr[q], el[q])), up1 = arm(sh[q], V.mad(el[q], d, 0.02), V.mad(el[q], d, 0.045), { r: [0.057, 0.06, 0.056, 0.048], creases: 0.017, seed: 3 + s, n: 15 });
     wear.push([up1, 0.012], [arm(V.mad(el[q], d, 0.02), V.lerp(el[q], wr[q], 0.4), wr[q], { r: [0.036, 0.034, 0.03, 0.0215], creases: 0 }), 0.004], [flounce(V.mad(el[q], d, 0.035), d, 0.043, { rows: 2, out: 0.026, len: 0.05, n: 9, seed: 2 + s }), 0.003], [torus(V.mad(el[q], d, 0.034), 0.046, 0.0085, M3.alongY(d)), 0.004]);
-    const h = K.handClay(wr[q], q === 'L' ? [-0.62, -0.5, 0.6] : [0.5, -0.52, 0.7], q === 'L' ? [0.15, 0.85, 0.5] : [-0.35, 0.72, 0.6], q, { curl: [[14, 18, 10], [18, 20, 12], [22, 24, 12], [26, 26, 14]], thumb: [[0.8, 0.5, -0.2], [0.65, 0.75, -0.2], [0.5, 0.85, -0.2]] }, 0.92); wear.push([h.field || h, 0.006]); mark('hand' + q, V.mad(wr[q], d, 0.07), 0.1);
+    const h = K.handClay(wr[q], q === 'L' ? [-0.62, -0.5, 0.6] : [0.5, -0.52, 0.7], q === 'L' ? [0.15, 0.85, 0.5] : [-0.35, 0.72, 0.6], q === 'L' ? 'R' : 'L', { curl: [[14, 18, 10], [18, 20, 12], [22, 24, 12], [26, 26, 14]], thumb: [[0.8, 0.5, -0.2], [0.65, 0.75, -0.2], [0.5, 0.85, -0.2]] }, 0.92); wear.push([h.field || h, 0.006]); note('hand' + q, V.mad(wr[q], d, 0.07), 0.1);
   }
-  const bk = K.book([-0.035, 0.675, 1.262], [0.12, 0.62, -0.78], [0.0, 0.8, 0.6], 0.11, 0.16, 9, 0.016);
+  const bk = K.book([-0.018, 0.608, 0.312], [0.1, 0.62, -0.78], [0.0, 0.8, 0.6], 0.115, 0.15, 9, 0.017);
   /* ---- the ruffled neck, the ribbon and the star */
   const skin = offset(torso, 0.018), nl = Array.from({ length: 19 }, (_, i) => { const a = (i / 18 - 0.5) * 2 * 2.7, c = Math.cos(a); return snap(skin, C(Math.sin(a) * 0.112, (0.5 - (c > 0 ? 0.148 : 0.075) * c) / 0.5, c > 0 ? 0.03 + 0.09 * c : 0.03 + 0.1 * c)); });
   wear.push([ruffle(nl, (p) => V.sub(p, C(0, 0.7, -0.03)), { w: 0.03, loops: 24, r: 0.0088 }), 0.004]);
   const sash = strapOn([C(-0.105, 0.9, 0.02), C(-0.095, 0.83, 0.09), C(-0.04, 0.66, 0.15), C(0.05, 0.45, 0.13), C(0.11, 0.28, 0.06)], { w: 0.062, t: 0.011, body: offset(torso, 0.018), n: 34 });
   wear.push([sash, 0.002]); const all = add(torso, wear.slice()); wear.push([K.star(all, C(0.075, 0.67, 0.18), Cz, up, 0.036, 0), 0.0015], [bk, 0.002]);
   // the shoe that peeps out from under the hem, worked with flowers
-  const st = [-0.09, 0.006, 1.2]; wear.push([union(0.012, ellipsoid(V.add(st, [0, 0.032, 0.0]), [0.03, 0.028, 0.075], M3.rotX(8)), ellipsoid(V.add(st, [0, 0.022, 0.05]), [0.022, 0.016, 0.04])), 0.006], ...[0, 1, 2].flatMap((i) => [[sphere(V.add(st, [0.012 * (i - 1), 0.057 - 0.004 * i, 0.03 + 0.012 * (i % 2)]), 0.007), 0.002]]));
-  /* ---- the head: hair piled up from a high brow, a braid of small buns round the crown, locks on the neck */
-  const hair = [K.drawn({ top: 0.018, side: 0.008, line: 0.08, rise: 0.012, back: 0.01, n: 26, deep: 0.0052, seed: 5, temple: 0.03 }), ...Array.from({ length: 11 }, (_, i) => { const a = (i / 11) * 2 * Math.PI, c = [Math.sin(a) * 0.056, 0.15 + 0.004 * Math.cos(a), -0.022 + Math.cos(a) * 0.05]; return K.grown(ellipsoid(c, [0.0165, 0.02, 0.0175]), (x, y) => 0.0016 * fold((y - 0.15) * 90 + i, 1.4), 0.003); }), ellipsoid([0, 0.14, -0.022], [0.05, 0.03, 0.046]),
-    ...both((s) => K.waveLock([[0.07 * s, -0.02, -0.055, 0.012], [0.078 * s, -0.07, -0.05, 0.0135], [0.066 * s, -0.115, -0.025, 0.013], [0.072 * s, -0.155, 0.0, 0.009]], () => [s, 0, 0.4], { strands: 3, wind: 1.3 })), K.strands(both((s) => [[[24 * s, 47, -0.002, 0.8], [46 * s, 44, 0.008, 1.1], [80 * s, 34, 0.01, 1.1], [120 * s, 18, 0.004, 0.9]], 0.0145, { strands: 3, phase: s }]))];
-  const look = V.norm([Math.sin(-10 * D) * Math.cos(-38 * D), Math.sin(-38 * D), Math.cos(-10 * D) * Math.cos(-38 * D)]), hx = V.norm(V.cross([0.06, 1, 0], look)), HR = M3.fromAxes(hx, V.cross(look, hx), look), at = V.add(V.mad(N, up, 0.105), [-0.012, 0.0, 0.075]), Hd = (p) => V.add(at, M3.apply(HR, V.mul(p, 1)));
-  const face = visage({ male: 0, width: 0.98, jaw: 0.98, taper: 1.02, cheek: 0.006, bone: 0.002, chin: 0.0062, under: 0.005, age: 0.25, high: { crown: 0.124, brow: 0.024, eye: 0.004, nose: -0.045, mouth: -0.064, chin: -0.1135 }, eye: { gap: 0.031, w: 0.0168, open: 0.0066, lid: 0.0032, fold: 0.0022, pupil: 0.002 }, brow: { edge: 0.5, arch: 0.0062, deep: 0.0098, out: 0.0036 }, nose: { root: 0.012, tip: 0.0262, hump: 0.0008, bridge: 0.0062, ball: 0.0078, wings: 0.0148 }, mouth: { w: 0.02, upper: 0.0062, lower: 0.0088, full: 0.0058, smile: 0.0004, part: 0.002 } });
-  wear.push([cone(V.mad(N, Cz, -0.012), Hd([0, -0.03, -0.022]), 0.05, 0.047), 0.022], [posed(union(0.003, face, ...hair), HR, at, 1), 0.007]); mark('head', at, 0.16);
-  return add(torso, wear);
+  wear.push([pump(), 0.004]);
+  /* ---- the head, bent over the page */
+  const look = V.norm([Math.sin(-9 * D) * Math.cos(-33 * D), Math.sin(-33 * D), Math.cos(-9 * D) * Math.cos(-33 * D)]), hx = V.norm(V.cross([0.06, 1, 0], look)), HR = M3.fromAxes(hx, V.cross(look, hx), look), at = V.add(V.mad(N, up, 0.105), [-0.012, 0.0, 0.075]), Hd = (p) => V.add(at, M3.apply(HR, V.mul(p, 1)));
+  wear.push([cone(V.mad(N, Cz, -0.012), Hd([0, -0.03, -0.022]), 0.05, 0.047), 0.022]); for (const [q, k] of dashkovaHead()) wear.push([posed(q, HR, at, 1), k]);
+  note('head', at, 0.16);
+  return posed(add(torso, wear), TURN, PLACE, 1);
+}
+
+/** The princess's head: an oval face with lowered lids, hair combed up high in waves with a wreath of loops on top, a long lock that falls on her breast. */
+function dashkovaHead() {
+  const face = portrait('ideal', { high: { crown: 0.124, brow: 0.0235, eye: 0.0035, nose: -0.0445, mouth: -0.0625, chin: -0.1115 }, wide: { temple: 0.0705, bone: 0.0685, jaw: 0.0585, chin: 0.0365 }, cheek: 0.0048, chin: { out: 0.0055, w: 0.0165, h: 0.0135, under: 0.003 },
+    eye: { gap: 0.0308, w: 0.0168, open: 0.0066, lid: 0.0048 }, brow: { edge: 0.6, arch: 0.0058, deep: 0.0105, out: 0.0012 }, nose: { root: 0.0128, tip: 0.0198, hump: 0.0006, bridge: 0.0048, wings: 0.0148 }, mouth: { w: 0.0195, upper: 0.0062, lower: 0.0088, full: 0.0038, bow: 0.0016, smile: 0.0008 } });
+  const c = [0, 0.052, -0.02], R = [0.079, 0.1, 0.098], parts = [[face, 0.003]], wavy = both((s) => [
+    [[7 * s, 0.38, -0.002, 0.7], [9 * s, 0.56, 0.012], [12 * s, 0.76, 0.014], [16 * s, 0.93, 0.006]], [[21 * s, 0.36, -0.002, 0.7], [26 * s, 0.52, 0.013], [34 * s, 0.72, 0.015], [44 * s, 0.9, 0.006]], [[34 * s, 0.28, -0.002, 0.8], [43 * s, 0.42, 0.013], [58 * s, 0.62, 0.015], [74 * s, 0.86, 0.006]],
+    [[41 * s, 0.12, -0.003, 0.8], [56 * s, 0.24, 0.012], [77 * s, 0.48, 0.015], [96 * s, 0.8, 0.006]], [[45 * s, -0.04, -0.004, 0.7], [64 * s, 0.03, 0.01], [90 * s, 0.26, 0.014], [116 * s, 0.7, 0.006]], [[56 * s, -0.2, -0.003, 0.7], [80 * s, -0.16, 0.009], [106 * s, 0.08, 0.013], [134 * s, 0.6, 0.006]],
+    [[104 * s, -0.42, 0.0, 0.8], [118 * s, -0.14, 0.01], [140 * s, 0.2, 0.012], [156 * s, 0.62, 0.006]], [[146 * s, -0.55, 0.0], [158 * s, -0.2, 0.01], [168 * s, 0.2, 0.012], [172 * s, 0.7, 0.006]]]).flat();
+  parts.push(...lockHair(wavy, { r: 0.0142, c, R, seed: 31, wave: 0.3, waves: 1.9, deep: 0.0034 }));
+  for (let i = 0; i < 9; i++) { const a = i / 9 * 2 * Math.PI, p = [Math.sin(a) * 0.043, 0.163 + 0.006 * hash(i, 3), -0.026 + Math.cos(a) * 0.038], n = V.norm([Math.sin(a), 0.55, Math.cos(a)]); parts.push([snail(p, n, 0.0245 + 0.004 * hash(i, 5), { turns: 1.4, hand: i % 2 ? 1 : -1, at: 90 * i, thick: 0.36, rise: 0.4 }), 0.0025]); }
+  parts.push([ellipsoid([0, 0.155, -0.026], [0.042, 0.026, 0.037]), 0.008]);
+  const lock = (p, r, seed) => parts.push([tress(p.map(([x, y, z, k = 1]) => [x, y, z, r * k]), (q) => V.norm([q[0] * 2, 0, 0.3 + q[2]]), { flat: 0.78, strands: 3, deep: 0.003, wave: 0.55, waves: 2.6, twist: 34, phase: seed, seed }), 0.004]);
+  lock([[-0.066, -0.01, -0.045, 0.8], [-0.074, -0.065, -0.028], [-0.066, -0.125, 0.012], [-0.07, -0.18, 0.05], [-0.064, -0.232, 0.076, 0.75]], 0.0155, 2); lock([[0.066, -0.01, -0.05, 0.8], [0.072, -0.07, -0.05], [0.064, -0.13, -0.022], [0.07, -0.175, 0.01, 0.75]], 0.0145, 5);
+  return parts;
+}
+
+/**
+ * Her head (frame of the head, metres): hair combed up from a high brow and waved back over the temples, curls over the ears, long locks on the neck
+ * that roll up on the shoulders, and over it, standing like a diadem, the wreath of broad laurel leaves that lie over one another. Parts for `add`.
+ */
+function empressHead() {
+  const face = portrait('matron', { high: { crown: 0.126, brow: 0.0255, eye: 0.0045, nose: -0.0425, mouth: -0.063, chin: -0.1155 }, wide: { temple: 0.0755, bone: 0.0758, jaw: 0.071, chin: 0.049 }, square: 2.35, cheek: 0.0076, jowl: 0.0046, bone: 0.0004, age: 0.12, chin: { out: 0.0056, w: 0.021, h: 0.0155, under: 0.0065 },
+    eye: { gap: 0.0325, w: 0.0168, open: 0.0136, lid: 0.0036, pupil: 0.003 }, brow: { edge: 0.8, arch: 0.0066, deep: 0.0112, out: 0.0022 }, nose: { root: 0.0125, tip: 0.0205, up: 0.0008, hump: 0.0014, bridge: 0.0056, ball: 0.0086, wings: 0.0166, wing: 0.9 }, mouth: { w: 0.0245, upper: 0.0058, lower: 0.0084, full: 0.0034, smile: 0.003, bow: 0.0012, part: 0.0014 } });
+  const parts = [[face, 0.003]], c = [0, 0.034, -0.014], R = [0.082, 0.094, 0.103];
+  const at = (a, e, l) => { const q = Math.sqrt(Math.max(0, 1 - e * e)); return V.add(c, [Math.sin(a * D) * q * (R[0] + l), e * (R[1] + l), Math.cos(a * D) * q * (R[2] + l)]); }, out = (p) => V.norm([(p[0] - c[0]) / R[0] ** 2, (p[1] - c[1]) / R[1] ** 2, (p[2] - c[2]) / R[2] ** 2]);
+  parts.push(...lockHair(both((s) => [
+    [[5 * s, 0.6, -0.002, 0.7], [7 * s, 0.76, 0.02], [10 * s, 0.92, 0.02], [30 * s, 0.98, 0.01]], [[15 * s, 0.58, -0.002, 0.7], [20 * s, 0.73, 0.02], [32 * s, 0.87, 0.02], [70 * s, 0.93, 0.01]],
+    [[25 * s, 0.54, -0.002, 0.7], [33 * s, 0.67, 0.018], [50 * s, 0.76, 0.014], [90 * s, 0.8, 0.01]], [[33 * s, 0.48, -0.002, 0.8], [44 * s, 0.57, 0.012], [64 * s, 0.6, 0.014], [100 * s, 0.6, 0.01]],
+    [[38 * s, 0.38, -0.002, 0.8], [51 * s, 0.44, 0.012, 1.1], [74 * s, 0.4, 0.015, 1.1], [108 * s, 0.34, 0.01]], [[41 * s, 0.26, -0.003, 0.8], [56 * s, 0.29, 0.011, 1.1], [80 * s, 0.18, 0.016, 1.2], [110 * s, 0.08, 0.011]],
+    [[43 * s, 0.12, -0.004, 0.7], [60 * s, 0.13, 0.01, 1.1], [83 * s, -0.04, 0.016, 1.2], [112 * s, -0.16, 0.011]],
+    [[120 * s, 0.75, 0.004], [140 * s, 0.4, 0.008], [150 * s, 0, 0.01], [158 * s, -0.4, 0.008]], [[165 * s, 0.7, 0.004], [168 * s, 0.35, 0.008], [170 * s, 0, 0.01], [172 * s, -0.45, 0.008]], [[122 * s, 0.35, 0.004], [128 * s, 0.05, 0.01], [132 * s, -0.3, 0.012], [140 * s, -0.6, 0.008]]]).flat(), { r: 0.0135, c, R, seed: 72, wave: 0.26, waves: 1.5, deep: 0.0036 }));
+  // the mass behind the neck, curls over the ears, long locks down the neck
+  parts.push([union(0.03, ellipsoid([0, -0.03, -0.082], [0.072, 0.07, 0.042]), ellipsoid([0, -0.125, -0.075], [0.07, 0.07, 0.034])), 0.014]);
+  const roll = (x, y, z, r, o, h, a = 80) => parts.push([snail([x, y, z], V.norm(o), r, { turns: 1.6, hand: h, at: a, thick: 0.32, rise: 0.4 }), 0.0025]);
+  for (const s of [1, -1]) {
+    
+    const lock = (p, r, seed) => parts.push([tress(p.map(([x, y, z, k = 1]) => [x * s, y, z, r * k]), (q) => V.norm([q[0] * 3, 0, 0.35 + q[2]]), { flat: 0.72, strands: 4, deep: 0.0032, wave: 0.42, waves: 1.7, twist: 26, phase: seed * (s > 0 ? 1 : 1.7), seed: seed + s }), 0.004]);
+    lock([[0.076, 0.022, 0.03, 0.8], [0.088, 0.0, 0.022], [0.096, -0.022, 0.0], [0.09, -0.036, -0.02], [0.082, -0.026, -0.03, 0.6]], 0.0145, 4.1); lock([[0.084, 0.012, -0.012, 0.8], [0.097, -0.02, -0.02], [0.098, -0.052, -0.012], [0.086, -0.064, 0.006], [0.081, -0.05, 0.012, 0.6]], 0.0155, 5.7); lock([[0.084, 0.01, -0.045, 0.8], [0.095, -0.03, -0.055], [0.09, -0.07, -0.046], [0.094, -0.1, -0.03, 0.7]], 0.017, 6.3);
+    lock([[0.08, -0.03, -0.04], [0.09, -0.075, -0.045, 1.1], [0.078, -0.12, -0.036, 1.1], [0.082, -0.16, -0.018, 0.9]], 0.0175, 1.3); lock([[0.066, -0.05, -0.07], [0.076, -0.11, -0.075, 1.1], [0.08, -0.165, -0.06, 1.05], [0.1, -0.2, -0.035, 0.8]], 0.0185, 2.9);
+    roll(0.086 * s, -0.098, -0.018, 0.021, [s, 0.1, 0.75], s, 30); roll(0.083 * s, -0.152, -0.002, 0.022, [s * 0.8, 0.2, 1], -s, 150); roll(0.112 * s, -0.19, -0.012, 0.021, [s * 0.6, 0.7, 0.8], s, 250);
+  }
+  // the wreath: pairs of leaves from behind the ears to the middle of the brow, one over another, the points up and forward; berries between them
+  const path = [[128, -0.12], [106, 0.2], [83, 0.5], [58, 0.74], [32, 0.88], [6, 0.93]], way = (t) => { const q = Math.min(4.999, Math.max(0, t * 5)), i = Math.floor(q), f = q - i; return [path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f]; };
+  for (const s of [1, -1]) {
+    const P = (t, l) => { const [a, e] = way(t); return at(a * s, e, l); };
+    parts.push([limb(Array.from({ length: 12 }, (_, i) => [...P(i / 11, 0.019), 0.0052])), 0.002]);
+    for (let i = 0; i < 7; i++) for (const k of [-1, 1]) {
+      const h = (n) => hash(i * 2 + (k > 0), n, s + 2), t = (i + 0.1 + 0.42 * (k > 0)) / 7.6, a = P(t, 0.02), b = P(Math.min(1, t + 0.12), 0.02), n = out(a), f = V.norm(V.sub(b, a)), w = V.norm(V.cross(n, f)), side = (V.dot(w, [0, 1, 0]) > 0 ? 1 : -1) * k, d = V.norm(V.add(V.mad(f, w, side * (0.34 + 0.3 * h(1))), V.mul(n, 0.1 + 0.16 * h(2))));
+      parts.push([leaf(V.mad(a, w, side * 0.004), d, V.norm(V.mad(n, w, side * (0.3 - 0.5 * h(3)))), 0.066 + 0.012 * h(4), 0.0165 + 0.003 * h(5), { bend: 0.1 + 0.16 * h(6), fold: 0.36, thick: 0.0036, seed: i * 9 + k + s }), 0.0012]);
+    }
+    for (let i = 0; i < 5; i++) { const p = P((i + 0.7) / 5.2, 0.027); parts.push([sphere(V.add(p, [0, 0.004, 0]), 0.0058), 0.0015]); }
+  }
+  // over the middle the points of the two boughs meet
+  for (const [x, dx, l, k] of [[-0.004, 0.75, 0.06, 1], [0.006, -0.6, 0.064, 2], [0.004, 0.12, 0.05, 3]]) parts.push([leaf(V.add(at(0, 0.93, 0.02), [x, 0.001, -0.004 * k]), V.norm([dx, 0.55, -0.1]), [0, 0.25, 1], l, 0.0165, { bend: 0.2, fold: 0.36, thick: 0.0036, seed: 70 + k }), 0.0012]);
+  return parts;
 }
 
 /** The empress: 1.75 m to the crown of her head, y = 0 under the soles, +z the way she faces, +x her left. */
@@ -76,7 +135,7 @@ export function empress(mark) {
   const wear = [[bodice, 0.004], [intersect(gown, K.cutter((x, y) => -y), 0.003), 0.006], [union(0.004, ...[0, 1, 2].map((i) => limb(Array.from({ length: 25 }, (_, k) => { const a = k / 24 * 2 * Math.PI, w = 0.004 * Math.sin(a * 16 + i); return [Math.sin(a) * (0.137 + w), 1.1 - 0.013 * i, 0.003 + Math.cos(a) * (0.118 + w), 0.0085]; }), 96))), 0.003]];
   for (const [q, s] of [['L', 1], ['R', -1]]) {
     const d = V.norm(V.sub(wr[q], el[q])); wear.push([arm(sh[q], el[q], V.mad(wr[q], d, -0.012), { r: [0.054, 0.047, 0.044, 0.034], creases: 0.0105, seed: 5 + s, n: 21 }), 0.016], [flounce(V.mad(wr[q], d, -0.018), d, 0.03, { rows: 1, out: 0.014, len: 0.032, n: 8 }), 0.003], [cone(V.mad(wr[q], d, -0.03), wr[q], 0.026, 0.0225), 0.004]);
-    const g = q === 'R' ? K.handClay(wr[q], [0.12, -0.42, 0.9], [-0.95, 0.1, 0.2], q, 'grip', 0.95) : K.handClay(wr[q], [0.02, -0.92, 0.35], [0.9, 0.05, 0.3], q, 'grip', 0.95); wear.push([g.field || g, 0.006]); mark('hand' + q, V.mad(wr[q], d, 0.07), 0.1);
+    const g = q === 'R' ? K.handClay(wr[q], [0.12, -0.42, 0.9], [-0.95, 0.1, 0.2], 'L', 'grip', 0.95) : K.handClay(wr[q], [0.02, -0.92, 0.35], [0.9, 0.05, 0.3], 'R', 'grip', 0.95); wear.push([g.field || g, 0.006]); mark('hand' + q, V.mad(wr[q], d, 0.07), 0.1);
   }
   /* ---- the sceptre in her right hand, the wreath in the left */
   const gR = K.grip(wr.R, [0.12, -0.42, 0.9], [-0.95, 0.1, 0.2], 'R'), ax = V.norm([-0.13, 1, 0.07]), at = (t) => V.mad(gR.c, ax, t), RS = M3.alongY(ax);
@@ -92,43 +151,49 @@ export function empress(mark) {
   const TR = 2.43, tr = (r) => r.map((q) => V.mul(q, 1 / TR)), mrow = (y, r) => r.map(([x, z]) => [x, y, z]);
   const mant = [mrow(1.42, [[-0.165, 0.05], [-0.2, -0.05], [-0.1, -0.1], [0, -0.112], [0.1, -0.1], [0.2, -0.05], [0.165, 0.05]]), mrow(1.15, [[-0.235, 0.03], [-0.27, -0.09], [-0.14, -0.175], [0, -0.2], [0.14, -0.18], [0.27, -0.09], [0.235, 0.03]]), mrow(0.8, [[-0.31, 0.05], [-0.315, -0.1], [-0.17, -0.25], [0, -0.32], [0.17, -0.27], [0.315, -0.1], [0.31, 0.04]]), mrow(0.42, [[-0.335, 0.06], [-0.35, -0.12], [-0.2, -0.36], [0, -0.46], [0.2, -0.38], [0.355, -0.12], [0.35, 0.05]]),
     tr([[-0.85, 0.08, 0.1], [-0.97, 0.2, -0.42], [-0.52, 0.4, -1.2], [0.05, 0.5, -1.5], [0.58, 0.42, -1.35], [1.02, 0.2, -0.5], [0.94, 0.08, 0.02]]), tr([[-0.98, -0.1, -0.72], [-1.0, -0.02, -1.15], [-0.52, 0.06, -1.68], [0.1, 0.1, -1.95], [0.68, 0.06, -1.85], [1.18, 0.0, -1.15], [1.15, -0.1, -0.7]]),
-    tr([[-1.02, -0.55, -1.15], [-0.96, -0.5, -1.42], [-0.46, -0.46, -1.9], [0.15, -0.5, -2.17], [0.76, -0.48, -2.05], [1.24, -0.45, -1.36], [1.2, -0.5, -0.95]]), tr([[-0.98, -1.05, -1.13], [-0.86, -1.02, -1.36], [-0.4, -1.02, -1.78], [0.18, -1.1, -1.98], [0.72, -1.1, -1.86], [1.16, -1.2, -1.32], [1.14, -1.35, -0.95]]), tr([[-0.92, -1.75, -1.1], [-0.74, -1.5, -1.28], [-0.34, -1.42, -1.5], [0.2, -1.56, -1.5], [0.66, -1.55, -1.42], [1.06, -1.95, -1.2], [1.08, -2.5, -0.98]])];
+    // behind the drum it hangs to the heads of Orlov and Chichagov, gathered at the two corners of the cornice and lower in the middle [photos Commons]
+    tr([[-1.04, -0.55, -1.05], [-0.92, -0.56, -1.3], [-0.42, -0.64, -1.66], [0.1, -0.76, -1.86], [0.62, -0.66, -1.78], [1.12, -0.5, -1.4], [1.22, -0.5, -0.95]]), tr([[-0.99, -1.05, -1.05], [-0.83, -1.07, -1.22], [-0.4, -1.22, -1.52], [0.1, -1.42, -1.7], [0.56, -1.32, -1.6], [1.0, -1.1, -1.3], [1.13, -1.1, -0.98]]),
+    tr([[-0.94, -1.58, -1.02], [-0.72, -1.6, -1.1], [-0.34, -1.77, -1.3], [0.1, -1.97, -1.44], [0.5, -1.87, -1.33], [0.88, -1.62, -1.14], [1.06, -1.66, -0.98]]), tr([[-0.87, -2.05, -1.02], [-0.62, -2.05, -1.06], [-0.3, -2.2, -1.15], [0.1, -2.4, -1.2], [0.45, -2.3, -1.15], [0.78, -2.05, -1.07], [0.99, -2.15, -0.95]])];
+  // the swags: [where on the cloth it hangs, how deep, how high the fold stands]; the lip of a fold is steep below and runs out above
+  const SW = [[0.585, 0.05, 0.03], [0.61, 0.115, 0.045], [0.645, 0.17, 0.052], [0.69, 0.205, 0.055], [0.745, 0.215, 0.05], [0.805, 0.2, 0.04]];
+  const swags = (u, v) => { const T = Math.min(1, Math.max(0, (0.95 - u) / 0.88)); let f = 0; SW.forEach(([v0, deep, a], k) => { const t = T ** (0.78 + 0.5 * hash(k, 41)), arc = 4 * t * (1 - t) * (k % 2 ? smoothstep(k > 2 ? 1 : 0, k > 2 ? 0.72 : 0.3, T) ** 0.5 : 1); const d = v - v0 - deep * arc ** 0.55 - 0.012 * Math.sin(u * 9 + k * 2.1), w = 0.075, q = d < 0 ? Math.max(0, 1 + d / w) ** 1.6 : Math.max(0, 1 - d / (w * 0.3)); f = Math.max(f, a * (0.35 + 0.65 * arc) * q); }); return f; };
   // an eagle with two heads in the cloth, `e` = how high at a point (a across, b down) of its own square
   const eagle = (a, b) => { const o = (x, y, rx, ry, t = 0) => { const X = a - x, Y = b - y, c = Math.cos(t), k = Math.sin(t); return 1 - ((X * c + Y * k) / rx) ** 2 - ((Y * c - X * k) / ry) ** 2; }; return Math.sqrt(Math.max(0, o(0, 0.05, 0.22, 0.5), o(0.5, -0.25, 0.2, 0.55, -0.35), o(-0.5, -0.25, 0.2, 0.55, 0.35), o(0.75, -0.1, 0.13, 0.42, -0.2), o(-0.75, -0.1, 0.13, 0.42, 0.2), o(0.19, -0.6, 0.15, 0.13), o(-0.19, -0.6, 0.15, 0.13), o(0, 0.72, 0.28, 0.24), o(0, -0.88, 0.14, 0.13))); };
   const spots = [[0.2, 0.3], [0.38, 0.24], [0.6, 0.27], [0.8, 0.32], [0.3, 0.41], [0.5, 0.38], [0.7, 0.42], [0.86, 0.47], [0.17, 0.48], [0.4, 0.53], [0.6, 0.55], [0.78, 0.57], [0.25, 0.6], [0.47, 0.67], [0.68, 0.71], [0.2, 0.74], [0.85, 0.72], [0.36, 0.81], [0.56, 0.84], [0.8, 0.86]];
   const furry = (p) => 0.0055 * noise3(p[0] * 40, p[1] * 32, p[2] * 40) + 0.003 * noise3(p[0] * 80, p[1] * 66, p[2] * 80);
-  const mantle = sheet(mant, { nu: 190, nv: 170, thick: 0.02, body: union(0.02, gown, body), gap: 0.018, side: -1, hem: 1.4, fold: (u, v, p) => {
-    const q = u * 9.4 + 0.3 * Math.sin(v * 3 + 5 * u) + 0.2 * Math.sin(u * 9 + 1) + 0.3 * Math.sin(v * 5 + u * 7), k = 0.66 + 0.55 * hash(4, Math.floor(q)), e = Math.min(u, 1 - u), w = smoothstep(0.63, 0.76, v) * Math.exp(-(((u - 0.6) / 0.27) ** 2));
-    const long = 0.058 * (2 * k * fold(q, 1.5) - 0.75) * (0.2 + 0.8 * smoothstep(0, 0.4, v)) * smoothstep(0, 0.06, e), r = (v + 1.5 * (u - 0.6) ** 2) * 9.5 + 0.45 * Math.sin(u * 8) + 0.5 * Math.sin(v * 11 + u * 6), sag = 0.055 * (2 * (0.5 + 0.6 * hash(8, Math.floor(r))) * fold(r, 1.25) - 0.8);
-    let f = 0; const wide = 0.5 + 0.75 * v; for (const [a, b] of spots) { const A = (u - a) * wide / 0.062, B = (v - b) * 2.35 / 0.062; if (Math.abs(A) < 1.1 && Math.abs(B) < 1.1) f = 0.0075 * eagle(A, B); }
-    const band = Math.max(smoothstep(0.1, 0.088, e), smoothstep(0.955, 0.962, v));
-    return long * (1 - w) + sag * w * smoothstep(0, 0.1, e) + f * (1 - band) + band * (0.011 + furry(p));
+  const mantle = sheet(mant, { nu: 200, nv: 270, thick: 0.02, body: union(0.02, gown, body), gap: 0.018, side: -1, hem: 1.4, fold: (u, v, p) => {
+    const q = u * 9.4 + 0.3 * Math.sin(v * 3 + 5 * u) + 0.2 * Math.sin(u * 9 + 1) + 0.3 * Math.sin(v * 5 + u * 7), k = 0.66 + 0.55 * hash(4, Math.floor(q)), e = Math.min(u, 1 - u), w = smoothstep(0.57, 0.66, v + 0.05 * Math.sin(u * 6)) * smoothstep(0.02, 0.12, e);
+    const long = 0.058 * (2 * k * fold(q, 1.5) - 0.75) * (0.2 + 0.8 * smoothstep(0, 0.4, v)) * smoothstep(0, 0.06, e), sag = swags(u, v) + (0.25 - 0.2 * smoothstep(0.6, 0.72, v)) * long - 0.012;
+    let f = 0; const wide = 0.5 + 0.75 * v; for (const [a, b] of spots) { const A = (u - a) * wide / 0.062, B = (v - b) * 2.35 / 0.062; if (Math.abs(A) < 1.1 && Math.abs(B) < 1.1) f = 0.0105 * eagle(A, B); }
+    const band = Math.max(smoothstep(0.075, 0.064, e), smoothstep(0.968, 0.974, v));
+    return long * (1 - w) + sag * w + f * (1 - band) + band * (0.011 + furry(p));
   } });
   const fur = (x, y, z) => furry([x, y, z]), edge = both((s) => { const L = []; for (let i = 0; i <= 16; i++) { const v = i / 16 * 0.6; L.push([...mantle.at(s > 0 ? 0.985 : 0.015, v), 0.022 + 0.006 * Math.sin(v * 14 + s)]); } return grown(limb(L, 40), fur, 0.01); });
   // the fur sides are turned out over the arms: a second layer that ends in a waving edge, higher on her right
   const flap = both((s) => { const h = s > 0 ? [0.5, 0.56, 0.65, 0.74] : [0.7, 0.73, 0.79, 0.84], row = (y, z) => z.map(([a, b], i) => [a * s, Array.isArray(y) ? y[i] : y, b]); return sheet([row(1.22, [[0.235, 0.05], [0.272, -0.02], [0.266, -0.1], [0.2, -0.165]]), row(1.05, [[0.262, 0.065], [0.3, -0.01], [0.3, -0.1], [0.24, -0.185]]), row(0.88, [[0.29, 0.075], [0.325, -0.005], [0.325, -0.1], [0.265, -0.21]]), row(h, [[0.315, 0.09], [0.352, 0.0], [0.35, -0.11], [0.29, -0.235]])], { nu: 90, nv: 60, thick: 0.02, body: union(0.01, gown, body), gap: 0.03, side: s > 0 ? -1 : 1, hem: 1.5, fold: (u, v, p) => 0.03 * v * (2 * fold(u * 3.2 + 0.2 * Math.sin(v * 4), 1.3) - 0.7) + furry(p) }); });
-  wear.push([intersect(mantle, K.cutter((x, y, z) => Math.min(-0.074 - y, 0.56 - Math.hypot(x, z))), 0.003), 0.003], ...edge.map((e) => [e, 0.01]), ...flap.map((e) => [e, 0.006]));
+  wear.push([intersect(mantle, K.cutter((x, y, z) => Math.min(-0.074 - y, 0.56 - 0.116 * smoothstep(-0.2, -0.34, y) - Math.hypot(x, z))), 0.003), 0.003], ...edge.map((e) => [e, 0.01]), ...flap.map((e) => [e, 0.006]));
   // the cape of ermine to the elbows, open in front, with the tails
   const cape = (() => { const f = [], n = 27; for (const [y, rx, zf, zb, o] of [[1.462, 0.096, 0.062, -0.075, 60], [1.42, 0.178, 0.09, -0.1, 62], [1.33, 0.234, 0.105, -0.145, 60], [1.235, 0.258, 0.118, -0.175, 58], [1.165, 0.275, 0.122, -0.19, 57]]) f.push(Array.from({ length: n }, (_, i) => { const a = (o + (360 - 2 * o) * i / (n - 1)) * D, c = Math.cos(a); return [Math.sin(a) * rx, y - 0.02 * Math.max(0, -c), c > 0 ? c * zf * 1.25 : -c * zb]; })); return sheet(f, { nu: 130, nv: 40, thick: 0.03, body: union(0.02, body, ...['L', 'R'].map((q) => cone(sh[q], el[q], 0.056, 0.05))), gap: 0.022, side: -1, hem: 1.3, fold: (u, v) => 0.008 * (2 * fold(u * 13, 1.5) - 1) * v }); })();
   const tail = Array.from({ length: 34 }, (_, i) => { const v = 0.24 + 0.27 * (i % 3) + 0.05 * hash(3, i), u = 0.03 + 0.94 * ((i + 0.5 * (i % 3)) / 35), p = cape.at(u, Math.min(0.95, v)), o = V.norm([p[0] * 0.8, 0.2, p[2] * 1.4]), q = V.add(V.mad(p, o, 0.004), [0, -0.036, 0]); return cone(V.mad(p, o, 0.017), V.mad(q, o, 0.017), 0.0062, 0.0035); });
   wear.push([add(grown(cape, fur, 0.011), [[union(0.002, ...tail), 0.002]]), 0.004]);
   // a frill of lace round the neck of the dress
   const nl = Array.from({ length: 17 }, (_, i) => { const a = (i / 16 - 0.5) * 2 * 2.6, c = Math.cos(a); return [Math.sin(a) * 0.116, 1.458 - 0.055 * Math.max(0, c), -0.008 + c * (c > 0 ? 0.105 : 0.075)]; });
-  wear.push([ruffle(nl.map((p) => snap(offset(body, 0.013), p)), (p) => [p[0], 0.05, p[2] + 0.02], { w: 0.036, loops: 24, r: 0.0095 }), 0.004]);
-  { const all = add(body, wear.slice(0, 3)); wear.push([K.star(all, [0.085, 1.33, 0.22], [0.2, 0.1, 1], [0, 1, 0], 0.036, 0), 0.0015]); }
+  wear.push([ruffle(nl.map((p) => snap(offset(body, 0.013), p)), (p) => [p[0], 0.05, p[2] + 0.02], { w: 0.034, loops: 17, r: 0.0085 }), 0.004]);
+  { const all = add(body, wear.slice(0, 3)); wear.push([K.star(all, [0.092, 1.325, 0.22], [0.25, 0.1, 1], [0, 1, 0], 0.046, 0), 0.0015]); }
   // the shoe under the hem
   wear.push([union(0.014, ellipsoid([0.052, 0.036, 0.262], [0.031, 0.03, 0.08], M3.euler(14, 8, 0)), ellipsoid([0.066, 0.024, 0.318], [0.022, 0.018, 0.038], M3.rotY(14))), 0.008]);
-  /* ---- the head: powdered hair combed back, locks on the shoulders, the small crown with a wreath */
-  const hair = [K.drawn({ top: 0.018, side: 0.004, line: 0.081, rise: 0.01, back: 0.012, n: 34, deep: 0.004, seed: 9, temple: 0.03 }), ...both((s) => K.waveLock([[0.076 * s, 0.0, -0.05, 0.0145], [0.086 * s, -0.06, -0.05, 0.0165], [0.078 * s, -0.12, -0.03, 0.016], [0.088 * s, -0.18, 0.004, 0.014], [0.08 * s, -0.23, 0.03, 0.008]], () => [s, 0, 0.4], { strands: 3, wind: 1.6 })), ...both((s) => K.waveLock([[0.06 * s, -0.02, -0.085, 0.015], [0.07 * s, -0.09, -0.09, 0.017], [0.06 * s, -0.16, -0.075, 0.015], [0.066 * s, -0.22, -0.06, 0.009]], () => [s, 0, -0.5], { strands: 3, wind: 1.4 })),
-    K.strands(both((s) => [[[30 * s, 44, -0.002, 0.8], [50 * s, 44, 0.008, 1.1], [82 * s, 34, 0.01, 1.1], [116 * s, 12, 0.006, 0.9]], 0.0155, { strands: 3, phase: s }]).concat(both((s) => [[[58 * s, 22, -0.002, 0.8], [76 * s, 22, 0.009, 1.1], [104 * s, 10, 0.011, 1.1], [128 * s, -14, 0.006, 0.9]], 0.0155, { strands: 3, phase: 2 + s }]))),
-    // the knot high at the back: loops of hair one over another, and a big curl over each ear
-    ellipsoid([0, 0.05, -0.108], [0.042, 0.052, 0.036]), ...[[0, 0.098, -0.128, 0, 0.026], [0.03, 0.062, -0.136, 24, 0.027], [-0.03, 0.062, -0.136, -24, 0.027], [0.016, 0.02, -0.138, 12, 0.026], [-0.018, 0.016, -0.136, -14, 0.026]].map(([x, y, z, t, w]) => union(0.002, torus([x, y, z], w * 0.68, w * 0.42, M3.mul(M3.rotY(t), M3.rotZ(90))), torus([x + 0.009, y, z], w * 0.7, w * 0.2, M3.mul(M3.rotY(t), M3.rotZ(90))), torus([x - 0.009, y, z], w * 0.7, w * 0.2, M3.mul(M3.rotY(t), M3.rotZ(90))))),
-    ...both((s) => K.snail([0.09 * s, 0.028, -0.012], V.norm([s, 0.1, 0.35]), 0.03, { turns: 1.7, hand: -s, at: 80, thick: 0.29, rise: 0.34 }))];
-  // laurel leaves in two rows round the small crown
-  const ring = (t, rr = 1) => { const a = t * 2 * Math.PI; return [Math.sin(a) * 0.079 * rr, 0.113 - 0.036 * -Math.cos(a) * 0.5 + 0.006, -0.018 + Math.cos(a) * 0.086 * rr]; }, leaves = Array.from({ length: 30 }, (_, i) => { const t = (i + 0.5) / 30, p = ring(t), q = ring(t + 0.035 * (t < 0.5 ? -1 : 1), 1.02), n = V.norm([p[0], 0.05, p[2] + 0.018]); const up = Math.exp(-(((t < 0.5 ? t : t - 1) / 0.16) ** 2)); return ellipsoid(V.add(V.mad(p, n, 0.008), [0, (i % 2 ? 0.012 : -0.007) + 0.012 * up, 0]), [0.012, 0.025 + 0.006 * up, 0.0055], M3.alongY(V.norm(V.add(V.sub(q, p), [0, (i % 2 ? 0.016 : -0.006) + 0.03 * up, 0])), n)); });
-  const crown = union(0.004, torus([0, 0.128, -0.018], 0.07, 0.009, M3.rotX(8)), ellipsoid([0, 0.138, -0.02], [0.058, 0.036, 0.062]), ...[0, 60, 120].map((a) => limb(Array.from({ length: 9 }, (_, i) => { const t = (i / 8 - 0.5) * Math.PI; return [...V.add([0, 0.136, -0.02], M3.apply(M3.rotY(a), [Math.sin(t) * 0.064, Math.cos(t) * 0.043, 0])), 0.0062]; }), 18)), sphere([0, 0.186, -0.02], 0.0105));
-  const face = visage({ male: 0, width: 1.05, jaw: 1.07, taper: 1.16, cheek: 0.0085, bone: 0.001, chin: 0.0078, under: 0.012, age: 0.35, high: { crown: 0.126, brow: 0.0255, eye: 0.0055, nose: -0.046, mouth: -0.0665, chin: -0.1165 }, eye: { gap: 0.0318, w: 0.0175, open: 0.0112, lid: 0.0032, fold: 0.0025, pupil: 0.003 }, brow: { edge: 0.65, arch: 0.0066, deep: 0.0112, out: 0.0045 }, nose: { root: 0.0135, tip: 0.0285, hump: 0.0022, bridge: 0.0072, ball: 0.0088, wings: 0.0162 }, mouth: { w: 0.0218, upper: 0.0058, lower: 0.0084, full: 0.0052, smile: 0.0014, part: 0.0022 } });
-  const HR = M3.euler(-7, -3, 0), hc = [-0.004, 1.632, 0.018]; wear.push([cone([0, 1.44, -0.012], V.add(hc, M3.apply(HR, [0, -0.03, -0.022])), 0.056, 0.052), 0.024], [posed(union(0.003, face, ...hair, crown, ...leaves), HR, hc, 1), 0.007]); mark('head', hc, 0.17);
+  /* ---- the head [photo Commons, from below]: broad and full, a firm soft chin with another under it, the shade of a smile */
+  const HR = M3.euler(-7, -3, 0), hc = [-0.004, 1.632, 0.018]; wear.push([union(0.03, cone([0, 1.42, -0.014], V.add(hc, M3.apply(HR, [0, -0.045, -0.018])), 0.063, 0.0585), ellipsoid([0, 1.44, -0.02], [0.1, 0.035, 0.06])), 0.022]);
+  for (const [f, k] of empressHead()) wear.push([posed(f, HR, hc, 1), k]);
+  mark('head', hc, 0.17);
+  { // the chain of St Andrew over the lace, and from it the crowned eagle with two heads
+    const all = add(body, wear.slice(0, 12)), on = (x, y, l = 0.004) => V.add(onto(all, [x, y, 0.35], [0, 0, 1], 0.4), [0, 0, l]);
+    const links = Array.from({ length: 17 }, (_, i) => { const t = (i - 8) / 8; return [0.098 * Math.sin(t * 1.45), 1.405 + 0.062 * Math.abs(t) ** 1.7, 0]; }).map(([x, y]) => on(x, y, 0.003));
+    wear.push([union(0.002, ...links.map((p, i) => (i % 2 ? torus(p, 0.0066, 0.0026, M3.alongY(V.norm([p[0], 0.05, 0.1]))) : ellipsoid(p, [0.0095, 0.0075, 0.006])))), 0.0015]);
+    const e = on(0.012, 1.345, 0.006), q = (x, y, z = 0) => V.add(e, [x, y, z]);
+    wear.push([union(0.0016, ellipsoid(q(0, 0), [0.0125, 0.022, 0.009]), ellipsoid(q(0, -0.03), [0.013, 0.013, 0.006]), ...both((s) => limb([[...q(0.002 * s, 0.012), 0.0066], [...q(0.011 * s, 0.026), 0.0056], [...q(0.0165 * s, 0.0325), 0.0062], [...q(0.026 * s, 0.029), 0.0026]])), ...both((s) => ellipsoid(q(0.0155 * s, 0.0425), [0.005, 0.005, 0.005])), ellipsoid(q(0, 0.055), [0.011, 0.0095, 0.009]), sphere(q(0, 0.068), 0.0036),
+      ...both((s) => Array.from({ length: 6 }, (_, i) => { const a = (62 - 25 * i) * D, l = 0.036 - 0.003 * Math.abs(i - 1.5); return limb([[...q(0.009 * s, 0.008), 0.006], [...q(s * (0.012 + 0.55 * l * Math.cos(a)), 0.006 + 0.6 * l * Math.sin(a)), 0.0052], [...q(s * (0.012 + l * Math.cos(a)), 0.006 + l * Math.sin(a), -0.003), 0.003]]); })).flat()), 0.0016]);
+  }
   return add(body, wear);
 }
 

@@ -91,14 +91,20 @@ function plinth(g, Q) {
   g.mat(Q.slab);
   g.box({ w: 0.98, h: SLAB, d: 1.2, y: GRANITE, open: 'b' });
   if (!g.near) return;
-  // the plate before, in two halves: Russian above, English below (the words are too small to be read on any photograph)
+  // The plate before, in two halves, Russian above and English below: it tells who made the figure and that the mask taken from the living Peter was used [ru.wikipedia].
+  // No photograph shows the words sharply enough to copy them, so these say the same facts in as many lines of the same length [E].
   g.push().at(-0.14, 0.055, 0.7725);
   g.mat(Q.plate); g.box({ w: 0.27, h: 0.28, d: 0.008, z: 0.004, open: 'k' });
   g.mat(Q.letters);
   for (const [w, h, y] of [[0.274, 0.004, 0], [0.274, 0.004, 0.276], [0.27, 0.0025, 0.126]]) g.box({ w, h, d: 0.012, y, z: 0.006, open: 'k' });
   for (const s of [-1, 1]) { g.box({ w: 0.004, h: 0.28, d: 0.012, x: s * 0.135, z: 0.006, open: 'k' }); for (const y of [0.258, 0.02]) g.ball({ r: 0.0055, x: s * 0.12, y, z: 0.008, segments: 6, rings: 4 }); }
-  const rows = [[0.246, 0.15], [0.23, 0.05], [0.21, 0.2], [0.199, 0.21], [0.188, 0.21], [0.177, 0.19], [0.166, 0.17], [0.155, 0.18], [0.144, 0.15], [0.108, 0.14], [0.096, 0.06], [0.08, 0.2], [0.069, 0.2], [0.058, 0.18], [0.047, 0.17], [0.036, 0.13]];
-  rows.forEach(([y, w], i) => { const n = Math.max(1, Math.round(w / 0.035)); for (let j = 0; j < n; j++) { const a = -w / 2 + (w * j) / n, l = (w / n) * (0.72 + 0.2 * ((i * 7 + j * 5) % 4) / 3); g.box({ w: l, h: 0.0042, d: 0.002, x: a + l / 2, y, z: 0.0088, open: 'k' }); } });
+  const words = (text, y, h, w) => g.text({ text, h, w, y, z: -0.0025, mat: Q.letters, font: 'serif' });
+  words('ПАМЯТНИК ПЕТРУ I', 0.256, 0.0085, 0.15);
+  words('Скульптор Михаил Шемякин', 0.2415, 0.0066, 0.16);
+  words('Голова исполнена по прижизненной маске\nПетра Первого, снятой в 1719 году\nКарло Бартоломео Растрелли.\nФигура отлита из бронзы\nв литейной мастерской «Талликс»,\nштат Нью-Йорк, США\nОткрыт 7 июня 1991 года', 0.219, 0.0077, 0.245);
+  words('MONUMENT TO PETER THE GREAT', 0.108, 0.0076, 0.19);
+  words('Sculptor Mihail Chemiakin', 0.0945, 0.0062, 0.15);
+  words('The head is modelled on the life mask\nof Peter the First taken in 1719\nby Carlo Bartolomeo Rastrelli.\nCast in bronze at the Tallix Foundry,\nNew York, USA\n1991', 0.075, 0.0074, 0.235);
   g.pop();
   // the plate on his left: what stands on it is known word for word [ru.wikipedia]
   g.push().at(0.615, 0.14, 0.36).rotY(90);

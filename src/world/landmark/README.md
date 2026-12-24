@@ -896,7 +896,7 @@ owns what stands in it: the walls round the opening, their parapet, the stair, t
   far the photographer stood) and a pen `q(x, y, w)`: the point that the pixel shows, `w` metres out of the wall
   (the perspective of the photographer is taken out by the pen: `d` tells how far away he stood).
 - **A side is a file.** Its recipe has no `fit`: metres and origin (the middle of the foot of the wall) stay those of the clay, the model turns it by 90° a side.
-  50 000 triangles a side leave edges of 2 cm; what is smaller lives in the normals, so leaves are 5 mm thick and larger than nature. Cell 6 mm: 1 M vertices is the end of the caster.
+  53 500 triangles a side (a share of its own for every head, 11.12) leave edges of 2 cm; what is smaller lives in the normals, so leaves are 5 mm thick and larger than nature. Cell 6 mm: 1 M vertices is the end of the caster.
 - **Library:** `scripts/monuments/lib/fauna.js` has heads (`bearHead`, `sheepHead`, `lionHead`, `birdHead`, `monkeyHead`, `longHead` …), coats (`shag`, `wool`), `leaf`, `sprigs`,
   `grapes`; `lib/letters.js` raised Roman capitals; `lib/match.mjs` finds the camera of a photograph from marks for a figure that stands high over it.
 - **Lines on a face go in last.** `S` in `headLocal` lays a stroke on the surface as it is at that moment; a furrow measured on the bare skull and cut after the cheeks
@@ -964,3 +964,26 @@ those of the Winter Palace, St Isaac's, the Admiralty tower and the Exchange; th
 - Pedestals of blocks: every block a quad with a shade of its own, a dark core 12 mm behind for the joints (`pedestal` in `admiralty-nymphs.js`).
 - Low relief over an arch: things of a metre, modelled upright, flattened to half their depth and set by angle and radius (`on` in `gate.js`).
 - Cloth pushed off a body by a clearance loses its folds: give torso cloth `clear: -0.01` and a slimmer trunk under it.
+
+### 11.12 After the review: what made the monuments look like their originals
+
+- **A head in a relief needs triangles of its own.** Thinned with everything else, a bear among three thousand leaves kept two hundred: a cone with two
+  dents. `put()` of `lib/fauna.js` notes every head it sets (`HEADS`), `krylov/regions.mjs front|right|back|left` writes a `head-*` region for each into the
+  recipe, sized by kind. Run it after any head has moved, before the bake.
+- **Cloth from two photographs** (`mantle(F)` in `kutuzov.js`): one draped net (`garden-statues/lib/mantle.js`), its folds traced as laps on two pictures. Laps
+  of two pictures may not cross: the kerfs cut the cloth into scraps. Trace the upper folds from one picture, the long ones from the other, and stop each set
+  where the other begins.
+- **An edge that climbs steeply** (`y - edge(x)`) is a field that grows faster than distance: divide it by its slope (`steep` in `kutuzov.js`), else the caster
+  skips cells and the hem comes out in teeth.
+- `lib/bronze.js` is for the bearded men in bronze: `beard`, `brows`, `lockHair`, `scrolls` and `volute` for ornament, `bark`, `plinth`. **`ownHands`**: `hand()` of
+  `horse-tamers/lib/man.js` puts the thumb on the wrong side; ask for the other side, as `lib/bronze.js`, `lib/court.js` and `lib/gown.js` do.
+- **Crumbs.** A blend of many fields can have a second zero in the air. List the connected pieces of the near file; anything over forty triangles that is not a
+  part of the work is a pebble hanging before the statue (one hung before the altar of Suvorov). `tests/landmark.monuments-fix.test.js` looks for them.
+- **Night.** Gilding on pale granite needs contrast from the stone, not more light on the gold: the pink stone of Suvorov takes 0.34, the gilding 0.72, both in the
+  material (`k.mat(..., { flood })`).
+- **A bed of flowers** (`bed()` in `catherine-monument/garden.js`): a low uneven cushion in patches of leaf and flower colour, and over it eight
+  thousand heads of one small triangle (4 to 6 cm) tilted up and outwards. What failed: heads that lie flat are lines from the path; large
+  folded heads (15 cm) look like scraps of paper; colours alone, blended over the mass, look like tents of cloth. From closer than three
+  metres the triangles still show: a bed drawn by the grass system would be better. The planting changes with `env.dayOfYear`.
+- Small letters: `g.text` keeps a line at 1.45 of the height of the capitals and has no option for it; a plate with several sizes takes one call for each size
+  (`words` in `peter-shemyakin.js`).

@@ -20,7 +20,7 @@ const H02 = photo({ eye: [-1.119, 0.988, 3.945], yaw: -17.06, pitch: -3.47, roll
 const H05 = photo({ eye: [2.167, 1.06, 4.167], yaw: 29.78, pitch: 5.72, roll: 0.63, focal: 1650.5, size: [960, 1280] });
 const H06 = photo({ eye: [2.338, 0.947, 5.582], yaw: 22.8, pitch: 1.93, roll: 1.91, focal: 3012, size: [960, 1275] });
 export const VIEWS = {
-  p02: cut(H02, 60, 210, 890, 1275), p05: cut(H05, 310, 170, 750, 930), p06: cut(H06, 170, 60, 750, 1085), h02: cut(H02, 365, 222, 495, 400), h06: cut(H06, 470, 62, 585, 212), b02: cut(H02, 270, 340, 640, 800), b06: cut(H06, 370, 160, 740, 640),
+  s05: cut(H05, 330, 830, 560, 940), s06: cut(H06, 180, 900, 480, 1100), sh: { yaw: 60, pitch: 14, roll: 0, dist: 6, target: [0.12, 0.08, 0.5], span: 0.34, aspect: 1.6 }, p02: cut(H02, 60, 210, 890, 1275), p05: cut(H05, 310, 170, 750, 930), p06: cut(H06, 170, 60, 750, 1085), h02: cut(H02, 365, 222, 495, 400), h06: cut(H06, 470, 62, 585, 212), b02: cut(H02, 270, 340, 640, 800), b06: cut(H06, 370, 160, 740, 640),
   r02: cut(H02, 120, 740, 330, 960), l02: cut(H02, 660, 730, 880, 950), l06: cut(H06, 560, 450, 740, 640), r06: cut(H06, 180, 450, 360, 640), left: { yaw: 90, pitch: 2, roll: 0, dist: 6, target: [0, 0.95, 0.15], span: 2.05, aspect: 0.75 }, back: { yaw: 200, pitch: 4, roll: 0, dist: 6, target: [0, 0.95, 0.1], span: 2.05, aspect: 0.75 },
 };
 export const BOUNDS = [-0.62, -0.01, -0.42, 0.68, 1.94, 0.84];
@@ -36,24 +36,38 @@ const at = (f, x, y, lift = 0, d = Z) => V.mad(onto(f, V.mad([x, y, 0], d, 0.8),
 
 /* ------------------------------------------------------------------------------------------------ waistcoat, breeches, stockings, shoes */
 const LEG = {
-  R: { thigh: [[-0.085, 0.725, -0.05, 0.125], [-0.105, 0.748, 0.2, 0.108], [-0.119, 0.752, 0.42, 0.1035], [-0.112, 0.715, 0.462, 0.0905], [-0.098, 0.648, 0.468, 0.0785]], calf: [[-0.096, 0.655, 0.467, 0.0715], [-0.09, 0.53, 0.452, 0.0745], [-0.088, 0.38, 0.45, 0.0625], [-0.09, 0.24, 0.46, 0.047], [-0.091, 0.12, 0.464, 0.0425]], heel: [-0.116, 0.35], toe: [-0.2, 0.73] },
+  R: { thigh: [[-0.085, 0.725, -0.05, 0.125], [-0.105, 0.748, 0.2, 0.108], [-0.119, 0.752, 0.42, 0.1035], [-0.112, 0.715, 0.462, 0.0905], [-0.098, 0.648, 0.468, 0.0785]], calf: [[-0.096, 0.655, 0.467, 0.0715], [-0.09, 0.53, 0.452, 0.0745], [-0.088, 0.38, 0.45, 0.0625], [-0.09, 0.24, 0.46, 0.047], [-0.091, 0.12, 0.464, 0.0425]], heel: [-0.054, 0.372], toe: [-0.2, 0.73] },
   L: { thigh: [[0.135, 0.725, -0.05, 0.125], [0.17, 0.748, 0.22, 0.111], [0.19, 0.75, 0.45, 0.1045], [0.194, 0.712, 0.492, 0.0915], [0.2, 0.645, 0.492, 0.0815]], calf: [[0.2, 0.652, 0.491, 0.0745], [0.194, 0.53, 0.474, 0.0765], [0.18, 0.38, 0.456, 0.0645], [0.152, 0.24, 0.44, 0.048], [0.136, 0.12, 0.43, 0.043]], heel: [0.106, 0.312], toe: [0.226, 0.7] },
 };
-/** A court shoe: a high flared heel, a long flat vamp cut off square, a strap with a buckle, a tongue up the shin. */
+/**
+ * A closed shoe of about 1720 [H05, H06]: a long vamp whose flat top narrows from the instep to a toe cut off square, quarters that close round the ankle up to a
+ * turned rim, a strap flush with the leather under a small oblong buckle, the edge of the sole all round, a high heel that flares backwards.
+ * `z` runs along the foot from the back of the heel, `u` across it.
+ */
 function shoe({ calf, heel, toe }) {
   const d = [toe[0] - heel[0], toe[1] - heel[1]], L = Math.hypot(...d), f = [d[0] / L, 0, d[1] / L], c = [f[2], 0, -f[0]], R = M3.fromAxes(c, [0, 1, 0], f), P = (z, y, x = 0) => [heel[0] + f[0] * z + c[0] * x, y, heel[1] + f[2] * z + c[2] * x], an = calf[4], parts = [];
-  const up = union(0.03, limb([[...P(0.04, 0.115), 0.038], [...P(0.1, 0.112), 0.041], [...P(0.18, 0.085), 0.0405], [...P(0.26, 0.055), 0.039], [...P(0.34, 0.036), 0.034]]), limb([[an[0], 0.17, an[2] - 0.002, 0.05], [an[0], 0.12, an[2] - 0.004, 0.049], [...P(0.07, 0.1), 0.045]]), box(P(L - 0.056, 0.027), [0.0395, 0.0165, 0.052], 0.012, R));
-  let q = intersect(up, region((x, y, z) => { const t = (x - heel[0]) * f[0] + (z - heel[1]) * f[2]; return Math.max((0.012 + 0.052 * smoothstep(0.17, 0.05, t) - y), t - L); }), 0.006);
-  parts.push([box(P(L - 0.092, 0.0065), [0.0425, 0.0055, 0.087], 0.004, R), 0.003]);                                  // the sole
-  parts.push([limb([[...P(0.2, 0.012), 0.03], [...P(0.13, 0.04), 0.03], [...P(0.06, 0.066), 0.032]]), 0.012]);              // the arch
-  { const t = displace(cone(P(0.035, 0.0), P(0.045, 0.08), 0.0405, 0.031), () => 0, 0.001); parts.push([intersect(t, region((x, y, z) => { const a = (x - heel[0]) * f[0] + (z - heel[1]) * f[2]; return Math.max(-y + 0.001, a - 0.066); }), 0.004), 0.006]); }
-  parts.push([limb([[...P(-0.004, 0.07), 0.007], [...P(-0.01, 0.13), 0.007], [an[0] - f[0] * 0.05, 0.178, an[2] - f[2] * 0.05, 0.006]]), 0.012]);
-  // the collar of the shoe, the strap over the instep and its buckle
-  parts.push([limb(Array.from({ length: 13 }, (_, i) => { const a = i * Math.PI / 6; return [an[0] + Math.sin(a) * 0.0515, 0.172 + 0.008 * Math.cos(a), an[2] + Math.cos(a) * 0.052, 0.0045]; })), 0.003]);
-  const band = (z, y, w) => limb(Array.from({ length: 11 }, (_, i) => { const a = (-100 + i * 20) * Math.PI / 180, o = V.add(V.mul(c, Math.sin(a)), V.mul([0, Math.cos(38 / 57.3), 0], Math.cos(a))), m = P(z, y), q2 = V.norm(V.add(o, V.mul(f, 0.62 * Math.cos(a)))); return [...V.mad(onto(up, V.mad(m, q2, 0.14), q2, 0.2), q2, 0.001), w]; }));
-  parts.push([band(0.115, 0.098, 0.0065), 0.003], [band(0.131, 0.09, 0.0065), 0.003]);
-  { const n = V.norm(V.add(V.mul(f, 0.62), [0, 0.788, 0])), y = V.norm(V.cross(c, n)), m = V.mad(onto(up, V.mad(P(0.125, 0.09), n, 0.16), n, 0.25), n, 0.007), B = M3.fromAxes(c, y, n); parts.push([carve(box(m, [0.027, 0.022, 0.0045], 0.003, B), [[box(m, [0.017, 0.0125, 0.02], 0.002, B), 0.001]]), 0.002]); }
-  return add(q, parts);
+  const local = (what) => region((x, y, z) => { const a = x - heel[0], b = z - heel[1]; return what(a * c[0] + b * c[2], y, a * f[0] + b * f[2]); }), e = L - 0.4;
+  const wide = curveOf([[-0.02, 0.026], [0.02, 0.0385], [0.07, 0.044], [0.13, 0.0455], [0.2, 0.0475 ], [0.27, 0.0515], [0.32, 0.05], [0.37, 0.0455], [0.4, 0.042]].map(([a, b]) => [a + e * smoothstep(0.1, 0.3, a), b]));
+  const top = curveOf([[0.05, 0.142], [0.1, 0.14], [0.13, 0.124], [0.16, 0.1], [0.2, 0.077], [0.25, 0.06], [0.3, 0.0495], [0.35, 0.041], [0.4, 0.033]].map(([a, b]) => [a + e * smoothstep(0.1, 0.3, a), b])), sole = curveOf([[0, 0.078], [0.055, 0.072], [0.1, 0.057], [0.15, 0.033], [0.2, 0.011], [0.24, 0.003], [0.3, 0.001], [0.4, 0.003]]);
+  // section: sides that lean in, a flat top with an edge along each side, sharper towards the toe
+  const vamp = local((u, y, z) => { const w = wide(z), t = top(z), b = sole(z), h = Math.max(0, Math.min(1, (y - b) / (t - b))), k = 0.5 - 0.2 * smoothstep(0.18, 0.36, z), side = (Math.abs(u) - w * (1 - k * h ** 2.2)) * 0.86, up = (y - t + 0.006 * (u / w) ** 2) * 0.8, r = 0.011, m = Math.max(side + r, 0), n = Math.max(up + r, 0); return Math.max(Math.min(Math.max(side, up), 0), 0) + Math.max(Math.hypot(m, n) - r, (b - y) * 0.85, z - L + 0.003 * h * h, 0.03 - z, Math.min(-r, Math.max(side, up))); });
+  const quarter = union(0.02, limb([[an[0], 0.176, an[2] - 0.002, 0.0485], [an[0], 0.145, an[2] - 0.003, 0.0475], [...P(0.092, 0.115), 0.045]]), limb([[...P(0.085, 0.135), 0.0445], [...P(0.066, 0.105), 0.0425], [...P(0.052, 0.082), 0.0405]]));
+  const up = union(0.018, vamp, intersect(quarter, local((_u, y, z) => Math.max(0.071 - 0.1 * Math.max(0, z - 0.06) - y, y - 0.176 - 0.09 * (z - 0.1))), 0.006));
+  // the edge of the sole stands out a little below the vamp
+  parts.push([local((u, y, z) => { const w = wide(z) + 0.0016, b = sole(z), q = Math.max(Math.abs(u) - w, z - L - 0.0016, 0.045 - z), v = Math.max(y - b - 0.0085, b - y); return Math.max(q, v * 0.85); }), 0.0015]);
+  // the heel, hollowed before, flared behind
+  parts.push([local((u, y, z) => { const h = Math.max(0, Math.min(1, y / 0.08)), zc = 0.036 + 0.02 * h, a = 0.036 + 0.004 * h - 0.004 * Math.sin(Math.PI * h), b = 0.0385 - 0.005 * Math.sin(Math.PI * Math.min(1, h * 1.1)), r = 0.022, m = Math.max(0, Math.abs(u) - b + r), n = Math.max(0, Math.abs(z - zc) - a + r); return Math.max((Math.hypot(m, n) - r) * 0.94, -y + 0.0006, y - 0.084, -0.02 + Math.max(Math.abs(u) - b, Math.abs(z - zc) - a) * 0.9); }), 0.003]);
+  parts.push([local((u, y, z) => { const h = Math.max(0, Math.min(1, y / 0.08)), zc = 0.036 + 0.02 * h; return Math.max(Math.hypot(Math.max(0, Math.abs(u) - 0.0185), Math.max(0, Math.abs(z - zc) - 0.0185)) - 0.0215, y - 0.0085, -y + 0.0006); }), 0.0015]);
+  // the turned rim round the ankle, the seam down the back
+  parts.push([limb(Array.from({ length: 17 }, (_, i) => { const a = i * Math.PI / 8; return [an[0] + Math.sin(a) * 0.0475, 0.1735 + 0.004 * Math.cos(a), an[2] - 0.002 + Math.cos(a) * 0.0478, 0.0046]; })), 0.002]);
+  const back = (y) => { const o = P(0.09, y), q = V.mul(f, -1); return onto(up, V.mad(o, q, 0.16), q, 0.2); };
+  parts.push([limb([0.168, 0.14, 0.11, 0.088].map((y) => [...V.mad(back(y), f, 0.0012), 0.0032])), 0.002]);
+  // the strap: a band of leather over the instep from quarter to quarter, and its buckle
+  const n = V.norm(V.add(V.mul(f, 0.93), [0, 0.37, 0])), y2 = V.norm(V.cross(c, n)), m = V.mad(onto(up, V.mad(P(0.112, 0.138), n, 0.16), n, 0.25), n, 0.0035), B = M3.fromAxes(c, y2, n);
+  const strap = intersect(offset(up, 0.0032), region((x, y, z) => { const q = V.sub([x, y, z], m), s = q[1] - 0.16 * V.dot(q, f); return Math.abs(s) - 0.0145; }), 0.002);
+  parts.push([strap, 0.0012]);
+  parts.push([carve(box(m, [0.0265, 0.0155, 0.0052], 0.0045, B), [[box(V.mad(m, n, 0.005), [0.0205, 0.0098, 0.0035], 0.003, B), 0.001]]), 0.0012]);
+  return add(up, parts);
 }
 function body() {
   const T = trunk([[AX, 0.66, -0.06, 0.2, 0.2, 0.18, 0], [AX, 0.74, -0.06, 0.212, 0.24, 0.2, 0], [AX, 0.84, -0.06, 0.208, 0.246, 0.205, 0], [AX, 0.95, -0.065, 0.2, 0.232, 0.2, 0], [AX, 1.08, -0.07, 0.198, 0.206, 0.198, 0], [AX, 1.2, -0.075, 0.196, 0.166, 0.18, 0], [AX, 1.35, -0.085, 0.19, 0.132, 0.158, 0], [AX, 1.46, -0.095, 0.16, 0.112, 0.126, 0], [0.026, 1.54, -0.098, 0.112, 0.1, 0.095, 0], [0.022, 1.6, -0.1, 0.075, 0.078, 0.076, 0], [0.02, 1.68, -0.108, 0.07, 0.072, 0.07, 0]]);
@@ -90,8 +104,8 @@ function body() {
 
 /* ------------------------------------------------------------------------------------------------ the coat */
 const ARM = {
-  R: [[-0.09, 1.49, -0.09, 0.066], [-0.158, 1.462, -0.09, 0.074], [-0.215, 1.385, -0.106, 0.085], [-0.268, 1.26, -0.104, 0.089], [-0.318, 1.13, -0.09, 0.096], [-0.356, 1.035, -0.045, 0.105], [-0.383, 0.995, 0.055, 0.11], [-0.398, 0.986, 0.13, 0.099], [-0.405, 0.985, 0.195, 0.073], [-0.408, 0.986, 0.238, 0.05]],
-  L: [[0.18, 1.485, -0.09, 0.066], [0.252, 1.465, -0.095, 0.077], [0.296, 1.385, -0.112, 0.09], [0.34, 1.26, -0.09, 0.093], [0.375, 1.14, -0.05, 0.099], [0.404, 1.05, -0.02, 0.107], [0.43, 1.0, 0.07, 0.112], [0.443, 0.99, 0.15, 0.101], [0.452, 0.993, 0.225, 0.074], [0.455, 0.996, 0.28, 0.05]],
+  R: [[-0.09, 1.49, -0.09, 0.066], [-0.158, 1.462, -0.09, 0.074], [-0.215, 1.385, -0.106, 0.085], [-0.268, 1.26, -0.104, 0.089], [-0.318, 1.13, -0.09, 0.096], [-0.356, 1.035, -0.045, 0.107], [-0.383, 0.995, 0.045, 0.108], [-0.398, 0.986, 0.12, 0.094], [-0.405, 0.985, 0.185, 0.075], [-0.408, 0.986, 0.238, 0.054]],
+  L: [[0.18, 1.485, -0.09, 0.066], [0.252, 1.465, -0.095, 0.077], [0.296, 1.385, -0.112, 0.09], [0.34, 1.26, -0.09, 0.093], [0.375, 1.14, -0.05, 0.099], [0.404, 1.05, -0.02, 0.109], [0.43, 1.0, 0.06, 0.11], [0.443, 0.99, 0.14, 0.096], [0.452, 0.993, 0.215, 0.076], [0.455, 0.996, 0.28, 0.054]],
 };
 function coat({ f: under, lap }) {
   const list = [];

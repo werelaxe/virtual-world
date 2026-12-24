@@ -19,6 +19,7 @@
  * over a dark board with the name. Round it a bed of red flowers in summer, low bollards with chains, lamps at the corners.
  */
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
+import { verdigris } from '../../../world/landmark/ext/equestrian/verdigris.js';
 import { rng } from '../../../core/rng.js';
 import marsFar from './suvorov-monument/sculpts/suvorov-mars.far.js';
 import altarFar from './suvorov-monument/sculpts/suvorov-altar.far.js';
@@ -57,10 +58,10 @@ export const sculpts = (q) => sculptFiles(['suvorov-mars', 'suvorov-altar', 'suv
 export function build(k, env) {
   const g = k.geo(env), K = k.KIND;
   const Q = {
-    pink: k.mat(K.stone, '#9A7768', { flood: 0.95, param: 3 }), step: k.mat(K.stone, '#A08474', { flood: 0.6, param: 3 }), kerb: k.mat(K.stone, '#8E8A84', { flood: 0.3 }),
+    pink: k.mat(K.stone, '#9A7768', { flood: 0.34, param: 3 }), step: k.mat(K.stone, '#A08474', { flood: 0.28, param: 3 }), kerb: k.mat(K.stone, '#8E8A84', { flood: 0.3 }),
     // the cast bronze: a brown-green patina, light green where the rain lies
-    bronze: k.mat(K.patina, '#5B5847', { flood: 1.05 }), gilt: k.mat(K.gold, '#D9AE3C', { flood: 1.35 }), board: k.mat(K.bronze, '#20262C', { flood: 0.9 }),
-    blade: k.mat(K.patina, '#625F4E', { flood: 1.05 }), iron: k.mat(K.iron, '#2A2D2E', { flood: 0.25 }),
+    bronze: k.mat(K.patina, '#5B5847', { flood: 0.8 }), gilt: k.mat(K.gold, '#D9AE3C', { flood: 0.72 }), board: k.mat(K.bronze, '#20262C', { flood: 0.6 }),
+    blade: k.mat(K.patina, '#7C8468', { flood: 0.8 }), iron: k.mat(K.iron, '#2A2D2E', { flood: 0.25 }),
     earth: k.mat(K.stone, '#4A3E33', { flood: 0.3 }), red: k.mat(K.flat, '#9E2430', { flood: 0.35 }), leaf: k.mat(K.flat, '#3F5A2C', { flood: 0.3 }),
   };
   pedestal(g, Q);
@@ -133,11 +134,17 @@ function relief(g, k, env, Q) {
   g.pop();
 }
 
+/** The skin of the cast [photos]: olive-brown metal, light green where the rain stands and in streaks below it. */
+const SHIELD = [0.34, 0.99, 0.32].map((v, i) => v * SCALE + (i === 1 ? TOP : 0));
+const SKIN = { dark: '#57523C', worn: '#8D8659', green: '#A3C29A', edge: 0.85, run: 0.6, scale: 1.5, where: (x, y, z) => Math.max(0.34 + 0.2 * Math.max(0, Math.min(1, (y - TOP - 2.2) / 0.6)), 0.8 * Math.max(0, Math.min(1, (0.85 - Math.hypot(x - SHIELD[0], y - SHIELD[1], z - SHIELD[2])) / 0.25))) };
+
 /** Mars with the shield over the altar; the kit's warrior until the files have come. */
 function mars(g, env, Q) {
+  const from = g.nv;
   g.push().scale(SCALE);
   if (drawSculpt(g, env, 'suvorov-mars', { far: marsFar, height: 1.9 })) {
     drawSculpt(g, env, 'suvorov-altar', { far: altarFar, height: 1.9 });
+    if (!g.far) verdigris(g, from, SKIN);
     blade(g, Q);
     g.pop();
     return;

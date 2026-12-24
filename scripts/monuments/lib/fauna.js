@@ -15,7 +15,10 @@ export const both = (fn) => [-1, 1].flatMap(fn);
 export const T = (p, n = 4, o) => tube(spline(p, Math.max(2, (p.length - 1) * n)), o);
 /** Degrees: where a head looks. yaw 0 = out of the wall, 90 = along +u; pitch up; roll. */
 export const facing = (yaw, pitch = 0, roll = 0) => M3.mul(M3.rotY(yaw), M3.mul(M3.rotX(-pitch), M3.rotZ(roll)));
-export const put = (f, p, R, s) => move(scale(f, s), R, p);
+/** Where the heads stand: `{ kind, p, s }` for every head laid with `put`; krylov/regions.mjs gives each a share of the triangles of its own. */
+export const HEADS = [];
+export const put = (f, p, R, s) => { if (f.head) HEADS.push({ kind: f.head, p: V.add(p, V.mul(M3.apply(R, [0, 0, f.mid || 0.22]), s)), s }); return move(scale(f, s), R, p); };
+const named = (f, head, mid) => Object.assign(f, { head, mid });
 const wide = (f, s) => { f.slack = Math.max(f.slack || 0, s); return f; };
 
 /**
@@ -31,21 +34,28 @@ export function lens({ x0, yc, s, d, vc }) {
 
 /* ------------------------------------------------------------------------------------------------- coats */
 
-/** Curly wool: lumps `size` metres across. */
-export const wool = (f, size = 0.026, amp = 0.007) => displace(f, (x, y, z) => {
-  const a = noise3(x / size, y / size, z / size), b = noise3(x / size * 2.1 + 7, y / size * 2.1, z / size * 2.1);
-  return amp * (0.75 - 2.4 * Math.abs(a) + 0.8 * b);
-}, amp * 1.6, amp * 4);
+/**
+ * Curly wool: the round heads of small locks, `size` metres apart, laid close like cobbles, each with a dimple where its curl turns in. (Noise here gave jagged
+ * lumps: after the thinning a sheep looked cut out of broken stone.)
+ */
+export const wool = (f, size = 0.03, amp = 0.0055) => displace(f, (x, y, z) => {
+  const px = x / size, py = y / size, pz = z / size, ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz); let a = 9, b = 9;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+    const u = ix + i, v = iy + j, w = iz + k, d = (u + 0.15 + 0.7 * hash(u, v, w) - px) ** 2 + (v + 0.15 + 0.7 * hash(v, w, u + 7) - py) ** 2 + (w + 0.15 + 0.7 * hash(w, u, v + 13) - pz) ** 2;
+    if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  }
+  const e = Math.min(1, (Math.sqrt(b) - Math.sqrt(a)) * 1.9);
+  return amp * (1.25 * e * (2 - e) - 0.55 - 0.3 * Math.exp(-a * 26));
+}, amp * 1.2, amp * 4);
 
-/** Hair in strands along `flow` (a direction, or a function of the point): `len` and `broad` metres of a strand. */
+/** Hair in locks along `flow` (a direction, or a function of the point): `len` and `broad` metres of a lock; two waves of it, no finer: what is finer than the triangles only tears them. */
 export function shag(f, flow, { len = 0.07, broad = 0.013, amp = 0.006 } = {}) {
-  const at = typeof flow === 'function' ? flow : () => flow;
-  // tufts, and finer strands on them
+  const at = typeof flow === 'function' ? flow : () => flow, B = broad * 1.45, L = len * 1.25;
   return displace(f, (x, y, z) => {
-    const d = at(x, y, z), a = x * d[0] + y * d[1] + z * d[2], q = 1.3 * noise3(x / 0.06, y / 0.06, z / 0.06), px = (x - d[0] * a) / broad + q, py = (y - d[1] * a) / broad + q, pz = (z - d[2] * a) / broad - q, u = a / len;
-    const n = noise3(px + 0.35 * u, py - 0.3 * u, pz + u), m = noise3(px * 2.3 + 9, py * 2.3 + 0.5 * u, pz * 2.3 + 1.4 * u);
-    return amp * (0.62 - 1.7 * Math.abs(n) - 0.75 * Math.abs(m));
-  }, amp * 1.8, amp * 4);
+    const d = at(x, y, z), a = x * d[0] + y * d[1] + z * d[2], q = 0.8 * noise3(x / 0.09, y / 0.09, z / 0.09), px = (x - d[0] * a) / B + q, py = (y - d[1] * a) / B + q, pz = (z - d[2] * a) / B - q, u = a / L;
+    const n = noise3(px + 0.3 * u, py - 0.25 * u, pz + u), m = noise3(px * 0.45 + 9, py * 0.45, pz * 0.45 + 0.6 * u);
+    return amp * (0.55 - 1.75 * Math.abs(n) + 0.55 * m);
+  }, amp * 1.4, amp * 4);
 }
 /** Down: every hair flows from the head's way to the ground. */
 export const falling = (gx, gy = -1, gz = 0.2) => V.norm([gx, gy, gz]);
@@ -89,24 +99,27 @@ export function canine({ ears = 'up', broad = 1, long = 1, open = 0, ear = 1, de
   f = eyes(f, { x: 0.1 * b, y: 0.055, z: 0.14, r: 0.034, out: 42, up: 8, slant: 22 });
   const E = ears === 'flop' ? both((s) => [[T([[s * 0.15 * b, 0.1, -0.06, 0.05], [s * 0.21 * b, 0.02, -0.02, 0.085], [s * 0.215 * b, -0.12, 0.0, 0.1], [s * 0.19 * b, -0.23, 0.02, 0.05]], 4, { flat: 0.35, up: [s, 0.1, 0.25] }), 0.025]])
     : both((s) => [[ears === 'back' ? pinna([s * 0.12 * b, 0.1, -0.16], [s * 0.2 * b, 0.22 * ear, -0.42 * ear], 0.085, [s * 0.9, 0.5, 0.2]) : pinna([s * 0.125 * b, 0.12, -0.1], [s * 0.19 * b, 0.12 + 0.3 * ear, -0.13], 0.1, [s * 0.35, 0, 1]), 0.03]]);
-  return wide(add(f, E), 0.01);
+  return named(wide(add(f, E), 0.01), 'canine', 0.2);
 }
 
-export function bearHead({ open = 0 } = {}) {
-  let f = union(0.12, ellipsoid([0, 0.05, -0.12], [0.3, 0.27, 0.28]), ellipsoid([0, 0.0, 0.06], [0.24, 0.2, 0.2]), ...both((s) => ellipsoid([s * 0.19, -0.06, -0.06], [0.13, 0.17, 0.2])));
-  f = union(0.06, f, T([[0, -0.03, 0.12, 0.155], [0, -0.05, 0.32, 0.118], [0, -0.06, 0.5, 0.092]]), T([[0, -0.15, 0.05, 0.1], [0, -0.165, 0.28, 0.066], [0, -0.15, 0.44, 0.046]]));
-  f = add(f, [[ellipsoid([0, -0.015, 0.565], [0.062, 0.045, 0.045]), 0.015], ...both((s) => [[T([[s * 0.05, 0.13, 0.17, 0.035], [s * 0.13, 0.14, 0.13, 0.04], [s * 0.2, 0.08, 0.05, 0.03]]), 0.07]])]);
-  f = carve(f, [...mouthLine([[0.012, -0.125, 0.555], [0.06, -0.135, 0.46], [0.105, -0.13, 0.28], [0.14, -0.1, 0.16]], 0.011), ...both((s) => [[ellipsoid([s * 0.032, -0.018, 0.6], [0.016, 0.02, 0.02]), 0.008]])]);
-  f = eyes(f, { x: 0.12, y: 0.055, z: 0.185, r: 0.03, out: 34, up: 6, slant: 18 });
-  void open;
-  return wide(add(f, both((s) => [[move(roundEar([0, 0, 0], s, 0.105), M3.rotX(-8), [s * 0.25, 0.27, -0.16]), 0.05]])), 0.01);
+/** A brown bear [photo of the front relief]: a round skull with a step down to a broad blunt snout, small eyes close together, heavy jowls, round ears. */
+export function bearHead() {
+  let f = union(0.12, ellipsoid([0, 0.06, -0.12], [0.3, 0.26, 0.28]), ellipsoid([0, 0.04, 0.06], [0.23, 0.19, 0.17]), ...both((s) => ellipsoid([s * 0.2, -0.07, -0.05], [0.13, 0.18, 0.2])));
+  f = union(0.05, f, T([[0, -0.03, 0.14, 0.17], [0, -0.05, 0.3, 0.146], [0, -0.055, 0.44, 0.128], [0, -0.058, 0.52, 0.108]]), T([[0, -0.15, 0.05, 0.12], [0, -0.17, 0.28, 0.098], [0, -0.165, 0.43, 0.072]]));
+  f = add(f, [[ellipsoid([0, -0.005, 0.6], [0.082, 0.056, 0.05]), 0.014], ...both((s) => [[T([[s * 0.045, 0.12, 0.2, 0.04], [s * 0.12, 0.135, 0.16, 0.046], [s * 0.19, 0.08, 0.07, 0.034]]), 0.06], [ellipsoid([s * 0.06, -0.1, 0.5], [0.066, 0.062, 0.085]), 0.03]])]);
+  f = carve(f, [...mouthLine([[0.012, -0.145, 0.585], [0.075, -0.155, 0.5], [0.125, -0.15, 0.34], [0.155, -0.11, 0.2]], 0.013), [T([[0, -0.055, 0.645, 0.008], [0, -0.14, 0.6, 0.009]]), 0.012], ...both((s) => [[T([[s * 0.022, -0.012, 0.65, 0.014], [s * 0.046, 0.0, 0.638, 0.018], [s * 0.07, -0.02, 0.61, 0.009]]), 0.008]])]);
+  f = eyes(f, { x: 0.112, y: 0.06, z: 0.205, r: 0.036, out: 34, up: 6, slant: 18, brow: 1 });
+  return named(wide(add(f, both((s) => [[move(roundEar([0, 0, 0], s, 0.115), M3.rotX(-8), [s * 0.25, 0.27, -0.16]), 0.05]])), 0.01), 'bear', 0.2);
 }
 
 /** Sheep, ram, goat: `horns` none | ram | goat; `beard`. */
 export function sheepHead({ horns = 'none', beard = false, ear = 1, slim = 1, cap = true } = {}) {
   let f = union(0.08, ellipsoid([0, 0.03, -0.1], [0.165, 0.18, 0.22]), ellipsoid([0, 0.05, 0.03], [0.13, 0.12, 0.16]), ...both((s) => ellipsoid([s * 0.075, -0.08, 0.0], [0.07, 0.12, 0.17])));
-  f = union(0.05, f, T([[0, 0.05, 0.05, 0.125 * slim], [0, 0.015, 0.26, 0.105 * slim], [0, -0.05, 0.44, 0.082], [0, -0.09, 0.55, 0.068]]), T([[0, -0.1, 0.05, 0.075], [0, -0.13, 0.3, 0.05], [0, -0.15, 0.48, 0.04]]));
-  f = carve(f, [...mouthLine([[0.008, -0.135, 0.605], [0.04, -0.13, 0.53], [0.072, -0.115, 0.4]], 0.008), ...both((s) => [[T([[s * 0.014, -0.09, 0.622, 0.007], [s * 0.034, -0.07, 0.605, 0.013], [s * 0.05, -0.055, 0.57, 0.006]]), 0.008]]), [T([[0, -0.1, 0.63, 0.006], [0, -0.14, 0.62, 0.007]]), 0.01]]);
+  // the nose is arched, most in a ram; the muzzle ends blunt, in two soft lips under slanting nostrils
+  const arch = horns === 'ram' ? 0.035 : 0.012;
+  f = union(0.05, f, T([[0, 0.05, 0.05, 0.125 * slim], [0, 0.025 + arch, 0.24, 0.105 * slim], [0, -0.035 + arch * 0.6, 0.42, 0.088], [0, -0.085, 0.53, 0.074]]), T([[0, -0.09, 0.05, 0.095], [0, -0.11, 0.3, 0.078], [0, -0.145, 0.47, 0.056]]));
+  f = add(f, both((s) => [[ellipsoid([s * 0.034, -0.105, 0.56], [0.044, 0.042, 0.052]), 0.016], [T([[s * 0.05, 0.1, 0.1, 0.02], [s * 0.115, 0.115, 0.07, 0.027], [s * 0.15, 0.08, 0.0, 0.02]]), 0.035], [T([[s * 0.115, 0.0, 0.08, 0.02], [s * 0.072, -0.035, 0.24, 0.012]]), 0.035]]));
+  f = carve(f, [...mouthLine([[0.008, -0.135, 0.605], [0.04, -0.13, 0.53], [0.072, -0.115, 0.4]], 0.008), ...both((s) => [[T([[s * 0.014, -0.092, 0.63, 0.008], [s * 0.04, -0.07, 0.608, 0.015], [s * 0.062, -0.05, 0.57, 0.008]]), 0.008]]), [T([[0, -0.1, 0.63, 0.008], [0, -0.15, 0.62, 0.008]]), 0.01]]);
   f = eyes(f, { x: 0.118, y: 0.06, z: 0.085, r: 0.034, out: 62, up: 4, slant: 6, brow: 1 });
   const P = [];
   if (cap) for (let i = 0; i < 14; i++) { const a = i * 2.4, r = 0.03 + 0.1 * Math.sqrt(i / 14); P.push([sphere([r * Math.cos(a), 0.18 - r * 0.35 + 0.02 * hash(i, 3), 0.0 + r * Math.sin(a) * 0.9], 0.042 + 0.012 * hash(i, 5)), 0.012]); }
@@ -123,27 +136,52 @@ export function sheepHead({ horns = 'none', beard = false, ear = 1, slim = 1, ca
     P.push([tube(h), 0.012]);
   }
   if (beard) for (let i = 0; i < 9; i++) { const a = (i / 9 - 0.5) * 2; P.push([T([[a * 0.05, -0.16, 0.3 + 0.12 * hash(i, 2), 0.03], [a * 0.06, -0.3, 0.32 + 0.1 * hash(i, 2), 0.036], [a * 0.05 + 0.02 * Math.sin(i * 2), -0.42 - 0.1 * hash(i, 4), 0.28 + 0.1 * hash(i, 2), 0.024], [a * 0.03, -0.52 - 0.12 * hash(i, 4), 0.32 + 0.06 * hash(i, 6), 0.006]]), 0.008]); }
-  return wide(add(f, P), 0.012);
+  return named(wide(add(f, P), 0.012), 'sheep', 0.2);
+}
+
+/** An ox [photo of the right relief]: a broad flat brow under curls, the horns set wide, a square wet muzzle with nostrils like commas, folds of skin round the eyes. */
+function oxHead() {
+  let f = union(0.08, ellipsoid([0, 0.07, -0.13], [0.2, 0.17, 0.2]), box([0, 0.07, 0.0], [0.115, 0.075, 0.1], 0.06), ...both((s) => ellipsoid([s * 0.115, -0.07, -0.02], [0.065, 0.16, 0.18])));
+  f = union(0.05, f, T([[0, 0.05, 0.06, 0.142], [0, 0.012, 0.24, 0.122], [0, -0.03, 0.42, 0.112]]), ellipsoid([0, -0.07, 0.535], [0.142, 0.098, 0.1]), T([[0, -0.11, 0.05, 0.1], [0, -0.125, 0.3, 0.09], [0, -0.15, 0.5, 0.074]]), T([[-0.05, -0.08, 0.1, 0.09], [-0.045, -0.085, 0.42, 0.07]], 2), T([[0.05, -0.08, 0.1, 0.09], [0.045, -0.085, 0.42, 0.07]], 2));
+  f = add(f, both((s) => [[T([[s * 0.07, 0.135, 0.09, 0.026], [s * 0.15, 0.135, 0.06, 0.034], [s * 0.19, 0.085, -0.02, 0.026]]), 0.04], [T([[s * 0.155, 0.0, 0.08, 0.026], [s * 0.118, -0.04, 0.22, 0.02], [s * 0.086, -0.05, 0.34, 0.012]]), 0.04], [T([[s * 0.05, -0.015, 0.618, 0.02], [s * 0.1, -0.02, 0.6, 0.026], [s * 0.128, -0.06, 0.565, 0.018]]), 0.018]]));
+  f = carve(f, [...mouthLine([[0.01, -0.148, 0.618], [0.075, -0.148, 0.585], [0.125, -0.135, 0.5], [0.135, -0.12, 0.42]], 0.011), [T([[0, -0.04, 0.636, 0.007], [0, -0.14, 0.63, 0.009]]), 0.012],
+    ...both((s) => [[T([[s * 0.052, -0.075, 0.632, 0.013], [s * 0.076, -0.048, 0.63, 0.021], [s * 0.108, -0.05, 0.602, 0.012]]), 0.01], ...[0, 1].map((i) => [T([[s * (0.13 - 0.01 * i), 0.02 - i * 0.03, 0.14 + i * 0.03, 0.006], [s * (0.168 - 0.008 * i), 0.0 - i * 0.026, 0.05 + i * 0.02, 0.007], [s * 0.18, 0.03 - i * 0.02, -0.03, 0.005]]), 0.012])])]);
+  f = eyes(f, { x: 0.152, y: 0.072, z: 0.055, r: 0.042, out: 66, up: 6, slant: 4, brow: 1.1 });
+  const P = both((s) => [[pinna([s * 0.17, 0.06, -0.17], [s * 0.45, -0.02, -0.17], 0.1, [0, -0.4, 1]), 0.03], [T([[s * 0.1, 0.18, -0.15, 0.076], [s * 0.2, 0.215, -0.14, 0.066]]), 0.03], [T([[s * 0.16, 0.2, -0.14, 0.058], [s * 0.3, 0.215, -0.1, 0.053], [s * 0.42, 0.22, -0.01, 0.04], [s * 0.5, 0.29, 0.06, 0.012]], 6), 0.008]]);
+  for (let i = 0; i < 15; i++) { // the curls of the brow, in rows, each a small snail
+    const r = Math.floor(i / 5), x = ((i % 5) - 2 + (r % 2) * 0.5) * 0.054, y = 0.232 - r * 0.045, z = -0.03 + r * 0.055 - x * x * 2.2, q = 0.034, a = 6.28 * hash(i, 3), h = i % 2 ? 1 : -1;
+    P.push([T(Array.from({ length: 9 }, (_, j) => { const b = a + h * j * 0.85, k = q * (1 - j * 0.095); return [x + k * Math.cos(b), y + k * Math.sin(b) * 0.9, z + 0.022 - (k / q) * 0.012 - Math.sin(b) * k * 0.6, 0.0155]; }), 3), 0.005]);
+  }
+  return named(wide(add(f, P), 0.012), 'ox', 0.22);
+}
+
+/** A donkey: a big head, round flat cheeks, a hollow over the eye, a soft heavy muzzle, long ears, a stiff forelock. */
+function donkeyHead() {
+  let f = union(0.08, ellipsoid([0, 0.06, -0.12], [0.15, 0.17, 0.2]), ellipsoid([0, 0.075, 0.04], [0.118, 0.1, 0.15]), ...both((s) => ellipsoid([s * 0.09, -0.075, -0.01], [0.05, 0.165, 0.175])));
+  f = union(0.045, f, T([[0, 0.05, 0.02, 0.13], [0, 0.03, 0.22, 0.102], [0, -0.012, 0.4, 0.088]]), ellipsoid([0, -0.065, 0.525], [0.1, 0.088, 0.105]), T([[0, -0.1, 0.08, 0.085], [0, -0.115, 0.32, 0.072], [0, -0.15, 0.5, 0.062]]), T([[0, -0.06, 0.1, 0.095], [0, -0.065, 0.42, 0.078]], 2));
+  f = add(f, both((s) => [[T([[s * 0.055, 0.14, 0.09, 0.02], [s * 0.118, 0.13, 0.055, 0.027], [s * 0.145, 0.08, -0.02, 0.02]]), 0.035], [T([[s * 0.125, 0.015, 0.09, 0.022], [s * 0.094, -0.015, 0.22, 0.016], [s * 0.066, -0.025, 0.33, 0.01]]), 0.035], [T([[s * 0.035, -0.015, 0.612, 0.016], [s * 0.074, -0.01, 0.585, 0.022], [s * 0.098, -0.05, 0.54, 0.014]]), 0.016], [ellipsoid([s * 0.032, -0.112, 0.6], [0.045, 0.04, 0.036]), 0.02]]));
+  f = carve(f, [...mouthLine([[0.01, -0.148, 0.625], [0.056, -0.146, 0.585], [0.09, -0.13, 0.48], [0.098, -0.115, 0.4]], 0.01), ...both((s) => [[T([[s * 0.036, -0.062, 0.622, 0.012], [s * 0.058, -0.03, 0.612, 0.021], [s * 0.082, -0.025, 0.575, 0.011]]), 0.01], [ellipsoid([s * 0.125, 0.13, -0.02], [0.03, 0.03, 0.045]), 0.04], [T([[s * 0.12, -0.03, 0.17, 0.008], [s * 0.135, -0.16, 0.13, 0.01], [s * 0.12, -0.225, 0.02, 0.007]]), 0.03]])]);
+  f = eyes(f, { x: 0.122, y: 0.075, z: 0.065, r: 0.04, out: 64, up: 6, slant: 4, brow: 1.05 });
+  const P = both((s) => [[pinna([s * 0.085, 0.18, -0.16], [s * 0.2, 0.6, -0.2], 0.095, [s * 0.45, 0, 1]), 0.03]]);
+  for (let i = 0; i < 7; i++) { const x = (i - 3) * 0.022; P.push([T([[x * 0.8, 0.22, -0.16, 0.022], [x * 1.1, 0.24 + 0.02 * hash(i, 1), -0.05, 0.026], [x * 1.5 + 0.02 * (hash(i, 2) - 0.5), 0.17, 0.06 + 0.03 * hash(i, 4), 0.009]]), 0.006]); }
+  return named(wide(add(f, P), 0.012), 'donkey', 0.22);
 }
 
 /** Donkey, horse, ox, boar: long faces. */
 export function longHead({ kind = 'donkey' } = {}) {
-  const ox = kind === 'ox', pig = kind === 'boar', w = ox ? 1.28 : pig ? 1.05 : 1;
-  let f = union(0.09, ellipsoid([0, 0.06, -0.12], [0.15 * w, 0.17, 0.2]), T([[0, 0.05, -0.02, 0.135 * w], [0, 0.0, 0.24, 0.1 * w], [0, -0.05, 0.46, pig ? 0.066 : 0.08 * w], [0, -0.075, 0.58, pig ? 0.06 : 0.082 * w]]), ...both((s) => ellipsoid([s * 0.07 * w, -0.09, -0.02], [0.06, 0.15, 0.17])));
-  f = union(0.04, f, T([[0, -0.12, 0.05, 0.07], [0, -0.13, 0.32, 0.046], [0, -0.145, 0.52, 0.046]]));
-  f = add(f, both((s) => [[T([[s * 0.1 * w, 0.01, 0.12, 0.018], [s * 0.085 * w, -0.03, 0.27, 0.014]]), 0.03]]));
-  if (pig) f = add(f, [[cone([0, -0.075, 0.58], [0, -0.078, 0.635], 0.064, 0.072), 0.014]]);
-  f = carve(f, [...mouthLine([[0.01, -0.14, pig ? 0.58 : 0.64], [0.05 * w, -0.14, 0.55], [0.075 * w, -0.125, 0.42]], 0.009), ...both((s) => [[ellipsoid(pig ? [s * 0.026, -0.072, 0.635] : [s * 0.052 * w, -0.055, 0.63], pig ? [0.013, 0.02, 0.02] : [0.018, 0.028, 0.03], M3.rotZ(s * -24)), 0.012]])]);
-  f = eyes(f, { x: 0.118 * w, y: 0.075, z: 0.06, r: pig ? 0.026 : 0.036, out: 64, up: 6, slant: 4 });
+  if (kind === 'ox') return oxHead();
+  if (kind === 'donkey') return donkeyHead();
+  const pig = kind === 'boar', w = pig ? 1.05 : 1;
+  let f = union(0.09, ellipsoid([0, 0.06, -0.12], [0.15 * w, 0.17, 0.2]), T([[0, 0.05, -0.02, 0.135 * w], [0, 0.0, 0.24, 0.1 * w], [0, -0.05, 0.46, pig ? 0.074 : 0.08 * w], [0, -0.075, 0.58, pig ? 0.068 : 0.082 * w]]), ...both((s) => ellipsoid([s * 0.07 * w, -0.09, -0.02], [0.06, 0.15, 0.17])));
+  f = union(0.04, f, T([[0, -0.12, 0.05, 0.07], [0, -0.13, 0.32, 0.05], [0, -0.145, 0.52, 0.046]]));
+  f = add(f, both((s) => [[T([[s * 0.1 * w, 0.01, 0.12, 0.018], [s * 0.085 * w, -0.03, 0.27, 0.014]]), 0.03], [T([[s * 0.05, 0.14, 0.08, 0.02], [s * 0.12 * w, 0.125, 0.05, 0.026], [s * 0.145 * w, 0.08, -0.02, 0.018]]), 0.035]]));
+  if (pig) f = add(f, [[ellipsoid([0, -0.07, 0.615], [0.088, 0.084, 0.034]), 0.014], ...[0, 1, 2].map((i) => [T([[-0.075, -0.03, 0.44 + i * 0.045, 0.011], [0, 0.012 - i * 0.008, 0.44 + i * 0.045, 0.013], [0.075, -0.03, 0.44 + i * 0.045, 0.011]]), 0.014]), ...both((s) => [[T([[s * 0.07, -0.14, 0.42, 0.017], [s * 0.1, -0.11, 0.45, 0.015], [s * 0.11, -0.04, 0.44, 0.005]]), 0.006]])]);
+  f = carve(f, [...mouthLine([[0.01, -0.14, pig ? 0.58 : 0.64], [0.05 * w, -0.14, 0.55], [0.075 * w, -0.125, 0.42]], 0.009), ...both((s) => [[ellipsoid(pig ? [s * 0.032, -0.066, 0.65] : [s * 0.052 * w, -0.055, 0.63], pig ? [0.016, 0.026, 0.024] : [0.018, 0.028, 0.03], M3.rotZ(s * -24)), 0.012]])]);
+  f = eyes(f, { x: 0.118 * w, y: 0.075, z: 0.06, r: pig ? 0.03 : 0.036, out: 64, up: 6, slant: 4 });
   const P = [];
-  if (kind === 'donkey') P.push(...both((s) => [[pinna([s * 0.085, 0.18, -0.16], [s * 0.2, 0.56, -0.2], 0.085, [s * 0.45, 0, 1]), 0.03]]));
   if (kind === 'horse') P.push(...both((s) => [[pinna([s * 0.08, 0.17, -0.16], [s * 0.13, 0.36, -0.15], 0.055, [s * 0.35, 0, 1]), 0.025]]));
   if (pig) P.push(...both((s) => [[pinna([s * 0.12, 0.13, -0.14], [s * 0.36, 0.2, -0.12], 0.1, [s * 0.1, -0.1, 1]), 0.03]]));
-  if (ox) {
-    P.push(...both((s) => [[pinna([s * 0.17, 0.07, -0.16], [s * 0.43, 0.0, -0.16], 0.09, [0, -0.5, 1]), 0.03], [T([[s * 0.12, 0.17, -0.14, 0.06], [s * 0.26, 0.2, -0.12, 0.056], [s * 0.4, 0.2, -0.04, 0.042], [s * 0.5, 0.26, 0.03, 0.014]], 5), 0.02]]));
-    for (let i = 0; i < 22; i++) { const x = (hash(i, 1) - 0.5) * 0.26, y = 0.12 + 0.12 * hash(i, 2), a = 6.28 * hash(i, 3), r = 0.024; P.push([T(Array.from({ length: 6 }, (_, j) => [x + r * Math.cos(a + j * 0.95) * (1 - j * 0.1), y + r * Math.sin(a + j * 0.95) * (1 - j * 0.1), 0.055 - (y - 0.12) * 0.75 - x * x * 1.6, 0.012]), 3), 0.004]); }
-  }
-  return wide(add(f, P), 0.012);
+  return named(wide(add(f, P), 0.012), kind, 0.22);
 }
 
 export function monkeyHead() {
@@ -152,7 +190,7 @@ export function monkeyHead() {
   f = add(f, [[T([[-0.2, 0.08, 0.16, 0.035], [-0.09, 0.12, 0.24, 0.045], [0, 0.1, 0.25, 0.04], [0.09, 0.12, 0.24, 0.045], [0.2, 0.08, 0.16, 0.035]]), 0.05], [ellipsoid([0, -0.03, 0.32], [0.05, 0.06, 0.05]), 0.03]]);
   f = carve(f, [...mouthLine([[0, -0.165, 0.415], [0.07, -0.165, 0.375], [0.13, -0.14, 0.28]], 0.012), ...both((s) => [[sphere([s * 0.022, -0.055, 0.37], 0.014), 0.008]])]);
   f = eyes(f, { x: 0.085, y: 0.035, z: 0.215, r: 0.04, out: 14, slant: 0 });
-  return wide(add(f, both((s) => [[pinna([s * 0.27, 0.12, -0.08], [s * 0.36, -0.1, -0.1], 0.1, [s * 0.6, 0, 1]), 0.02]])), 0.012);
+  return named(wide(add(f, both((s) => [[pinna([s * 0.27, 0.12, -0.08], [s * 0.36, -0.1, -0.1], 0.1, [s * 0.6, 0, 1]), 0.02]])), 0.012), 'monkey', 0.1);
 }
 
 export function catHead() {
@@ -189,7 +227,7 @@ export function lionHead({ face = {}, seed = 1, big = 1, down = 0.9, w = 0.105, 
     const d = V.norm([Math.sign(p[0]) * (0.35 + 0.5 * rim) * (1 - 0.5 * low), -0.85 + 1.25 * top * rim - 0.5 * low, -0.9 + 0.45 * low]);
     return { dir: d, w: w * (0.72 + 0.4 * hash(Math.round(p[0] * 40), Math.round(p[1] * 40), 3)) * (0.75 + 0.25 * (1 - rim)), len: 5.2, order: p[2] * 4 - p[1], wave: 0.8, curl: 1.5, lift: 0.9, strands: 3 };
   } });
-  return wide(add(bare, locks), 0.02);
+  return named(wide(add(bare, locks), 0.02), 'lion', 0);
 }
 
 /** A foot of a beast of prey: four toes with claws. `a` the ankle, `R` its turn (+z along the toes), `s` metres of its length. */

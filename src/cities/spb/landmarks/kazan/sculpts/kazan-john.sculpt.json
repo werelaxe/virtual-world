@@ -1,0 +1,18 @@
+{
+  "name": "kazan-john",
+  "title": "Святой Иоанн Креститель в нише Казанского собора (И. П. Мартос, 1807)",
+  "source": "Clay in code, made for this project: scripts/monuments/saint-john.js. scripts/monuments/cast.sh saint-john <this file> 5",
+  "height": 1.908,
+  "floor": 0.45,
+  "folds": 1,
+  "bounce": 0.3,
+  "crisp": 0.05,
+  "regions": [
+    {"name": "face", "box": [-0.09, 1.5, 0.06, 0.06, 1.68, 0.2], "tris": {"near": 3000, "lite": 1200}},
+    {"name": "head", "box": [-0.13, 1.44, -0.1, 0.12, 1.78, 0.2], "tris": {"near": 5000, "lite": 2100, "mid": 50}},
+    {"name": "right-hand", "box": [-0.43, 1.68, 0.1, -0.24, 1.95, 0.32], "tris": {"near": 1900, "lite": 800, "mid": 16}},
+    {"name": "left-hand", "box": [0.24, 0.98, 0.1, 0.44, 1.18, 0.35], "tris": {"near": 1900, "lite": 800, "mid": 14}},
+    {"name": "feet", "box": [-0.35, -0.01, -0.12, 0.13, 0.16, 0.25], "tris": {"near": 2600, "lite": 1000, "mid": 24}}
+  ],
+  "levels": {"near": 33000, "lite": 14000, "mid": 350, "far": 900}
+}

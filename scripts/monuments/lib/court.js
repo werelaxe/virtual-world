@@ -7,7 +7,8 @@
  * y = 0 is the top of the bronze ring, +x is his left. Built on the clay of scripts/horse-tamers/lib.
  */
 import { V, M3, sphere, ellipsoid as egg, cone, torus, box, spline, tube, union, add, carve, intersect, offset, hash, noise3, smoothstep } from '../../horse-tamers/lib/sdf.js';
-import { man, hand as handClay, posed } from '../../horse-tamers/lib/man.js';
+import { man, hand as handClay, posed } from '../../horse-tamers/lib/man.js'; // `hand` turns the thumb outwards: ask it for the other side
+import { portrait } from '../../garden-statues/lib/portrait.js';
 import { sheet, strapOn } from '../../horse-tamers/lib/drape.js';
 import { normalAt, snap } from '../../horse-tamers/lib/clay.js';
 import { visage } from '../../garden-statues/lib/visage.js';
@@ -163,7 +164,7 @@ export function courtier(o) {
   let legsAll = [];
   for (const q of ['L', 'R']) {
     const h = hip[q], k = knee[q], a = ankle[q], d = q === 'L' ? 1 : -1, dt = V.norm(V.sub(k, h)), ds = V.norm(V.sub(a, k)), front = orth(kf[q], dt), side = V.mul(V.cross(dt, front), d), bend = V.dot(dt, ds);
-    const th = union(0.034, cone(h, k, 0.09 + 0.012 * fat, 0.063 + 0.004 * fat), ellipsoid(V.mad(V.lerp(h, k, 0.46), front, 0.013), [0.083 + 0.012 * fat, 0.225, 0.086 + 0.012 * fat], M3.alongY(dt, front)), cone(k, V.mad(k, ds, 0.085), 0.063 + 0.004 * fat, 0.061 + 0.003 * fat), ellipsoid(V.mad(V.mad(k, V.norm(V.sub(dt, ds)), 0.026), ds, 0.008), [0.047, 0.056, 0.036], M3.alongY(V.norm(V.add(dt, ds)), V.norm(V.sub(dt, ds)))));
+    const th = union(0.034, cone(h, k, 0.09 + 0.012 * fat, 0.059 + 0.004 * fat), ellipsoid(V.mad(V.lerp(h, k, 0.46), front, 0.013), [0.083 + 0.012 * fat, 0.225, 0.086 + 0.012 * fat], M3.alongY(dt, front)), cone(k, V.mad(k, ds, 0.085), 0.059 + 0.004 * fat, 0.059 + 0.003 * fat), ellipsoid(V.mad(V.mad(k, V.norm(V.sub(dt, ds)), 0.017), ds, 0.008), [0.046, 0.054, 0.034], M3.alongY(V.norm(V.add(dt, ds)), V.norm(V.sub(dt, ds)))));
     const wr1 = (x, y, z) => { const p = [x - k[0], y - k[1], z - k[2]], t = V.dot(p, dt), u = V.dot(p, ds), f = V.dot(p, front), s = V.dot(p, side), an = Math.atan2(s, f), n = noise3(x * 14 + seed, y * 14, z * 14);
       // creases that run round the hollow of the knee and die on its front; long ones out of the groin; a pull over the thigh
       const back = 0.5 + 0.5 * smoothstep(0.4, -0.7, f / 0.07), near = Math.exp(-(((t + 0.05) / 0.09) ** 2)) + 0.7 * Math.exp(-(((u - 0.045) / 0.04) ** 2)), big = noise3(x * 6 + seed * 2, y * 6 + d, z * 6);
@@ -184,7 +185,7 @@ export function courtier(o) {
 
   /* ---- waistcoat, with its two flaps over the lap */
   const lowV = o.vest?.low ?? 0.005, flap = o.vest?.flap ?? 0.05, core = union(0.05, trunk, cone(C(0, 0.02, 0.012), Q(0, 0.07, 0.012 + 0.016 * fat), 0.112, 0.112 + 0.016 * fat), ...['L', 'R'].map((q) => cone(hip[q], V.lerp(hip[q], knee[q], 0.4), 0.094, 0.086)));
-  const vest = intersect(grown(offset(core, 0.012 + 0.004 * fat), (x, y, z) => { const [a, b, c] = loc(x, y, z), n = noise3(x * 11 + 3, y * 11, z * 11); return c > 0 ? 0.0052 * smoothstep(0.36, 0.12, b) * smoothstep(-0.05, 0.06, b) * fold(b * 15 + 1.6 * Math.abs(a) + n * 0.9) + 0.004 * smoothstep(0.012, 0.004, Math.abs(a)) + 0.031 * smoothstep(0.12, 0.0, b) : 0; }, 0.04),
+  const vest = intersect(grown(offset(core, 0.012 + 0.004 * fat), (x, y, z) => { const [a, b, c] = loc(x, y, z), n = noise3(x * 11 + 3, y * 11, z * 11); return c > 0 ? 0.0088 * smoothstep(0.36, 0.12, b) * smoothstep(-0.05, 0.06, b) * fold(b * 15 + 1.6 * Math.abs(a) + n * 0.9) + 0.004 * smoothstep(0.012, 0.004, Math.abs(a)) + 0.031 * smoothstep(0.12, 0.0, b) : 0; }, 0.04),
     cutter((x, y, z) => { const [a, b, c] = loc(x, y, z); return Math.max((lowV - flap * smoothstep(0.0, 0.1, Math.abs(a)) - b) * 0.9, b - H - 0.02, -c - 0.03); }), 0.005);
   wear.push([vest, 0.003], ...buttons(vest, [on(0.004, lowV + 0.05, 0.2), on(0.004, 0.24, 0.24), on(0.004, 0.38, 0.22)], o.vest?.buttons ?? 8, 0.0078));
 
@@ -195,8 +196,8 @@ export function courtier(o) {
     const a = sh[q], e = el[q], w = wr[q], du = V.norm(V.sub(e, a)), df = V.norm(V.sub(w, e)), inn = V.len(V.sub(df, V.mul(du, V.dot(du, df)))) > 0.15 ? orth(df, du) : orth(Cz, du), inF = orth(V.mul(du, -1), df), sx = V.cross(du, inn), bend = Math.max(0, 1 - V.dot(du, df));
     const elbow = sphere(V.mad(e, V.norm(V.sub(du, df)), 0.007), 0.0445), fatA = 1 + 0.1 * fat, upper = union(0.03, ellipsoid(V.mad(a, up, -0.008), [0.047 * fatA, 0.054, 0.05 * fatA], CR), cone(a, e, 0.0525 * fatA, 0.0475 * fatA), elbow), fore = union(0.026, elbow, cone(e, V.lerp(e, w, 0.9), 0.047 * fatA, 0.041));
     const cloth = (low) => (x, y, z) => { const p = [x - e[0], y - e[1], z - e[2]], t = V.dot(p, du), u = V.dot(p, df), v = Math.atan2(V.dot(p, sx), V.dot(p, inn)), n = noise3(x * 13 + seed * 3, y * 13, z * 13), big = noise3(x * 6 + seed * 5, y * 6 + 2, z * 6), i = 0.4 + 0.6 * smoothstep(-0.4, 0.7, low ? V.dot(p, inF) / 0.05 : Math.cos(v));
-      if (!low) return 0.0145 * i * Math.exp(-((t / 0.085) ** 2)) * (0.45 + 0.75 * bend) * fold(t * 25 + 0.35 * v + n * 0.9) + smoothstep(-0.03, -0.12, t) * (0.0105 * fold(t * 10.5 + 0.42 * Math.abs(v) + big * 1.7 + 0.31 * seed + (q === 'L' ? 0.4 : 0), 1.3) + 0.004 * fold(t * 23 - 0.5 * v + n * 1.4, 1.3));
-      return 0.0125 * i * Math.exp(-(((u - 0.02) / 0.07) ** 2)) * (0.45 + 0.75 * bend) * fold(u * 24 - 0.35 * v + n) + 0.0075 * smoothstep(0.04, 0.12, u) * fold(u * 15 + 0.7 * Math.sin(v + seed) + big * 1.6, 1.3); };
+      if (!low) return 0.019 * i * Math.exp(-((t / 0.085) ** 2)) * (0.45 + 0.75 * bend) * fold(t * 25 + 0.35 * v + n * 0.9) + smoothstep(-0.03, -0.12, t) * (0.0105 * fold(t * 10.5 + 0.42 * Math.abs(v) + big * 1.7 + 0.31 * seed + (q === 'L' ? 0.4 : 0), 1.3) + 0.004 * fold(t * 23 - 0.5 * v + n * 1.4, 1.3));
+      return 0.0165 * i * Math.exp(-(((u - 0.02) / 0.07) ** 2)) * (0.45 + 0.75 * bend) * fold(u * 24 - 0.35 * v + n) + 0.0075 * smoothstep(0.04, 0.12, u) * fold(u * 15 + 0.7 * Math.sin(v + seed) + big * 1.6, 1.3); };
     slv[q] = grown(upper, cloth(false), 0.02); arms[q] = grown(fore, cloth(true), 0.02);
   }
   const bodice = grown(offset(union(0.03, trunk, ...['L', 'R'].map((q) => cone(sh[q], V.lerp(sh[q], el[q], 0.22), 0.036, 0.032))), 0.028 + 0.004 * fat), (x, y, z) => {
@@ -204,7 +205,7 @@ export function courtier(o) {
     let h = 0.008 * smoothstep(0.1, 0.17, Math.abs(a)) * smoothstep(0.42, 0.3, b) * fold(b * 11 + 2.2 * Math.abs(a) + n * 1.2) + (c < 0 ? 0.006 * smoothstep(0.4, 0.1, b) * fold(a * 9 + b * 3 + n) : 0);
     if (c < 0) h -= 0.0045 * Math.exp(-((a / 0.004) ** 2)) + 0.0035 * Math.exp(-(((Math.abs(a) - 0.045 - 0.22 * Math.max(0, b - 0.1)) / 0.0035) ** 2)) * smoothstep(0.5, 0.42, b);
     // the braid along both edges: a cord, then leaves in two rows as in a herring's bones
-    if (braid && c > 0 && b > -0.12) { const e = A - half(b); if (e > -0.01 && e < 0.08) h += 0.0065 * smoothstep(0.08, 0.0, e); if (e > 0 && e < 0.06) { const j = e / 0.024, r = Math.floor(j), f = j - r; h += 0.0055 * braid * (e < 0.006 ? 1 : r < 2 ? fold((b + (r ? -1 : 1) * 0.024 * (f - 0.5) * 1.1) / 0.0165, 2.2) * smoothstep(0, 0.12, f) * smoothstep(1, 0.88, f) : 0.5 * smoothstep(0.06, 0.055, e)); } }
+    if (braid && c > 0 && b > -0.12) { const e = A - half(b); if (e > -0.01 && e < 0.09) h += 0.006 * smoothstep(0.09, 0.0, e); if (e > 0 && e < 0.07) { const j = e / 0.029, r = Math.floor(j), f = j - r; h += 0.0098 * braid * (e < 0.006 ? 0.8 : r < 2 ? fold((b + (r ? -1 : 1) * 0.029 * (f - 0.5) * 1.15) / 0.0235, 2.0) * smoothstep(0, 0.14, f) * smoothstep(1, 0.86, f) : 0.6 * smoothstep(0.07, 0.064, e)); } }
     return h; }, 0.016);
   const lowC = o.coat?.low ?? -0.02, gap = cutter((x, y, z) => { const [a, b, c] = loc(x, y, z), g = c > 0.0 ? half(b) - Math.abs(a - shift) : -0.06 - c; return Math.max(Math.min(g, 0.2), (lowC - b) * 0.9, b - H - 0.035); });
   // the cut touches only the bodice: a sleeve that lies before the breast stays whole
@@ -212,11 +213,11 @@ export function courtier(o) {
   wear.push([coat, 0.002]);
   for (const q of ['L', 'R']) {
     const e = el[q], w = wr[q], d = V.norm(V.sub(w, e)), L = V.dist(e, w), out = orth(V.mul(V.sub(V.lerp(sh[q], w, 0.5), e), -1), d), A = V.mad(e, d, L * 0.56), Z = V.mad(e, d, L * 0.93), cf = o.coat?.cuff ?? 1;
-    const c0 = union(0.004, cone(V.mad(A, d, 0.055), V.mad(Z, d, -0.055), 0.0585 * cf, 0.058 * cf)), c1 = grown(c0, (x, y, z) => { const t = V.dot(V.sub([x, y, z], A), d); return braid ? 0.0042 * braid * (t < 0.008 ? 1 : t < 0.034 ? fold((Math.atan2(V.dot(V.sub([x, y, z], A), out), V.dot(V.sub([x, y, z], A), V.cross(d, out))) * 9 + t * 22), 2) : 0) : 0; }, 0.006), len = V.dist(A, Z);
+    const c0 = union(0.004, cone(V.mad(A, d, 0.055), V.mad(Z, d, -0.055), 0.0585 * cf, 0.058 * cf)), c1 = grown(c0, (x, y, z) => { const t = V.dot(V.sub([x, y, z], A), d); return braid ? 0.0082 * braid * (t < 0.008 ? 0.8 : t < 0.046 ? smoothstep(0.046, 0.04, t) * fold((Math.atan2(V.dot(V.sub([x, y, z], A), out), V.dot(V.sub([x, y, z], A), V.cross(d, out))) * 6.5 + t * 16), 1.8) : 0) : 0; }, 0.009), len = V.dist(A, Z);
     wear.push([intersect(offset(c1, 0.0), cutter((x, y, z) => { const t = V.dot(V.sub([x, y, z], A), d); return Math.max(-t, t - len); }), 0.004), 0.002]);
     wear.push(...buttons(c1, [-34, 0, 34].map((g) => V.add(V.mad(A, d, len * 0.62), V.add(V.mul(out, 0.08 * Math.cos(g * D)), V.mul(V.cross(d, out), 0.08 * Math.sin(g * D))))), 3, 0.0095));
     if (o.lace !== 0) wear.push([lace(V.mad(Z, d, -0.014), d, { r: 0.032, out: 0.022, len: 0.046 * (o.lace || 1), seed: seed + (q === 'L' ? 1 : 2) }), 0.003]);
-    wear.push([cone(V.mad(Z, d, -0.03), w, 0.03, 0.027), 0.006], [m.hands[q].field, 0.008]);
+    wear.push([cone(V.mad(Z, d, -0.03), w, 0.03, 0.027), 0.006], [handClay(wr[q], V.norm(hands[q].dir), hands[q].back, q === 'L' ? 'R' : 'L', hands[q].kind, 1).field, 0.008]);
   }
   // the standing collar, open in front
   const cl = o.coat?.collar ?? 0.042, nb = V.mad(N, up, 0.006), row = (h, r, dz) => Array.from({ length: 13 }, (_, i) => { const a = (38 + (i / 12) * 284) * D; return V.add(V.mad(nb, up, h - 0.03 * Math.max(0, Math.cos(a))), V.add(V.mul(Cx, Math.sin(a) * r), V.mul(Cz, Math.cos(a) * r * 1.06 - 0.012 + dz))); });
@@ -234,7 +235,7 @@ export function courtier(o) {
   /* ---- neck and head */
   const h = o.head, yaw = h.yaw * D , pt = h.pitch * D, look = [Math.sin(yaw) * Math.cos(pt), Math.sin(pt), Math.cos(yaw) * Math.cos(pt)], side = V.norm(V.cross([0, 1, 0], look)), hy = V.norm(V.mad(V.cross(look, side), side, Math.sin((h.roll || 0) * D))), hx = V.cross(hy, look), HR = M3.fromAxes(hx, V.cross(look, hx), look), hs = h.size ?? 1;
   const Hc = h.at || V.add(V.mad(N, V.norm(V.add(V.mul(up, 1), V.mul(look, 0.14))), 0.172), h.shift || [0, 0, 0]), Hd = (p) => V.add(Hc, M3.apply(HR, V.mul(p, hs)));
-  const fc = visage({ male: 1, ...h.face }), ear = both((s) => [ellipsoid([0.0745 * s * (h.face.width || 1), -0.006, -0.006], [0.0075, 0.031, 0.018], M3.euler(-20 * s, 0, 8 * s)), 0.004]), hd = h.ears === false ? fc : carve(add(fc, ear), both((s) => [ellipsoid([0.082 * s * (h.face.width || 1), -0.003, -0.002], [0.005, 0.019, 0.0095], M3.euler(-20 * s, 0, 8 * s)), 0.004]));
+  const fc = h.portrait ? portrait('man', h.portrait) : visage({ male: 1, ...h.face }), ear = both((s) => [ellipsoid([0.0745 * s * (h.face.width || 1), -0.006, -0.006], [0.0075, 0.031, 0.018], M3.euler(-20 * s, 0, 8 * s)), 0.004]), hd = h.ears === false ? fc : carve(add(fc, ear), both((s) => [ellipsoid([0.082 * s * (h.face.width || 1), -0.003, -0.002], [0.005, 0.019, 0.0095], M3.euler(-20 * s, 0, 8 * s)), 0.004]));
   const nk = V.mad(N, Cz, -0.012), stock = cone(V.mad(N, up, 0.012), V.lerp(N, Hd([0, -0.06, -0.012]), 0.62), 0.063 + 0.006 * fat, 0.06 + 0.006 * fat);
   wear.push([cone(nk, Hd([0, -0.03, -0.022]), 0.06 + 0.008 * fat, 0.055 + 0.006 * fat), 0.02], [grown(stock, (x, y, z) => 0.0035 * fold(V.dot(V.sub([x, y, z], N), up) * 44 + 0.6 * Math.sin(Math.atan2(x - N[0], z - N[2]) * 2)), 0.005), 0.004]);
   if (o.jabot !== 0) { const jl = o.jabot?.len ?? 0.16, jw = o.jabot?.w ?? 0.034, pj = (b, w) => [...V.mad(snap(vest, on(shift * 0.5, b, 0.18)), Cz, 0.004), w]; wear.push([jabot([[...V.mad(V.mad(N, up, 0.03), Cz, 0.062), jw * 0.7], pj(H - 0.045, jw), pj(H - 0.045 - jl * 0.5, jw * 0.9), pj(H - 0.045 - jl, jw * 0.5)], Cz, Cx, { seed, rows: o.jabot?.rows ?? 5, deep: o.jabot?.deep ?? 0.02 }), 0.004]); }

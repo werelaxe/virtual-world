@@ -23,7 +23,7 @@
 import { drawSculpt, sculptFiles } from '../../../world/landmark/sculpt.js';
 import { statue } from '../../../world/landmark/ext/monuments/figures.js';
 import { H, R, STEPS, PIER, circle, platform, bell, core, table } from './catherine-monument/stone.js';
-import { CHAIN, LAMPS, LANTERN, lanterns, turnOf, chain, hoops, candelabrum } from './catherine-monument/garden.js';
+import { BED, CHAIN, LAMPS, LANTERN, lanterns, turnOf, chain, hoops, bed, candelabrum } from './catherine-monument/garden.js';
 import rumyantsev from './catherine-monument/sculpts/rumyantsev.far.js';
 import potemkin from './catherine-monument/sculpts/potemkin.far.js';
 import suvorov from './catherine-monument/sculpts/suvorov.far.js';
@@ -51,6 +51,7 @@ export const meta = {
   height: 13.8,
   nearTo: 80,
   midTo: 380,
+  seasons: [BED.pansies, BED.summer, BED.empty],
   // the memorial and the plain chain of the map on the platform, the plain lanterns where the candelabra stand
   clear: [{ x: 0, z: 0, r: 10.4, props: true, barriers: true }, ...LAMPS.map(([x, z]) => ({ x, z, r: 1.5, props: ['lamp'], barriers: false }))],
   flood: { color: '#FFE0B4', strength: 0.85 },
@@ -74,13 +75,15 @@ function materials(k) {
     paving: k.mat(K.stone, '#A79B93', { flood: 0.25 }),
     red: k.mat(K.stone, '#66564F', { flood: 0.4 }),
     redPolished: k.mat(K.polished, '#5A463E', { flood: 0.45 }),
-    dark: k.mat(K.polished, '#4F4B45', { flood: 0.5 }),
+    dark: k.mat(K.polished, '#47443F', { flood: 0.5 }),
     core: k.mat(K.polished, '#34383A', { flood: 0.5 }),
     grey: k.mat(K.stone, '#8D857D', { flood: 0.2 }),
-    bronze: k.mat(K.patina, '#5A6058', { flood: 0.65 }),
+    bronze: k.mat(K.patina, '#4C524B', { flood: 0.65 }),
     letters: k.mat(K.bronze, '#7B7C6C', { flood: 0.8 }),
     iron: k.mat(K.iron, '#26292A', { flood: 0.1 }),
     glass: k.mat(K.lamp, '#E4E2D6', { flood: 1 }),
+    earth: k.mat(K.stone, '#4A3E33', { flood: 0.25 }), leaf: k.mat(K.flat, '#46592F', { flood: 0.25 }), silver: k.mat(K.flat, '#9DAA9C', { flood: 0.3 }), wine: k.mat(K.flat, '#4B1C2A', { flood: 0.3 }),
+    crimson: k.mat(K.flat, '#8F1840', { flood: 0.3 }), lilac: k.mat(K.flat, '#9C80B6', { flood: 0.3 }), white: k.mat(K.flat, '#DAD6DC', { flood: 0.3 }),
   };
 }
 
@@ -110,6 +113,7 @@ export function build(k, env) {
   table(g, M);
   chain(g, M);
   hoops(g, M);
+  bed(g, M, env);
   for (const p of LAMPS) { g.push().at(p[0], 0, p[1]); candelabrum(g, M, turnOf(p)); g.pop(); }
   g.mat(M.bronze).ao(1);
   for (const q of NINE) draw(g, env, q, H.plate, q.az);

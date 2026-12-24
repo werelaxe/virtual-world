@@ -112,8 +112,8 @@ describe('what stands round them', () => {
   it('keeps the siskin eleven centimetres tall on its ledge in the wall, from the bridge as well', () => {
     for (const lod of ['near', 'mid']) {
       const g = siskin.build(k, env(lod, null)), b = g.bounds();
-      expect(b[4], lod).toBeGreaterThan(-1.0 + 0.1);
-      expect(b[4], lod).toBeLessThan(-1.0 + 0.12);
+      expect(b[4], lod).toBeGreaterThan(-1.0 + 0.12 + 0.1); // the bird lies on a turned stand of 12 cm
+      expect(b[4], lod).toBeLessThan(-1.0 + 0.12 + 0.12);
       expect(faults(g, g.nv, g.ni).bad, lod).toBe(0);
     }
   });

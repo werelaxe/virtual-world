@@ -165,17 +165,22 @@ export function wingPylon(g, k, Q, side, saint, env) {
   // the bronze saint, ≈ 4 m
   g.mat(Q.saint).flood(0.7);
   g.push().at(foot[0], foot[1], foot[2]);
-  // Vladimir is clay (scripts/monuments/saint-vladimir.js: 1.8 units a man, his plinth 0.085); he stands off the middle, so that the arm of his cross
-  // reaches over the frame of the niche and not past the pier
-  let done = null;
-  if (saint.clay) { g.push().at(0.28, 0.085 * SAINT, 0.1).scale(SAINT, SAINT, SAINT); done = drawSculpt(g, env, saint.clay, { height: 3.6, brown: true }); g.pop(); }
-  if (!done) g.withLod(g.near ? 'near' : 'mid', () => g.figure({ h: 3.9, ...saint, ...(g.near ? saint.near : null) }));
+  if (!claySaint(g, env, saint, SAINT)) g.withLod(g.near ? 'near' : 'mid', () => g.figure({ h: 3.9, ...saint, ...(g.near ? saint.near : null) }));
   g.pop();
   g.pop();
 }
 
-/** Metres of the city in one of the clay of a saint: 1.8 become 3.6 (our pier is 3.3 m wide, the figure has to fit). */
-const SAINT = 3.6 / 1.8;
+/** Metres of the city in one of the clay of a saint: 1.8 become 3.6 (our pier is 3.3 m wide, the figure has to fit); beside the doors the wall is narrower. */
+const SAINT = 3.6 / 1.8, DOOR_SAINT = 3.45 / 1.8;
+
+/** A saint of clay (scripts/monuments/saint-*.js: 1.8 units a man, y = 0 the top of a bronze plinth `plinth` high) on the floor of his niche, `at` metres off its middle; null until the file is there. */
+function claySaint(g, env, { clay, plinth, at }, s) {
+  if (!clay) return null;
+  g.push().at(at[0], plinth * s, at[1]).scale(s, s, s);
+  const done = drawSculpt(g, env, clay, { height: 1.8 * s, brown: true });
+  g.pop();
+  return done;
+}
 
 /** The coffers of a niche head: large rosettes in three rows, small ones in the gaps between them; `y` its springing, `z` the face of the wall. */
 function rosettes(g, { r, depth, y, z }) {
@@ -191,7 +196,7 @@ function rosettes(g, { r, depth, y, z }) {
 }
 
 /** The north portico: 6 x 4 columns, entablature on three sides, coffered ceiling, pediment, the doors. */
-export function northPortico(g, k, Q, colPart) {
+export function northPortico(g, k, Q, colPart, env) {
   const x0 = PX[0] - 1.35, x1 = PX[5] + 1.35, zf = PZ[0] + 0.85;
   // floor and front steps
   g.mat(Q.low).flood(0.7);
@@ -247,18 +252,20 @@ export function northPortico(g, k, Q, colPart) {
       for (let c = 0; c < 2; c++) for (let r = 0; r < 5; r++) g.relief({ w: 1.8, h: 1.25, x: (c - 0.5) * 2.3, y: 0.65 + r * 1.55, z: 0.26, figures: 3, seed: 31 + c * 5 + r, frame: 0 });
     }
     // two more bronze saints in niches either side of the doors: a slab before the wall with the hollow in it (a plain wall has no hole to look into)
+    // [S: photos of the portico]: Andrew the First-called (V. Demut-Malinovsky) on the left of the doors, John the Baptist (I. Martos) on the right
     for (const s of [-1, 1]) {
-      const x = s * 4.62;
+      const x = s * 4.68;
       let foot = [x, 1.8, 0.42];
-      if (g.near) { g.mat(Q.stone).flood(0.8); foot = nicheFront(g, k, { x, sw: 2.3, sh: 8.4, nw: 1.75, nh: 5.4, ny: 1.8, proj: 0.75, depth: 0.74 }); }
+      if (g.near) { g.mat(Q.stone).flood(0.8); foot = nicheFront(g, k, { x, sw: 2.5, sh: 8.4, nw: 2.05, nh: 5.4, ny: 1.8, proj: 0.75, depth: 0.74 }); }
       g.mat(Q.saint).flood(0.7);
       g.push().at(...foot);
-      // John the Baptist (I. Martos) with his thin cross, Andrew the First-Called (V. Demut-Malinovsky) before the beams of his: kit figures still
-      if (g.near && s > 0) for (const t of [-1, 1]) { g.push().at(0, 1.98, -0.16).rotZ(t * 33); g.box({ w: 0.2, h: 4.2, d: 0.13, y: -2.1 }); g.pop(); }
-      g.figure({
-        h: 3.6, pose: s < 0 ? 'blessing' : 'contrapposto', robe: 'long', cloak: s > 0 && !g.near, holdL: s < 0 ? { type: 'cross', h: 1.22 } : undefined,
-        ...(g.near ? { detail: 'high', face: s < 0 ? 'mature' : 'old', hair: s < 0 ? 'long' : 'balding', beard: s < 0 ? 'full' : 'long', moustache: true, mantle: { wrap: s < 0 ? 'diagonal' : 'toga', vol: 1.25, deep: 1.3, pull: 1 } } : { holdR: s > 0 ? 'staff' : undefined }),
-      });
+      if (!claySaint(g, env, DOOR_SAINTS[s < 0 ? 0 : 1], DOOR_SAINT)) {
+        if (g.near && s < 0) for (const t of [-1, 1]) { g.push().at(0, 1.98, -0.16).rotZ(t * 33); g.box({ w: 0.2, h: 4.2, d: 0.13, y: -2.1 }); g.pop(); }
+        g.figure({
+          h: 3.6, pose: s > 0 ? 'blessing' : 'contrapposto', robe: 'long', cloak: s < 0 && !g.near, holdL: s > 0 ? { type: 'cross', h: 1.22 } : undefined,
+          ...(g.near ? { detail: 'high', face: s > 0 ? 'mature' : 'old', hair: s > 0 ? 'long' : 'balding', beard: s > 0 ? 'full' : 'long', moustache: true, mantle: { wrap: s > 0 ? 'diagonal' : 'toga', vol: 1.25, deep: 1.3, pull: 1 } } : { holdR: s < 0 ? 'staff' : undefined }),
+        });
+      }
       g.pop();
     }
     g.pop();
@@ -781,10 +788,14 @@ export const KAZAN_FACING = 17;
 const FLOOD = { color: '#FFE2B8', strength: 0.8 }; // life.md §10.2: each column lit from its base, 3000 K (0.8: the pale Pudost stone washes out at 1)
 
 const SAINTS = [
-  { clay: 'kazan-vladimir', pose: 'blessing', robe: 'long', cloak: true, holdL: 'cross' }, // St Vladimir
-  // St Alexander Nevsky: a kit figure still; `near` is what only the near level carries
-  { pose: 'contrapposto', robe: 'short', cloak: true, helmet: true, holdR: 'sword', holdL: 'shield', near: { detail: 'high', armor: 'cuirass', boots: true, face: 'mature', hair: 'long', beard: 'short', moustache: true, cloak: { style: 'back', to: 0.04, deep: 1.4 } } },
+  // he stands off the middle, so that the arm of his cross reaches over the frame of the niche and not past the pier
+  { clay: 'kazan-vladimir', plinth: 0.085, at: [0.28, 0.1], pose: 'blessing', robe: 'long', cloak: true, holdL: 'cross' }, // St Vladimir
+  // St Alexander Nevsky; what stands after `at` is the kit figure that stands in until the clay has come, `near` what only its near level carries
+  { clay: 'kazan-alexander', plinth: 0.082, at: [-0.22, 0.1], pose: 'contrapposto', robe: 'short', cloak: true, helmet: true, holdR: 'sword', holdL: 'shield', near: { detail: 'high', armor: 'cuirass', boots: true, face: 'mature', hair: 'long', beard: 'short', moustache: true, cloak: { style: 'back', to: 0.04, deep: 1.4 } } },
 ];
+
+/** Beside the doors, from the left. */
+const DOOR_SAINTS = [{ clay: 'kazan-andrew', plinth: 0.066, at: [-0.02, 0.15] }, { clay: 'kazan-john', plinth: 0.074, at: [-0.02, 0.14] }];
 
 /** The Corinthian column of the colonnade and the portico, built once and stamped (null at the far level). */
 function columnPart(g, Q) {
@@ -796,7 +807,7 @@ function columnPart(g, Q) {
 }
 
 /** The files of the body (`sculpt.js`). */
-export const bodySculpts = (q) => sculptFiles(['kazan-vladimir'], q, (name) => new URL(`./sculpts/${name}.vws`, import.meta.url));
+export const bodySculpts = (q) => sculptFiles(['kazan-vladimir', 'kazan-alexander', 'kazan-andrew', 'kazan-john'], q, (name) => new URL(`./sculpts/${name}.vws`, import.meta.url));
 
 /** The cathedral: body, porticos, roofs, dome, and the pylons between the north portico and the wings. */
 export function buildBody(k, env) {
@@ -804,7 +815,7 @@ export function buildBody(k, env) {
   const Q = materials(k);
   const colPart = columnPart(g, Q);
   for (const side of [-1, 1]) wingPylon(g, k, Q, side, SAINTS[side < 0 ? 0 : 1], env);
-  northPortico(g, k, Q, colPart);
+  northPortico(g, k, Q, colPart, env);
   body(g, k, Q);
   roofs(g, k, Q);
   sidePorticos(g, k, Q);

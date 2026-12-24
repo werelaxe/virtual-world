@@ -15,13 +15,13 @@ import { marks } from '../../chariots/lib/keep.js';
 import { decodeSculpt } from '../../../src/world/landmark/sculptFormat.js';
 import { build, scaleOf } from '../catherine.js';
 
-const man = { near: 17600, lite: 7400, mid: 720, far: 92 }, T = 'Памятник Екатерине II', by = '(М. Микешин, М. Чижов, А. Опекушин, 1873)';
+const man = { near: 18600, lite: 7400, mid: 720, far: 92 }, T = 'Памятник Екатерине II', by = '(М. Микешин, М. Чижов, А. Опекушин, 1873)';
 /** part: [title, triangles, share of the head, share of a hand] */
 const PARTS = {
   catherine: [`${T}: императрица ${by}`, { near: 32500, lite: 13000, mid: 1500, far: 230 }, [0.2, 0.2, 0.13, 34], 0.03],
   rumyantsev: [`${T}: П. А. Румянцев-Задунайский`, man], potemkin: [`${T}: Г. А. Потёмкин-Таврический`, man], suvorov: [`${T}: А. В. Суворов`, man], bezborodko: [`${T}: А. А. Безбородко`, man], betskoy: [`${T}: И. И. Бецкой`, man],
-  chichagov: [`${T}: В. Я. Чичагов`, man], orlov: [`${T}: А. Г. Орлов-Чесменский`, { ...man, near: 18400 }], derzhavin: [`${T}: Г. Р. Державин`, man], dashkova: [`${T}: Е. Р. Дашкова`, { ...man, near: 18400 }],
-  bracket: [`${T}: кронштейн с аканфом, лента и капитель`, { near: 7000, lite: 3200, mid: 340, far: 48 }, null], swag: [`${T}: гирлянда между капителями`, { near: 3000, lite: 1500, mid: 180, far: 24 }, null], cartouche: [`${T}: картуш с вензелем и корона`, { near: 9000, lite: 4000, mid: 480, far: 70 }, null],
+  chichagov: [`${T}: В. Я. Чичагов`, man], orlov: [`${T}: А. Г. Орлов-Чесменский`, { ...man, near: 19000 }], derzhavin: [`${T}: Г. Р. Державин`, man], dashkova: [`${T}: Е. Р. Дашкова`, { ...man, near: 19000 }],
+  bracket: [`${T}: кронштейн с аканфом, лента и капитель`, { near: 5200, lite: 2600, mid: 340, far: 48 }, null], swag: [`${T}: гирлянда между капителями`, { near: 3000, lite: 1500, mid: 180, far: 24 }, null], cartouche: [`${T}: картуш с вензелем и корона`, { near: 8200, lite: 4000, mid: 480, far: 70 }, null],
 };
 const args = {}, names = []; for (const a of process.argv.slice(2)) { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] ?? true; else names.push(a); }
 const ROOT = resolve(import.meta.dirname, '../../..'), WORK = resolve(ROOT, String(args.work || '.cache/monuments')), OUT = resolve(ROOT, 'src/cities/spb/landmarks/catherine-monument/sculpts'), all = !args.cast && !args.pack;
