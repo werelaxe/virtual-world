@@ -11,9 +11,10 @@
  * the summer.
  */
 import { FEAT, REGION } from './model.js';
+import { dressUp } from './outfit.js';
 
 /** Floats per figure instance (the GPU record of render.js). */
-export const STRIDE = 36;
+export const STRIDE = 40;
 /** Floats per umbrella instance. */
 export const UMB_STRIDE = 8;
 
@@ -40,6 +41,9 @@ export const LAYOUT = Object.freeze({
   FADE: 18, // 0 .. 1 scale (draw-distance fade)
   LEAN: 19, // extra forward lean, radians
   COL: 20,
+  CLOTHES: 36, // cut + 16 * pattern + 256 * how far open (0..15); next: trousers + 8 * shoes + marks (outfit.js)
+  FACE: 38, // row of the head in the table of shapes.js
+  HAIRDO: 39, // row of the hair, -1 a shaven head
 });
 
 /** Arm poses (render.js `pedArm`). */
@@ -115,7 +119,8 @@ const OUTER = [
   [5, 22, H('#EDEBE4', '#E4E1D8')],
   [4, 2, H('#5A4030', '#4A3325')],
   [4, 5, H('#7A1E2B', '#C22A2A')],
-  [6, 12, H('#E8C21E', '#E58AAE', '#69A9DA', '#2E9C74', '#E8742A')],
+  // (the loud dye of a new raincoat beside the same colour washed out: a crowd is not a box of paints)
+  [6, 12, H('#E8C21E', '#E58AAE', '#69A9DA', '#2E9C74', '#E8742A', '#C4A95A', '#C694A4', '#86A4BA', '#5E8A78', '#B5714A')],
   [0, 3, H('#F2F2F0')], // the sailor stripe: white body, navy inner
 ];
 const TROUSERS = [
@@ -150,7 +155,7 @@ const SKIN = [
   [2, H('#7E5238')],
 ];
 const SHIRTS = H('#E9E8E3', '#A9C1DB', '#9EA2A6', '#1B1C1E', '#D8CBB5', '#E7C9CF', '#F2F2F0');
-const KNIT = H('#17181A', '#5F6267', '#1F2A44', '#7A1E2B', '#C79A2E', '#E4E1D8', '#C77F95', '#4E5240');
+const KNIT = H('#17181A', '#5F6267', '#1F2A44', '#7A1E2B', '#A98A45', '#D8D3C6', '#A97C8A', '#4E5240', '#2A2B2E', '#8A8D91');
 const CAPS = H('#151515', '#1F2A44', '#E4E1D8', '#B02A2A', '#5F6267');
 const SCARVES = H('#5F6267', '#17181A', '#7A1E2B', '#C8B391', '#1F2A44', '#8C6E4E', '#9E3D2C');
 const BAGS = [
@@ -176,7 +181,7 @@ const COURIER = [
   [10, hex('#21A038')],
   [10, hex('#2D7FE0')],
 ];
-const CHILD_BRIGHT = H('#E8742A', '#69A9DA', '#E58AAE', '#2E9C74', '#E8C21E', '#C22A2A', '#7B5AA6', '#3E5A80');
+const CHILD_BRIGHT = H('#D9763A', '#69A9DA', '#DC92AE', '#3F9474', '#DDBB3C', '#B5322F', '#7B5AA6', '#3E5A80', '#4F6D93', '#8E6BA0', '#2A3756');
 
 function pickW(rng, table, col = 0) {
   let total = 0;
@@ -307,7 +312,11 @@ export function makeLook(rng, kind, w, out, o, info) {
   } else flags |= rng.chance(elderly ? 0.75 : 0.93) || child || kind === KIND.STUDENT || kind === KIND.CADET ? FEAT.HAIR_SHORT : 0; // bald men, no bald boys
   if (!female && !child && rng.chance(elderly ? 0.2 : 0.14)) flags |= FEAT.BEARD;
   if (!child && rng.chance(elderly ? 0.5 : 0.12)) flags |= FEAT.GLASSES;
-  if (!child && w.sun > 0.5 && summer && rng.chance(kind === KIND.TOURIST ? 0.35 : 0.2)) flags |= FEAT.GLASSES; // sunglasses
+  let sun = false;
+  if (!child && w.sun > 0.5 && summer && rng.chance(kind === KIND.TOURIST ? 0.35 : 0.2)) {
+    flags |= FEAT.GLASSES;
+    sun = true;
+  }
   out[C + REGION.HAIR] = hair;
 
   // the outer layer
@@ -318,7 +327,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (elderly && rng.chance(0.4)) return pick(rng, H('#5A4030', '#C8B391', '#4A4D52', '#1F2A44', '#6B5A48'));
     let c = pickCol(rng, OUTER, summer ? 1 : 0);
     // tourists and students carry more colour
-    if (colourful && rng.chance(0.25)) c = pickCol(rng, [[1, 0, OUTER[8][2]]]);
+    if (colourful && rng.chance(0.14)) c = pickCol(rng, [[1, 0, OUTER[8][2]]]);
     return c;
   };
   let top = outerCol();
@@ -410,6 +419,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (female && rng.chance(0.18)) {
       // a skirt under the coat: dark tights
       thigh = shin = pick(rng, TIGHTS);
+      if (!(flags & FEAT.SKIRT) && hips === trousers) hips = thigh;
     }
     const hatP = frost ? 0.85 : cold ? 0.6 : 0.25;
     const hoodP = frost ? 0.3 : cold ? 0.2 : rain > 0.1 ? 0.25 : 0.04;
@@ -426,8 +436,12 @@ export function makeLook(rng, kind, w, out, o, info) {
     }
   }
   if (child) {
-    trousers = rng.chance(0.5) ? trousers : pick(rng, CHILD_BRIGHT);
-    if (!(flags & FEAT.SKIRT) && thigh !== skin) thigh = shin = trousers;
+    const plain = trousers;
+    trousers = rng.chance(0.72) ? trousers : pick(rng, CHILD_BRIGHT);
+    if (!(flags & FEAT.SKIRT) && thigh !== skin) {
+      thigh = shin = trousers;
+      if (hips === plain) hips = trousers;
+    }
   }
 
   // accessories: bags (life.md 6.3: a bag or backpack 70 %), phones, cups
@@ -626,6 +640,10 @@ export function makeLook(rng, kind, w, out, o, info) {
   out[o + L.COAT] = coat;
   out[o + L.BULK] = special && kind >= KIND.PETER && kind !== KIND.CADET ? 0.3 : bulk;
   out[o + L.ARMS] = right + 16 * left;
+  // the cut of the clothes, the face and the hair
+  out[o + L.CLOTHES] = -1;
+  out[o + L.CLOTHES + 1] = 0;
+  dressUp(out, o, { sun });
 
   // walking speed (life.md 6.3): commuters 1.4–1.6, tourists 0.8–1.1, elderly 0.8–1.0, with children 0.9–1.1
   let v;

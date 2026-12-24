@@ -21,6 +21,8 @@
  * ```
  */
 import { PeopleRenderer } from './people/render.js';
+import { shapeTable } from './people/shapes.js';
+import { clothSheet } from './people/cloth.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './people/look.js';
 import { Crowd } from './people/crowd.js';
 import { Places } from './people/places.js';
@@ -289,6 +291,13 @@ export default {
         gear.setCastShadows(v);
       }),
     );
+    // the heads, the hair and the folds of the people one meets (render.js), made off the main thread
+    const tables = () => ({ shapes: shapeTable(), cloth: clothSheet() });
+    const setTables = (t) => {
+      if (state === s) renderer.setTables(t);
+    };
+    if (ctx.workers && typeof ctx.workers.call === 'function') ctx.workers.call('people.tables', {}).then((t) => setTables(t || tables()), () => setTables(tables()));
+    else setTables(tables());
     // the meshes of the things people bring are built off the main thread; a kind needed before they arrive is
     // built on the spot
     if (ctx.workers && typeof ctx.workers.call === 'function') {

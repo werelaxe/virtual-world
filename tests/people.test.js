@@ -28,9 +28,10 @@ describe('figure geometry', () => {
     expect(figs[0].triangles).toBeGreaterThan(figs[1].triangles);
     expect(figs[1].triangles).toBeGreaterThan(figs[2].triangles);
     expect(figs[2].triangles).toBeGreaterThan(figs[3].triangles);
-    // the close level is drawn for the nearest few dozen people only (lodNear, a capped batch)
-    expect(figs[0].triangles).toBeLessThan(7350);
-    expect(figs[1].triangles).toBeLessThan(1700);
+    // levels 0 and 1 here are the figures on the boats, every hat and bag counted (the people of the streets have
+    // near.js there, with its own budget: people.near.test.js)
+    expect(figs[0].triangles).toBeLessThan(7500);
+    expect(figs[1].triangles).toBeLessThan(1900);
     expect(figs[2].triangles).toBeLessThan(300);
     expect(figs[3].triangles).toBeLessThan(100);
     for (const f of figs) {
@@ -101,8 +102,12 @@ describe('figure geometry', () => {
       // crown, dark band and peak: a few dozen triangles, shown only for the peaked cap
       expect(peaked).toBeGreaterThan(20);
       expect(peaked).toBeLessThan(l === 1 ? 160 : 60);
-      // the baseball cap alone has no piece here (the shader draws it as a beanie)
-      expect(visibleTriangles(f, FEAT.CAP) - plain).toBe(0);
+      // the baseball cap and the headscarf keep theirs a level longer; at level 2 the shader draws them as a beanie
+      for (const hat of [FEAT.CAP, FEAT.HEADSCARF]) {
+        const n = visibleTriangles(f, hat) - plain;
+        if (l === 1) expect(n).toBeGreaterThan(20);
+        else expect(n).toBe(0);
+      }
     }
   });
 

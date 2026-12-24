@@ -2,14 +2,20 @@
  * Drawing the people: one draw call per level of detail however many there are, plus umbrellas and soft
  * contact shadows.
  *
- * - four instanced figure meshes (model.js levels 0..3) sharing one vertex shader: it builds the
+ * - four instanced figure meshes (levels 0 and 1 near.js, 2 and 3 model.js) sharing one vertex shader: it builds the
  *   skeleton of every instance from its body (height, build, sex, age), poses it (walking, running,
  *   standing with weight shifts and a turning head, sitting; arm poses for phones, umbrellas, bags, flags)
  *   and moves each vertex with its bone; colours come from sixteen per-instance slots. Every person walks
- *   a little differently (stride, arm swing, posture, toe-out, hip sway: from the seed);
- * - the close and middle levels paint what geometry would waste triangles on, from the bone-local position
- *   in the fragment shader: eyes, brows, lips and nostrils (close only, faded out by 16 m), strands of hair,
- *   the quilting of down jackets and coats (a real bump: lit relief), zips, hems and cuffs, a faint weave;
+ *   a little differently (stride, arm swing and its lag, posture, toe-out, hip sway: from the seed); the
+ *   shoulders turn against the hips, the head stays level and the shoe bends at the ball of the foot;
+ * - the two near levels are one net for everybody: the head and the hair take their corners from a row of a table
+ *   (shapes.js, `uPedShape`: one fetch a corner), cloth over an elbow, a knee, a hip or a shoulder follows both bones,
+ *   and lies as close or as loose as the garment has it;
+ * - what geometry would waste triangles on is painted in the fragment shader (paint.js) from the place on the master
+ *   head and along the garment: eyes, brows, lips, stubble, blushes, strands of hair; the cut of the clothes (outfit.js:
+ *   plackets, zips, pockets, seams, ribbing, prints, checks, denim), and their folds from one sheet (cloth.js,
+ *   `uPedCloth`: the only texture read these levels add). The near levels are drawn once both tables have come from
+ *   the worker (`setTables`), a second or so after the start;
  * - one instanced umbrella (only the people holding one pay for it);
  * - one instanced soft shadow disc under every figure (a decal), which grounds the crowd at any distance.
  *
@@ -18,6 +24,13 @@
  * apply; the close level casts shadows into the sun's cascades when `castShadows` is on.
  */
 import {
+  ClampToEdgeWrapping,
+  DataTexture,
+  FloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NearestFilter,
+  RepeatWrapping,
   DynamicDrawUsage,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
@@ -34,14 +47,38 @@ import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
+import { buildPerson } from './near.js';
+import { SIZE_COL, CAP } from './shapes.js';
+import { CUT, LEGS, MARK } from './outfit.js';
+import { PERSON_FRAG_HEADER, PERSON_PAINT, PERSON_GLOSS } from './paint.js';
 import { STRIDE, UMB_STRIDE } from './look.js';
 import { BIKE, SCOOTER, ACT, DOVE_HOLD, PUSH_X, DOVE_UP } from './rig.js';
 
+/**
+ * What goes from the vertex to the fragment shader, packed: colour and place with the two coordinates along the cloth; flat: bone, region, bulk + 4 *
+ * quilted, seed | skin, cut | hair, pattern | mask, flags, long top + 2 * hips in the colour of the trousers, trousers + 8 * shoes | inner layer, open +
+ * 2 * painted lips | female, old, child, how far the eyes are open. The far levels carry the first two and the tag.
+ */
+const VARYINGS = (near) => /* glsl */ `
+varying vec4 vPedCu;
+varying vec4 vPedLu;
+flat varying vec4 vPedTag;
+flat varying vec4 vPedSk;
+#define vPedCol vPedCu.xyz
+#define vPedLoc vPedLu.xyz
+#define vPedUv vec2(vPedCu.w, vPedLu.w)
+#define vPedSkin vPedSk.xyz
+${near ? `flat varying vec4 vPedHa;
+flat varying vec4 vPedMF;
+flat varying vec4 vPedIn;
+flat varying vec4 vPedBody;
+#define vPedHair vPedHa.xyz
+#define vPedInner vPedIn.xyz` : ''}
+`;
+
 /** GLSL shared by the figure materials (colour, depth). */
-export const FIGURE_VERT_HEADER = /* glsl */ `
+const FIGURE_VERT_HEADER = /* glsl */ `
 attribute vec4 aInfo;
-attribute vec3 aMorph;
-attribute vec3 aHeavy;
 attribute vec4 iA;
 attribute vec4 iB;
 attribute vec4 iC;
@@ -51,13 +88,8 @@ attribute vec4 iF0;
 attribute vec4 iF1;
 attribute vec4 iF2;
 attribute vec4 iF3;
+attribute vec4 iG;
 uniform float uTime;
-varying vec3 vPedCol;
-varying vec3 vPedLoc;
-flat varying vec4 vPedTag;
-flat varying vec3 vPedSkin;
-flat varying vec3 vPedHair;
-flat varying vec3 vPedMF;
 
 mat3 pedRx(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 pedRy(float a) { float c = cos(a); float s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -117,8 +149,8 @@ vec4 pedFootPath(float p, float S, float D, float lift, float toe) {
 // sw: the walking swing of this arm (-1 back .. 1 forward), amp: its amplitude, t: time.
 // swl: the swing a moment earlier (the forearm lags the upper arm), eb: this person's resting elbow bend.
 vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float bulk, float eb) {
-  float abd0 = 0.07 + 0.1 * bulk;
-  vec4 swing = vec4(amp * sw + 0.03, eb + amp * 0.7 * max(0.0, swl) + run * 1.25, abd0 + 0.04 * amp * max(0.0, -sw), 0.1);
+  float abd0 = 0.05 + 0.075 * bulk;
+  vec4 swing = vec4(amp * sw + 0.03, eb + amp * (0.35 + 0.75 * max(0.0, swl)) + run * 1.25, abd0 + 0.04 * amp * max(0.0, -sw), 0.1);
   if (code == 1) return vec4(0.15, 2.1, 0.05, 0.25);             // phone in front of the chest
   if (code == 2) return vec4(1.15, 2.75, 0.2, 0.2);              // phone at the ear
   if (code == 3) return vec4(0.55, 1.05, -0.06, 0.0);            // umbrella
@@ -294,7 +326,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08 - low * 0.3;
   vec3 pelvisPos = vec3(sway, hipY, pelZ);
   mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
-  mat3 Rt = Rp * pedRy(-pelYaw * 1.6) * pedRz(-pelRoll * 1.4) * pedRx(lean);
+  // (the shoulders turn against the hips, some people's more than others')
+  float gTurn = 1.5 + 0.8 * fract(seed * 5.77);
+  mat3 Rt = Rp * pedRy(-pelYaw * gTurn) * pedRz(-pelRoll * 1.4) * pedRx(lean);
   vec3 waist = pelvisPos + Rp * vec3(0.0, ${SKEL.waist} * trunkS, 0.0);
   skirtA = vec3(0.0);
   sc = vec3(1.0);
@@ -341,7 +375,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     float look = iB.w + (1.0 - walk) * 0.12 * sin(t * 0.21);
     float code = mod(iD.z, 16.0);
     float down = (code > 0.5 && code < 1.5) ? 0.42 : 0.0;
-    float pitch = old * 0.17 - down + walk * 0.04 - sitW * 0.05;
+    // (nobody looks at the horizon: a little down, at the way ahead)
+    float pitch = old * 0.17 - down + walk * 0.03 - sitW * 0.05 - 0.02 - 0.09 * fract(seed * 23.1) * (1.0 - child);
     // the lips stay at the mouthpiece; the violinist's chin lies on the violin
     float roll = 0.0;
     if (act == ${ACT.SAX} || act == ${ACT.BRASS}) look = pitch = 0.0;
@@ -355,9 +390,12 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
       pitch = -0.1;
       roll = 0.17;
     }
-    R = Rt * pedRz(roll) * pedRy(look - pelYaw * 0.3) * pedRx(pitch - lean * 0.6);
+    // (the head stays steady over the turning, rolling chest)
+    R = Rt * pedRz(roll + 0.35 * pelRoll) * pedRy(look + pelYaw * (gTurn - 1.0) * 0.8) * pedRx(pitch - lean * 0.6);
     T = waist + Rt * vec3(0.0, ${SKEL.torso} * trunkS, 0.0);
-    sc = vec3(headS);
+    sc = vec3(headS * 1.055);
+    // (a little larger than measured and sunk into the collar by as much: a wide lens makes heads small and necks long)
+    T -= Rt * vec3(0.0, 0.016 * headS, 0.0);
     return;
   }
   if (bone == ${BONE.SKIRT}) {
@@ -416,6 +454,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     R = Rp * pedRz(splay) * pedRy(-side * (0.03 + 0.1 * fract(seed * 2.37))) * pedRx(pitch);
     T = knee + Rsh * vec3(0.0, -Ls, 0.0);
     sc = vec3(kH * (1.0 - 0.08 * child) * (1.0 - 0.06 * fem));
+    // how far the toes bend: they stay on the ground while the heel rises, and straighten in the air (poseCode)
+    float pedUp = max(0.0, -pitch);
+    skirtA.x = fp.w > 0.5 ? pedUp : pedUp * pedUp / 0.78;
     return;
   }
   // arms
@@ -424,9 +465,12 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float codeF = left ? floor(iD.z / 16.0) : mod(iD.z, 16.0);
   int code = int(codeF + 0.5);
   float opp = left ? fract(ph + 0.5) : fract(ph);
-  float sw = cos(6.2831853 * opp);
-  float swl = cos(6.2831853 * (opp - 0.07));
-  float amp = walk * mix((0.16 + 0.12 * min(spd, 2.0)) * gArm, 0.55, run);
+  // no metronome: the arm lingers behind or in front, and one arm swings more than the other
+  float gLag = 0.35 * (fract(seed * 31.7) - 0.5);
+  float swa = 6.2831853 * opp;
+  float sw = cos(swa + 0.22 * sin(swa) + gLag);
+  float swl = cos(swa - 0.5 + 0.22 * sin(swa - 0.5) + gLag);
+  float amp = walk * mix((0.14 + 0.12 * min(spd, 2.0)) * gArm * (1.0 + side * 0.5 * (fract(seed * 41.3) - 0.5)), 0.55, run);
   vec4 a = pedArm(code, sw, swl, amp, run, t, bulk, 0.1 + 0.16 * fract(seed * 11.3));
   // sitting: hands on the lap unless the pose says otherwise
   // (the upper arm a little forward, the forearm along the thigh: the hands rest on the lap, over the knees' half)
@@ -435,7 +479,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   // standing still: let the swinging arms hang
   // (each a little differently: a straight, stiff, identical hang reads as a row of dolls)
   float pedEb = fract(seed * 11.3);
-  if (code == 0) a = mix(vec4(0.02 + 0.06 * fract(seed * 5.71), 0.12 + 0.2 * pedEb, 0.06 + 0.1 * bulk, 0.08 + 0.1 * pedEb), a, max(walk, sitW));
+  float abd0s = 0.045 + 0.075 * bulk;
+  if (code == 0) a = mix(vec4(0.02 + 0.06 * fract(seed * 5.71), 0.14 + 0.2 * pedEb, abd0s, 0.08 + 0.1 * pedEb), a, max(walk, sitW));
   float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
   vec3 sh = waist + Rt * vec3(side * shX, ${SKEL.shoulderY} * trunkS, 0.0);
   // a hand that has somewhere to be: on the handlebars, on the knee of a low seat, on an instrument, a rod, a lead
@@ -510,20 +555,51 @@ vec3 pedFixed(int region, vec3 skin, vec3 hair, vec3 bag) {
 }
 `;
 
+/** The attributes of the two near levels and the table of the heads. */
+const NEAR_VERT_HEADER = /* glsl */ `
+attribute vec4 aMorph;
+attribute vec4 aHeavy;
+uniform highp sampler2D uPedShape;
+// a normal and a shade from one number (shapes.js packNormal)
+vec3 pedOct(float w, out float shade) {
+  float v = round(w);
+  float a = floor(v / 65536.0);
+  float b = floor((v - a * 65536.0) / 256.0);
+  shade = (v - a * 65536.0 - b * 256.0) / 255.0;
+  vec2 e = vec2(a, b) / 255.0 * 2.0 - 1.0;
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+  return n / max(length(n), 1e-4);
+}
+`;
+const vertHeader = (lod) => VARYINGS(lod < 2) + (lod < 2 ? NEAR_VERT_HEADER : 'attribute vec3 aMorph;\nattribute vec3 aHeavy;\n') + FIGURE_VERT_HEADER;
+
 /**
  * The body of the vertex extension: computes `transformed`, `objectNormal` and `vPedCol`.
  * @param {number} lod
  */
-function poseCode(lod) {
+function poseCode(lod, depth = false) {
+  const near = lod < 2;
   return /* glsl */ `
-  int pedBone = int(aInfo.x + 0.5);
+  ${
+    near
+      ? `// (packed: figureGeometry)
+  int pedPk = int(aInfo.x + 0.5);
+  int pedBone = pedPk & 15;
+  int pedRegion = (pedPk >> 4) & 31;
+  int pedMask = int(round(aInfo.y));
+  float pedAo = aInfo.z;
+  vec4 pedExt = vec4(aMorph.w, aHeavy.w, aInfo.w, float(pedPk >> 9) / 16383.0);`
+      : `int pedBone = int(aInfo.x + 0.5);
   int pedRegion = int(aInfo.y + 0.5);
   int pedMask = int(round(aInfo.z));
+  float pedAo = aInfo.w;`
+  }
   int pedFlags = int(round(iD.x));
   // the peaked cap is CAP and TRICORN together (model.js pieceShown): then neither the baseball cap nor the tricorn
   bool pedPeak = (pedFlags & ${FEAT.PEAKED}) == ${FEAT.PEAKED};
-  // further away the headscarf and the baseball cap are a knitted hat; the peaked cap has its own far shape
-  ${lod > 0 ? `if (!pedPeak && (pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
+  // from the third level on the headscarf and the baseball cap are a knitted hat; the peaked cap has its own far shape
+  ${lod > 1 ? `if (!pedPeak && (pedFlags & ${FEAT.HEADSCARF | FEAT.CAP}) != 0) pedFlags |= ${FEAT.BEANIE};` : ''}
   bool pedHidden = pedMask != 0 && (pedFlags & pedMask) == 0;
   if (pedMask == ${FEAT.PEAKED}) pedHidden = !pedPeak;
   else if (pedPeak && (pedMask == ${FEAT.CAP} || (pedMask & ${FEAT.TRICORN}) != 0)) pedHidden = true;
@@ -538,7 +614,64 @@ function poseCode(lod) {
   }
   // a headscarf covers all the hair
   ${lod < 3 ? `if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;` : ''}
-  vec3 pedP = position + aMorph * iC.z + aHeavy * clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
+  ${near ? `// the head and the hair: a corner of the table (shapes.js); a shaven head has no hair, clear glasses no dark panes
+  bool pedHead = pedBone == ${BONE.HEAD} && pedMask == 0;${depth ? `
+  // (fingers are finer than the shadow map: their shadow would only be scribbles on the hand itself)
+  if (pedBone >= ${BONE.HAND_L} && pedBone <= ${BONE.HAND_R} && pedMask == 0) pedHidden = true;` : ''}
+  bool pedStrand = pedHead && pedRegion == ${REGION.HAIR};
+  int pedMarks = int(iG.y + 0.5);
+  if (pedStrand && (iG.w < 0.0 || ((pedFlags & ${FEAT.HOOD}) != 0 && int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}))) pedHidden = true; // (long hair stays inside a hood)
+  if (pedMask == ${FEAT.GLASSES} && pedRegion == ${REGION.EYE} && (pedMarks & ${MARK.SUN}) == 0) pedHidden = true;` : ''}
+  vec3 pedTransformed = iA.xyz;
+  vec3 objectNormal = vec3(0.0, 1.0, 0.0);
+  vPedCu = vec4(0.0);
+  vPedLu = vec4(0.0);
+  vPedTag = vec4(0.0);
+  vPedSk = vec4(0.0);
+  ${near ? 'vPedHa = vPedMF = vPedIn = vPedBody = vec4(0.0);' : ''}
+  // (a corner that is not drawn costs nothing more)
+  if (!pedHidden) {
+  vec3 pedNor = normal;
+  float pedHv = clamp((iC.y - 1.0) / 0.35, 0.0, 1.0);
+  vec3 pedP = position + aMorph.xyz * iC.z + aHeavy.xyz * pedHv;
+  float pedShade = 1.0;
+  ${near ? `int pedCut = int(mod(iG.x, 16.0) + 0.5);
+  if (pedHead) {
+    int pedCol0 = int(aMorph.x + 0.5);
+    int pedRow = int(iG.z + 0.5);
+    if (pedStrand) {
+      bool pedHat = (pedFlags & ${FEAT.BEANIE | FEAT.CAP | FEAT.HOOD | FEAT.HEADSCARF | FEAT.TRICORN}) != 0 && (pedFlags & ${FEAT.COURT}) != ${FEAT.COURT};
+      vec4 pedTx = texelFetch(uPedShape, ivec2(pedCol0, int(iG.w + 0.5) + (pedHat ? 1 : 0)), 0);
+      vec3 pedSz = texelFetch(uPedShape, ivec2(${SIZE_COL}, pedRow), 0).xyz;
+      pedP = vec3(0.0, 0.183, -0.008) + (pedTx.xyz - vec3(0.0, 0.183, -0.008)) * pedSz;
+      pedNor = pedOct(pedTx.w, pedShade);
+      // long hair lies on the coat, however thick
+      float pedFl = length(pedP.xz);
+      pedP.xz *= 1.0 + 0.036 * iD.w * (1.0 - smoothstep(-0.03, 0.075, pedP.y)) / max(pedFl, 0.05);
+    } else {
+      vec4 pedTx = texelFetch(uPedShape, ivec2(pedCol0, pedRow), 0);
+      pedP = pedTx.xyz;
+      pedNor = pedOct(pedTx.w, pedShade);
+      // a full beard stands off the jaw
+      if ((pedFlags & ${FEAT.BEARD}) != 0) {
+        vec3 pedM = vec3(position.x, position.y - 0.183, -position.z - 0.008) * 1000.0;
+        float pedBd = (1.0 - smoothstep(-72.0, -48.0, pedM.y - 0.1 * pedM.z + 6.0)) * smoothstep(-128.0, -108.0, pedM.y) * smoothstep(-2.0, 24.0, pedM.z);
+        pedP += (pedNor * 0.8 + vec3(0.0, -0.4, 0.0)) * 0.012 * pedBd * smoothstep(0.55, 1.0, length(vec2(pedM.x / 24.0, (pedM.y + 72.5) / 11.0)));
+      }
+    }
+  }
+  if (pedMask == ${FEAT.COLLAR} && (pedCut == ${CUT.SHIRT} || pedCut == ${CUT.COAT} || pedCut == ${CUT.BLAZER} || pedCut == ${CUT.DENIM})) pedP += pedExt.xyz;
+  // the cloth over an arm or a leg: gone where the skin is bare, close on tights and narrow trousers, wide on wide ones
+  if (pedMask == 0 && pedBone >= ${BONE.THIGH_L} && pedBone <= ${BONE.FARM_R}) {
+    float pedSl = 0.0;
+    if (pedSlot(pedRegion) == iF0.x) pedSl = 1.0;
+    else if (pedRegion == ${REGION.THIGH} || pedRegion == ${REGION.SHIN}) {
+      int pedLg = pedMarks & 7;
+      float pedQ = fract(iE.y * 67.3);
+      pedSl = pedLg == ${LEGS.TIGHTS} ? 0.95 : pedLg == ${LEGS.JEANS} ? (0.2 + 0.7 * pedQ) * (0.45 + 0.55 * iC.z) : pedLg == ${LEGS.WIDE} ? -1.3 : pedLg == ${LEGS.SWEAT} ? 0.15 : 0.1;
+    }
+    pedP -= pedNor * pedExt.y * pedSl;
+  }` : ''}
   // under the peaked service cap the bun is worn low, at the nape (look.js serviceHair)
   if (pedPeak && pedMask == ${FEAT.HAIR_BUN}) pedP += vec3(0.0, -0.112, 0.018);
   // a jacket that covers the hips (the hips slot carries the top's colour and there is no coat tail): its hem
@@ -583,7 +716,7 @@ function poseCode(lod) {
     pedR = mat3(1.0);
     pedSc = vec3(pedKc);
   }
-  vec3 pedN = normalize(normal / pedSc);
+  vec3 pedN = normalize(pedNor / pedSc);
   vec3 pedLocal = pedP * pedSc;
   float pedSitW = pedSitOf(iB.z);
   ${
@@ -600,13 +733,13 @@ function poseCode(lod) {
   float pedQuilt = (iD.w > 0.6 && fract(iE.y * 5.31) < 0.62) ? 1.0 : 0.0;
   float pedInfl = 0.0;
   bool pedCloth = pedRegion == ${REGION.TOP} || pedRegion == ${REGION.INNER} || pedRegion == ${REGION.UARM} || pedRegion == ${REGION.FARM} || pedRegion == ${REGION.HIPS} || pedRegion == ${REGION.SKIRT};
-  if (pedCloth) pedInfl = 0.032 * iD.w + 0.012 * pedQuilt;
+  if (pedCloth) pedInfl = 0.028 * iD.w + 0.011 * pedQuilt;
   else if (pedRegion == ${REGION.THIGH} || pedRegion == ${REGION.SHIN}) pedInfl = 0.006 * iD.w;
   if (pedBone == ${BONE.TORSO} && pedMask != 0 && pedMask != ${FEAT.COLLAR}) {
     // straps, bags and the scarf's end lie on the clothes: they move out with them, along the body's normal
     // (a strap is a single face whose normal is the body's: over the shoulder it rises with the cloth)
-    float pedLay = (0.032 * iD.w + 0.012 * pedQuilt) * iC.x / 1.75;
-    if (pedRegion == ${REGION.STRAP}) pedLocal += normal * (pedLay + 0.002);
+    float pedLay = (0.028 * iD.w + 0.011 * pedQuilt) * iC.x / 1.75;
+    if (pedRegion == ${REGION.STRAP}) pedLocal += pedNor * (pedLay + ${near ? '0.009' : '0.002'});
     else {
       vec2 pedOut = vec2(pedP.x * 34.6, pedP.z * 69.4);
       pedOut /= max(length(pedOut), 1e-4);
@@ -614,7 +747,17 @@ function poseCode(lod) {
     }
   }
   if (pedBone == ${BONE.HEAD} || (pedMask != 0 && pedMask != ${FEAT.COLLAR} && pedMask != ${FEAT.SKIRT})) pedInfl = 0.0;
-  pedLocal += normal * pedInfl * iC.x / 1.75;
+  ${near ? `if (pedBone == ${BONE.TORSO} && pedMask == 0) pedInfl *= 1.0 - pedExt.y; // (the neck of the garment stays at the neck)
+  if (pedBone == ${BONE.FARM_L} || pedBone == ${BONE.FARM_R}) pedInfl *= 0.38 + 0.62 * smoothstep(-0.225, -0.13, position.y); // (and a padded sleeve is gathered at the wrist)
+  if (pedBone == ${BONE.FOOT_L} || pedBone == ${BONE.FOOT_R}) {
+    // the shoe bends at the ball of the foot
+    float pedTo = clamp((-0.088 - position.z) / 0.03, 0.0, 1.0) * pedSkirt.x;
+    vec3 pedBl = vec3(0.0, -0.062, -0.095) * pedSc;
+    mat3 pedTb = pedRx(pedTo);
+    pedLocal = pedBl + pedTb * (pedLocal - pedBl);
+    pedN = pedTb * pedN;
+  }` : ''}
+  pedLocal += pedNor * pedInfl * iC.x / 1.75;
   if (pedBone == ${BONE.SKIRT}) {
     // a sitter's coat or skirt lies along the thighs and falls from the knees over the shins
     if (pedSkirt.z < 0.0) {
@@ -661,6 +804,27 @@ function poseCode(lod) {
   vec3 pedBody = pedR * pedLocal + pedT;
   vec3 pedN0 = pedN;
   pedN = pedR * pedN;
+  ${near ? `if (pedMask == 0 && pedExt.x != 0.0 && pedBone >= ${BONE.THIGH_L} && pedBone != ${BONE.SKIRT}) {
+    // cloth over a joint follows both bones: where this corner would be on the other one (their frames differ by the length of a bone)
+    bool pedUp0 = pedExt.x > 0.0;
+    float pedSd = (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.SHIN_L} || pedBone == ${BONE.UARM_L} || pedBone == ${BONE.FARM_L}) ? -1.0 : 1.0;
+    int pedB2 = pedBone;
+    vec3 pedOf = vec3(0.0);
+    if (pedBone == ${BONE.UARM_L} || pedBone == ${BONE.UARM_R}) {
+      if (pedUp0) { pedB2 = ${BONE.TORSO}; pedOf = vec3(pedSd * (${SKEL.shoulderHalf} - 0.024 * iC.z + 0.025 * pedHv), ${SKEL.shoulderY}, 0.0); }
+      else { pedB2 = pedBone + 2; pedOf = vec3(0.0, ${SKEL.uarm}, 0.0); }
+    } else if (pedBone == ${BONE.FARM_L} || pedBone == ${BONE.FARM_R}) { pedB2 = pedBone - 2; pedOf = vec3(0.0, -${SKEL.uarm}, 0.0); }
+    else if (pedBone == ${BONE.THIGH_L} || pedBone == ${BONE.THIGH_R}) {
+      if (pedUp0) { pedB2 = ${BONE.PELVIS}; pedOf = vec3(pedSd * ${SKEL.hipHalf} * mix(1.0, 1.12, iC.z), 0.0, 0.0); }
+      else { pedB2 = pedBone + 2; pedOf = vec3(0.0, ${SKEL.thigh}, 0.0); }
+    } else if (pedBone == ${BONE.SHIN_L} || pedBone == ${BONE.SHIN_R}) { pedB2 = pedBone - 2; pedOf = vec3(0.0, -${SKEL.thigh}, 0.0); }
+    mat3 pedR2; vec3 pedT2; vec3 pedSc2; vec3 pedSk2;
+    pedPose(pedB2, pedP + pedOf, pedR2, pedT2, pedSc2, pedSk2);
+    vec3 pedL2 = (pedP + pedOf) * pedSc2 + pedNor * pedInfl * iC.x / 1.75;
+    pedBody = mix(pedBody, pedR2 * pedL2 + pedT2, abs(pedExt.x));
+    pedN = mix(pedN, pedR2 * normalize(pedNor / pedSc2), abs(pedExt.x));
+    pedN /= max(length(pedN), 1e-4);
+  }` : ''}
   if (pedMask == ${FEAT.HANDBAG} && pedSitW > 0.0) {
     // a sitter puts the bag held in the hand on the seat beside the left hip (the hand goes to the lap)
     float pedKs = smoothstep(0.35, 0.9, pedSitW);
@@ -671,13 +835,16 @@ function poseCode(lod) {
   }
   float pedFade = iE.z;
   mat3 pedYaw = pedRy(iA.w);
-  vec3 pedTransformed = pedHidden ? iA.xyz : iA.xyz + pedYaw * (pedBody * pedFade);
-  vec3 objectNormal = pedYaw * pedN;
+  pedTransformed = iA.xyz + pedYaw * (pedBody * pedFade);
+  objectNormal = pedYaw * pedN;
   // colour
   vec3 pedSkin = pedUnpack(iF0.x);
+  pedSkin = mix(vec3(dot(pedSkin, vec3(0.3, 0.55, 0.15))), pedSkin, 0.8) * vec3(1.0, 0.985, 0.985);
   vec3 pedHair = pedUnpack(iF0.y);
   vec3 pedBag = pedUnpack(iF2.w);
   int pedSlotR = (pedLong && pedRegion == ${REGION.HIPS}) ? ${REGION.THIGH} : pedRegion;
+  // (a sitter's hips look out between the coat and its tail turned along the thighs)
+  if ((pedFlags & ${FEAT.SKIRT}) != 0 && (pedRegion == ${REGION.HIPS} || (pedRegion == ${REGION.THIGH} && (pedBone == ${BONE.PELVIS} || position.y > -0.17)))) pedSlotR = ${REGION.SKIRT};
   ${
     lod === 3
       ? `// the far capsule has no hat pieces: its crown takes the colour of what is worn on the head (a peaked cap
@@ -685,27 +852,45 @@ function poseCode(lod) {
   if (pedRegion == ${REGION.HAIR} && (pedFlags & ${FEAT.BEANIE | FEAT.CAP | FEAT.HEADSCARF | FEAT.TRICORN}) != 0) pedSlotR = ${REGION.HAT};`
       : ''
   }
-  vec3 pedCol = pedRegion < 16 ? pedUnpack(pedSlot(pedSlotR)) : pedFixed(pedRegion, pedSkin, pedHair, pedBag);
+  ${near ? '' : `// a closed garment hides its inner layer (the slot holds the second colour of a print then: outfit.js)
+  {
+    int pedCt = int(mod(iG.x, 16.0) + 0.5);
+    if (pedRegion == ${REGION.INNER} && iG.x < 256.0 && pedCt != ${CUT.NONE} && pedCt != ${CUT.COAT} && pedCt != ${CUT.BLAZER}) pedSlotR = ${REGION.TOP};
+  }`}
+  vec3 pedCol = pedRegion < 16 ? (pedSlot(pedSlotR) == iF0.x ? pedSkin : pedUnpack(pedSlot(pedSlotR))) : pedFixed(pedRegion, pedSkin, pedHair, pedBag);
   // the shade of a jacket's hem is not there on a coat: its tail (the skirt piece) carries on below the waist
-  float pedAo = aInfo.w;
   if ((pedFlags & ${FEAT.SKIRT}) != 0 && pedBone == ${BONE.TORSO} && pedRegion == ${REGION.TOP} && pedMask == 0 && position.y < 0.0) pedAo = 1.0;
-  vPedCol = pedCol * pedAo;
+  // dyes in cloth are duller than their names, blues most of all under an open sky; skin less orange than its swatch
+  if (pedRegion < 16 && (pedFlags & ${FEAT.TRICORN}) == 0) {
+    float pedLu = dot(pedCol, vec3(0.2126, 0.7152, 0.0722));
+    float pedSat = pedRegion == ${REGION.HAIR} ? 0.9 : mix(0.82, 0.6, clamp((pedCol.b - pedCol.r) / max(pedCol.b, 0.02), 0.0, 1.0));
+    // (no two dye lots alike, and the older coat is the greyer one)
+    if (pedSlot(pedSlotR) != iF0.x) pedCol = mix(vec3(pedLu), pedCol, pedSat - 0.16 * fract(iE.y * 91.7)) * (0.9 + 0.2 * fract(iE.y * 53.3));
+  }
+  vPedCol = pedCol * pedAo * pedShade;
   vPedLoc = pedP;
   vPedTag = vec4(float(pedBone), float(pedRegion), iD.w + 4.0 * pedQuilt, iE.y);
   vPedSkin = pedSkin;
-  vPedHair = pedHair;
-  vPedMF = vec3(float(pedMask), float(pedFlags), pedLong ? 1.0 : 0.0);
+  ${near ? `if (pedHead && !pedStrand) vPedLoc = position; // the face is painted on the master head
+  // a sleeve and a trouser leg are one piece each: the lower half counts on in the frame of the upper one
+  if (pedMask == 0 && (pedBone == ${BONE.FARM_L} || pedBone == ${BONE.FARM_R})) vPedLu.y -= ${SKEL.uarm};
+  if (pedMask == 0 && (pedBone == ${BONE.SHIN_L} || pedBone == ${BONE.SHIN_R})) vPedLu.y -= ${SKEL.thigh};
+  vPedCu.w = pedMask == ${FEAT.COLLAR} ? 0.5 : pedExt.z;
+  vPedLu.w = pedMask == ${FEAT.COLLAR} ? 0.0 : pedExt.w;
+  vPedSk.w = float(pedCut);
+  vPedHa = vec4(pedHair, floor(mod(iG.x, 256.0) / 16.0));
+  float pedTr = pedLong || pedSlot(${REGION.HIPS}) == pedSlot(${REGION.THIGH}) ? 2.0 : 0.0;
+  vPedMF = vec4(float(pedMask), float(pedFlags), (pedLong ? 1.0 : 0.0) + pedTr, float(pedMarks & 63));
+  vPedIn = vec4(pedUnpack(iF0.w), floor(iG.x / 256.0) / 15.0 + ((pedMarks & ${MARK.LIPS}) != 0 ? 2.0 : 0.0));
+  // a blink every four to seven seconds
+  float pedBk = fract(uTime * (0.14 + 0.1 * fract(iE.y * 3.3)) + iE.y * 19.0) / 0.018;
+  vPedBody = vec4(iC.z, iE.x, iC.w, clamp(abs(pedBk - 1.0), 0.0, 1.0));` : ''}
+  }
 `;
 }
 
 /** Fragment declarations and helpers of the figure materials. */
 const FIGURE_FRAG_HEADER = /* glsl */ `
-varying vec3 vPedCol;
-varying vec3 vPedLoc;
-flat varying vec4 vPedTag;
-flat varying vec3 vPedSkin;
-flat varying vec3 vPedHair;
-flat varying vec3 vPedMF;
 
 // Bump from a height's screen derivatives turned into a slope per metre (so the relief does not grow with
 // distance); guarded against degenerate derivatives (a NaN here would black out the frame through bloom).
@@ -721,20 +906,45 @@ vec3 pedPerturb(vec3 dpx, vec3 dpy, vec3 n, vec2 g, float fd) {
 }
 `;
 
+/** Colour of the far levels, and the end of every level's colour. */
+const FIGURE_FRAG_LIFT = /* glsl */ `
+  {
+    // Black cloth is not black: worn wool, denim and leather send back 4-6 % of the light, and a black coat in the sun
+    // reads 20-27 of 255 in photographs, its folds visible. The dyes of look.js go down to 1 %: lift those, not skin.
+    // (the pattern of a sole or a seam can go below zero: exp of it would be a lamp on the shoe)
+    diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.0));
+    float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb += vec3(0.048, 0.048, 0.0495) * exp(-pl / 0.02) * (distance(vPedCol, vPedSkin) < 0.004 ? 0.0 : 1.0);
+  }
+`;
+const FIGURE_FRAG_FAR = /* glsl */ `
+  diffuseColor.rgb *= vPedCol;
+` + FIGURE_FRAG_LIFT;
+
 /**
- * Painted detail (see the header): `PED_DETAIL` 2 close (face, hair, cloth), 1 middle (cloth only), 0 none.
- * Works in the canonical bone frame of model.js: the head centre is (0, 0.18, -0.008), the eyes at
- * x = +-0.031, 0.0115 above it, the mouth 0.052 below.
+ * Painted detail of the two near levels (see the header): the person (paint.js), then what is particular: the costumes of life.md 6.5, knitted hats, the
+ * fur of a hood, the courier's cube. `PED_DETAIL` 2 close, 1 middle (no strands, no weave), 0 none.
  */
 const FIGURE_FRAG_DETAIL = /* glsl */ `
   diffuseColor.rgb *= vPedCol;
   float pedBumpH = 0.0;
-#if PED_DETAIL > 0
+  // half of the people have the folds the other way round
+  float pedFlip = 1.0;
+  vec2 pedCuv = vPedUv;
+  {
+    int pb = int(vPedTag.x + 0.5);
+    if (fract(vPedTag.w * 97.3) < 0.5 && (pb == ${BONE.TORSO} || pb == ${BONE.SKIRT})) {
+      pedCuv.x = 1.0 - pedCuv.x;
+      pedFlip = -1.0;
+    }
+  }
+  vec4 pedFold = texture2D(uPedCloth, pedCuv);
   {
     int pb = int(vPedTag.x + 0.5);
     int pr = int(vPedTag.y + 0.5);
     int pmask = int(vPedMF.x + 0.5);
     int pflags = int(vPedMF.y + 0.5);
+    float seed = vPedTag.w;
     float quilt = step(2.0, vPedTag.z);
     float bulk = vPedTag.z - 4.0 * quilt;
     vec3 q = vPedLoc;
@@ -748,84 +958,13 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     int costume = (pflags & ${FEAT.PEAKED}) == ${FEAT.TRICORN} ? ((pflags & ${FEAT.WIG}) != 0 ? 3 : (pflags & ${FEAT.BEANIE}) != 0 ? 2 : 1) : 0;
     const vec3 PED_GOLD = vec3(0.62, 0.38, 0.07);
     bool cloth = pr == ${REGION.TOP} || pr == ${REGION.UARM} || pr == ${REGION.FARM} || pr == ${REGION.HIPS} || pr == ${REGION.SKIRT};
-    if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN}) {
-      float dy = q.y - 0.18;
-      float ax = abs(q.x);
-      float fr = 1.0 - smoothstep(-0.07, -0.035, q.z);
-      // living skin: warmer cheeks, nose, lips and ears, a little shade under the jaw
-      vec2 ck = vec2((ax - 0.04) / 0.022, (dy + 0.024) / 0.02);
-      vec2 nk = vec2(q.x / 0.011, (dy + 0.014) / 0.02);
-      float ear = smoothstep(0.066, 0.076, ax) * (1.0 - smoothstep(0.018, 0.04, abs(dy + 0.006)));
-      float warm = clamp(0.75 * exp(-dot(ck, ck)) * fr + 0.55 * exp(-dot(nk, nk)) * fr + 0.45 * ear, 0.0, 1.0);
-      col *= mix(vec3(1.0), vec3(1.06, 0.9, 0.86), warm * midK);
-      col *= 1.0 - 0.12 * (1.0 - smoothstep(-0.1, -0.07, dy)) * midK;
-      // the features seen from afar: eye sockets, the line of the brows and the mouth as soft shadows, as
-      // broad as a pixel at least (the close level paints them sharp below)
-      float farF = (1.0 - nearK) * midK * fr;
-      if (farF > 0.0) {
-        float pw = 0.35 * px;
-        vec2 ee = vec2((ax - 0.031) / (0.0125 + pw), (dy - 0.0115) / (0.0055 + pw));
-        float eyeF = (1.0 - smoothstep(0.3, 1.0, dot(ee, ee))) * min(1.0, 0.0075 / max(pw, 0.0075));
-        vec2 bb = vec2((ax - 0.032) / (0.017 + pw), (dy - 0.029) / (0.0035 + pw));
-        float browF = (1.0 - smoothstep(0.3, 1.0, dot(bb, bb))) * min(1.0, 0.005 / max(pw, 0.005));
-        vec2 mm = vec2(q.x / (0.016 + pw), (dy + 0.052) / (0.0035 + pw));
-        float mouthF = (1.0 - smoothstep(0.3, 1.0, dot(mm, mm))) * min(1.0, 0.005 / max(pw, 0.005));
-        col *= 1.0 - farF * (0.62 * eyeF + 0.32 * mouthF);
-        col = mix(col, vPedHair * 0.4, farF * 0.6 * browF);
-      }
-    }
+` + PERSON_PAINT + /* glsl */ `
 #if PED_DETAIL > 1
-    if (pb == ${BONE.HEAD} && pr == ${REGION.SKIN} && q.z < -0.05 && nearK > 0.0) {
-      float dy = q.y - 0.18;
-      float ax = abs(q.x);
-      // eyes: a dark almond, the iris darkest, the whites barely lighter than the shaded skin
-      vec2 e = vec2((ax - 0.031) / 0.0105, (dy - 0.0115) / 0.005);
-      float eye = 1.0 - smoothstep(0.7, 1.0, dot(e, e));
-      vec2 ir = vec2((ax - 0.0305) / 0.0053, (dy - 0.011) / 0.0055);
-      float iris = 1.0 - smoothstep(0.5, 1.0, dot(ir, ir));
-      vec3 eyeCol = mix(vec3(0.42, 0.4, 0.38) * (0.4 + dot(vPedSkin, vec3(0.3, 0.5, 0.2))), vec3(0.025, 0.018, 0.014), iris);
-      // the upper lid: a dark line over the eye, and a soft shadow of the lid fold above it
-      float lid = (1.0 - smoothstep(0.0011, 0.0021 + px, abs(dy - 0.0115 - 0.0046 * (1.0 - min(e.x * e.x, 1.0))))) * (1.0 - smoothstep(0.9, 1.15, abs(e.x)));
-      vec2 fo = vec2((ax - 0.031) / 0.014, (dy - 0.0185) / 0.004);
-      float fold = 1.0 - smoothstep(0.3, 1.0, dot(fo, fo));
-      col = mix(col, eyeCol, eye * nearK);
-      col *= 1.0 - (0.55 * lid + 0.12 * fold) * nearK;
-      // brows: hair colour, darker, arched, thinning towards the temples
-      float bx = (ax - 0.032) / 0.018;
-      float by = dy - 0.0305 - 0.0045 * (1.0 - bx * bx);
-      float brow = (1.0 - smoothstep(0.7, 1.0, abs(bx))) * (1.0 - smoothstep(0.0013 + 0.0007 * (1.0 - bx), 0.0032 + px, abs(by)));
-      col = mix(col, vPedHair * 0.5, brow * 0.85 * nearK);
-      // lips: the upper one darker, the lower one catching the light, and the line between them
-      vec2 lp = vec2(q.x / 0.019, (dy + 0.0525) / 0.0062);
-      float lip = 1.0 - smoothstep(0.55, 1.0, dot(lp, lp));
-      col *= mix(vec3(1.0), dy > -0.052 ? vec3(0.78, 0.55, 0.52) : vec3(0.88, 0.66, 0.62), lip * nearK);
-      col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.0005, 0.0013 + px, abs(dy + 0.052))) * (1.0 - smoothstep(0.014, 0.018, ax));
+    if (costume > 0 && costume < 3 && pb == ${BONE.HEAD} && pr == ${REGION.SKIN} && q.z < -0.05) {
       // the moustache of "Peter I" and of the hussar, turned up at the ends
-      if (costume == 1 || costume == 2) {
-        float mx = ax / 0.026;
-        float my = dy + 0.0415 - 0.006 * mx * mx;
-        col = mix(col, vPedHair * 0.45, (1.0 - smoothstep(0.8, 1.0, mx)) * (1.0 - smoothstep(0.0032 * (1.25 - 0.8 * mx), 0.0032 * (1.25 - 0.8 * mx) + px, abs(my))) * nearK);
-      }
-      // nostrils
-      vec2 ns = vec2((ax - 0.0075) / 0.0035, (dy + 0.0285) / 0.0022);
-      col *= 1.0 - 0.45 * nearK * (1.0 - smoothstep(0.4, 1.0, dot(ns, ns)));
-    }
-    if (pr == ${REGION.HAIR} && pmask != ${FEAT.BEARD}) {
-      // strands radiating from the whorl of the crown (a little behind the top): up and back from the hairline
-      // of the forehead, down at the sides and the nape; a little wavy
-      vec2 hq = q.xz - vec2(0.0, 0.022);
-      if (dot(hq, hq) > 1e-8) {
-        float ang = atan(hq.x, hq.y);
-        float st = sin(ang * 55.0 + sin(q.y * 70.0 + ang * 3.0) * 1.6);
-        float st2 = sin(ang * 131.0 - q.y * 40.0);
-        col *= mix(1.0, 0.9 + 0.08 * st + 0.04 * st2, max(nearK, 0.35 * midK));
-      }
-      // a parting: scalp showing along a fine line from the forehead back towards the crown (on one side, or in
-      // the middle for some long hair)
-      float sd = vPedTag.w * 7.31;
-      float pp = (pmask == ${FEAT.HAIR_SHORT} ? 0.022 : fract(sd) < 0.4 ? 0.0 : 0.02) * (fract(sd * 3.1) < 0.5 ? 1.0 : -1.0);
-      float part = (1.0 - smoothstep(0.0008, 0.0018 + px, abs(q.x - pp))) * smoothstep(0.05, 0.075, q.y - 0.18) * (1.0 - smoothstep(-0.01, 0.03, q.z)) * step(fract(sd * 1.7), 0.7);
-      col = mix(col, vPedSkin * 0.7, part * 0.75 * nearK);
+      float mx = abs(q.x) / 0.028;
+      float my = q.y - 0.183 + 0.0585 - 0.006 * mx * mx;
+      col = mix(col, vPedHair * 0.45, (1.0 - smoothstep(0.8, 1.0, mx)) * (1.0 - smoothstep(0.004 * (1.25 - 0.8 * mx), 0.004 * (1.25 - 0.8 * mx) + px, abs(my))) * nearK);
     }
     if (pmask == ${FEAT.SHAKO} && pr == ${REGION.HAT}) {
       // the shako: a gold band at the top, white cords hung across the front and a gold badge
@@ -873,41 +1012,25 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
       float dot0 = 1.0 - smoothstep(0.03, 0.03 + w, r);
       col = mix(col, col * 0.22, (ring + dot0) * midK * step(0.0, c.z + 0.19));
     }
-    // the open front of a down jacket keeps the relief of its edges (no seam of the bump at the border)
-    bool innerQ = pr == ${REGION.INNER} && quilt > 0.5;
-    if ((cloth || innerQ || (costume == 2 && pr == ${REGION.INNER})) && midK > 0.0) {
-      // the weave and the slack of cloth: a faint, irregular variation
-      col *= 1.0 + 0.035 * midK * sin(q.x * 37.0 + q.y * 23.0) * sin(q.z * 41.0 - q.y * 19.0);
-      if (quilt > 0.5) {
-        // down jackets and coats: puffed bands round the body and the sleeves, darker in the seams
-        float qb = fract(q.y / 0.085 + 0.3);
-        float puff = pow(max(sin(qb * 3.14159265), 0.0), 0.55);
-        pedBumpH = 0.006 * puff * midK;
-        if (cloth) col *= mix(0.72, 1.04, mix(1.0, puff, midK));
-      } else if (pb == ${BONE.TORSO} && pr == ${REGION.TOP} && bulk > 0.2 && q.z < -0.03) {
-        // the zip or the buttoned edge of a jacket or a coat down the middle of the front
-        float zl = 1.0 - smoothstep(0.0015, 0.0035, abs(q.x));
-        col *= 1.0 - 0.35 * zl * midK;
-        pedBumpH = -0.002 * zl * midK;
-      }
-      // the hem of a jacket and the cuffs of long sleeves; a coat (its tail is the skirt piece) has its hem
-      // lower down, so the waist shows no step of tone
-      if (pb == ${BONE.TORSO} && pr == ${REGION.TOP} && (pflags & ${FEAT.SKIRT}) == 0 && q.y < (vPedMF.z > 0.5 ? -0.168 : -0.05)) col *= mix(1.0, 0.88, midK);
+    if (costume > 0 && cloth && midK > 0.0) {
       if (pb == ${BONE.FARM_L} || pb == ${BONE.FARM_R}) {
-        float sleeve = step(0.06, length(vPedCol - vPedSkin));
-        float cuff = (1.0 - smoothstep(-0.236, -0.228, q.y)) * sleeve;
-        col *= 1.0 - 0.16 * cuff * midK;
-        pedBumpH += 0.0025 * cuff * midK;
+        float fy = q.y + ${SKEL.uarm}; // down the forearm
         // the wide cuffs of the costumes: red for "Peter I", blue under a gold chevron for the hussar, a pair of
         // gold braids for the courtier
+        float sleeve = step(0.06, length(vPedCol - vPedSkin));
         if (costume > 0) {
-          float cuffK = (1.0 - smoothstep(-0.142, -0.138, q.y)) * sleeve;
+          float cuffK = (1.0 - smoothstep(-0.142, -0.138, fy)) * sleeve;
           if (costume == 1) col = mix(col, vec3(0.366, 0.016, 0.025), cuffK);
           else if (costume == 2) {
             col = mix(col, vec3(0.018, 0.045, 0.16), cuffK);
-            col = mix(col, PED_GOLD, (1.0 - smoothstep(0.004, 0.004 + px, abs(q.y + 0.13 + 0.5 * abs(q.x)))) * sleeve * midK);
-          } else col = mix(col, PED_GOLD, (1.0 - smoothstep(0.0045, 0.0045 + px, min(abs(q.y + 0.142), abs(q.y + 0.2)))) * cuffK * midK);
+            col = mix(col, PED_GOLD, (1.0 - smoothstep(0.004, 0.004 + px, abs(fy + 0.13 + 0.5 * abs(q.x)))) * sleeve * midK);
+          } else col = mix(col, PED_GOLD, (1.0 - smoothstep(0.0045, 0.0045 + px, min(abs(fy + 0.142), abs(fy + 0.2)))) * cuffK * midK);
         }
+      }
+      // the waistcoat or the shirt between the edges of the coat
+      if (costume != 2 && pb == ${BONE.TORSO} && pr == ${REGION.TOP} && pmask == 0 && q.z < -0.02) {
+        float eg = max(0.0, (q.y - 0.17) * 0.36);
+        if (eg > 0.0) col = mix(col, vPedInner * (0.75 + 0.25 * smoothstep(eg, 0.0, abs(q.x))), 1.0 - smoothstep(eg, eg + 0.002 + px, abs(q.x)));
       }
       if (costume > 0 && midK > 0.0) {
         float edge = max(0.0, (q.y - 0.17) * 0.36);
@@ -951,16 +1074,7 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     }
     diffuseColor.rgb = col;
   }
-#endif
-  {
-    // Black cloth is not black: worn wool, denim and leather send back 4-6 % of the light, and a black coat in the sun
-    // reads 20-27 of 255 in photographs, its folds visible. The dyes of look.js go down to 1 %: lift those, not skin.
-    // (the pattern of a sole or a seam can go below zero: exp of it would be a lamp on the shoe)
-    diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.0));
-    float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    diffuseColor.rgb += vec3(0.048, 0.048, 0.0495) * exp(-pl / 0.02) * (distance(vPedCol, vPedSkin) < 0.004 ? 0.0 : 1.0);
-  }
-`;
+` + FIGURE_FRAG_LIFT;
 
 /** Skin catches light softly: warmer, lighter shade (light scattered under the skin). After the lights. */
 const FIGURE_FRAG_SKIN = /* glsl */ `
@@ -968,7 +1082,7 @@ const FIGURE_FRAG_SKIN = /* glsl */ `
   {
     int ps = int(vPedTag.y + 0.5);
     if (ps == ${REGION.SKIN} || (ps == ${REGION.HANDS} && length(vPedCol - vPedSkin) < 0.06)) {
-      reflectedLight.indirectDiffuse *= vec3(1.22, 1.07, 0.97);
+      reflectedLight.indirectDiffuse *= vec3(1.17, 1.07, 0.99);
       reflectedLight.directDiffuse *= vec3(1.02, 0.99, 0.97);
     } else {
       // the nap of dark cloth catches the sky at the turn of a sleeve: its outline and folds stand off the black
@@ -989,22 +1103,26 @@ const FIGURE_FRAG_BUMP = /* glsl */ `
     vec2 pslope = vec2(dFdx(pedBumpH) * inversesqrt(max(dot(pdx, pdx), 1e-16)), dFdy(pedBumpH) * inversesqrt(max(dot(pdy, pdy), 1e-16)));
     pslope = clamp(pslope, vec2(-1.5), vec2(1.5));
     normal = pedPerturb(pdx, pdy, normal, pslope, faceDirection);
+    normal = pedBend(normal, -vViewPosition, vPedUv, clamp(pedSlope, vec2(-1.6), vec2(1.6)), faceDirection);
   }
 #endif
 `;
 
 function figureExtension(lod, uniforms) {
+  const near = lod < 2;
   return {
     id: 'vw-people-' + lod,
     uniforms,
     defines: { PED_DETAIL: lod === 0 ? 2 : lod === 1 ? 1 : 0 },
-    vertexHeader: FIGURE_VERT_HEADER,
+    vertexHeader: vertHeader(lod),
     vertex: {
       beginnormal_vertex: { replace: poseCode(lod) },
       begin_vertex: { replace: 'vec3 transformed = pedTransformed;' },
     },
-    fragmentHeader: FIGURE_FRAG_HEADER,
-    fragment: { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP, lights_fragment_end: FIGURE_FRAG_SKIN },
+    fragmentHeader: VARYINGS(near) + (near ? FIGURE_FRAG_HEADER + PERSON_FRAG_HEADER : ''),
+    fragment: near
+      ? { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP, lights_fragment_end: FIGURE_FRAG_SKIN + PERSON_GLOSS }
+      : { color_fragment: FIGURE_FRAG_FAR },
   };
 }
 
@@ -1013,11 +1131,38 @@ function depthExtension(lod, uniforms) {
   return {
     id: 'vw-people-depth-' + lod,
     uniforms,
-    vertexHeader: FIGURE_VERT_HEADER,
+    vertexHeader: vertHeader(lod),
     vertex: {
-      begin_vertex: { replace: poseCode(lod) + '\n  vec3 transformed = pedTransformed;' },
+      begin_vertex: { replace: poseCode(lod, true) + '\n  vec3 transformed = pedTransformed;' },
     },
   };
+}
+
+/**
+ * The two near levels carry more per corner than sixteen attributes hold one by one: bone, region and the place down the cloth in one exact number, the
+ * share of the second bone and the slack of the cloth beside the two shapes of the body (a folded collar has the way of its edge there).
+ */
+function packNear(fig) {
+  const n = fig.vertices;
+  const info = new Float32Array(n * 4);
+  const morph = new Float32Array(n * 4);
+  const heavy = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const E = fig.ext;
+    const collar = fig.info[o + 2] === FEAT.COLLAR;
+    info[o] = fig.info[o] + 16 * fig.info[o + 1] + (collar ? 0 : 512 * Math.round(Math.min(1, Math.max(0, E[o + 3])) * 16383));
+    info[o + 1] = fig.info[o + 2];
+    info[o + 2] = fig.info[o + 3];
+    info[o + 3] = collar ? E[o + 3] : E[o + 2];
+    for (let k = 0; k < 3; k++) {
+      morph[o + k] = fig.morph[i * 3 + k];
+      heavy[o + k] = fig.heavy[i * 3 + k];
+    }
+    morph[o + 3] = collar ? E[o + 1] : E[o];
+    heavy[o + 3] = collar ? E[o + 2] : E[o + 1];
+  }
+  return { index: fig.index, position: fig.position, normal: fig.normal, info, morph, heavy, size: 4 };
 }
 
 /** Geometry with the instanced, interleaved per-figure attributes. */
@@ -1027,12 +1172,12 @@ function figureGeometry(fig, capacity) {
   g.setAttribute('position', new BufferAttribute(fig.position, 3));
   g.setAttribute('normal', new BufferAttribute(fig.normal, 3));
   g.setAttribute('aInfo', new BufferAttribute(fig.info, 4));
-  g.setAttribute('aMorph', new BufferAttribute(fig.morph, 3));
-  g.setAttribute('aHeavy', new BufferAttribute(fig.heavy, 3));
+  g.setAttribute('aMorph', new BufferAttribute(fig.morph, fig.size || 3));
+  g.setAttribute('aHeavy', new BufferAttribute(fig.heavy, fig.size || 3));
   const data = new Float32Array(capacity * STRIDE);
   const buf = new InstancedInterleavedBuffer(data, STRIDE, 1);
   buf.setUsage(DynamicDrawUsage);
-  const names = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF0', 'iF1', 'iF2', 'iF3'];
+  const names = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF0', 'iF1', 'iF2', 'iF3', 'iG'];
   names.forEach((n, k) => g.setAttribute(n, new InterleavedBufferAttribute(buf, 4, k * 4)));
   g.instanceCount = 0;
   return { geometry: g, buffer: buf, data };
@@ -1042,9 +1187,12 @@ function figureGeometry(fig, capacity) {
 class FigureLod {
   constructor(lod, capacity, uniforms, scene) {
     this.lod = lod;
-    this.fig = buildFigure(lod);
-    this.triangles = this.fig.triangles;
+    const fig = lod < 2 ? buildPerson(lod) : buildFigure(lod);
+    this.triangles = fig.triangles;
+    this.fig = lod < 2 ? packNear(fig) : fig;
     this.capacity = capacity;
+    /** The two near levels wait for the table of the heads (`PeopleRenderer.setTables`). */
+    this.ready = lod > 1;
     const { geometry, buffer, data } = figureGeometry(this.fig, capacity);
     this.geometry = geometry;
     this.buffer = buffer;
@@ -1091,7 +1239,7 @@ class FigureLod {
   commit() {
     const n = this.count;
     this.geometry.instanceCount = n;
-    this.mesh.visible = n > 0;
+    this.mesh.visible = n > 0 && this.ready;
     if (n > 0) {
       this.buffer.clearUpdateRanges();
       this.buffer.addUpdateRange(0, n * STRIDE);
@@ -1282,11 +1430,41 @@ export class PeopleRenderer {
    * @param {number} [capacity]
    */
   constructor(scene, uniforms, capacity = 256) {
-    const u = { uTime: uniforms.uTime };
+    const flat = new DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1);
+    flat.needsUpdate = true;
+    const u = { uTime: uniforms.uTime, uPedShape: { value: flat }, uPedCloth: { value: flat } };
+    this.uniforms = u;
     /** @type {FigureLod[]} */
     this.lods = [0, 1, 2, 3].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));
     this.umbrellas = new Umbrellas(64, u, scene);
     this.shadows = new Shadows(capacity, scene);
+  }
+
+  /**
+   * The heads, the hair and the folds of the near levels (worker task `people.tables`).
+   * @param {{shapes: {data: Float32Array, width: number, height: number}, cloth?: {data: Uint8Array, size: number}}} t
+   */
+  setTables(t) {
+    const u = this.uniforms;
+    const old = [u.uPedShape.value, u.uPedCloth.value];
+    const shape = new DataTexture(t.shapes.data, t.shapes.width, t.shapes.height, undefined, FloatType);
+    shape.minFilter = shape.magFilter = NearestFilter;
+    shape.generateMipmaps = false;
+    shape.needsUpdate = true;
+    u.uPedShape.value = shape;
+    if (t.cloth) {
+      const c = new DataTexture(t.cloth.data, t.cloth.size, t.cloth.size);
+      c.wrapS = RepeatWrapping;
+      c.wrapT = ClampToEdgeWrapping;
+      c.magFilter = LinearFilter;
+      c.minFilter = LinearMipmapLinearFilter;
+      c.generateMipmaps = true;
+      c.anisotropy = 4;
+      c.needsUpdate = true;
+      u.uPedCloth.value = c;
+    }
+    for (const x of old) if (x !== u.uPedShape.value && x !== u.uPedCloth.value) x.dispose();
+    for (const l of this.lods) l.ready = true;
   }
 
   /** Cast shadows from the close level (costs one draw call per shadow cascade). */
@@ -1324,6 +1502,8 @@ export class PeopleRenderer {
   }
 
   dispose() {
+    this.uniforms.uPedShape.value.dispose();
+    this.uniforms.uPedCloth.value.dispose();
     for (const l of this.lods) l.dispose();
     this.umbrellas.dispose();
     this.shadows.dispose();

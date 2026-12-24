@@ -9,6 +9,7 @@
 import { LAYOUT, ARM, KIND, hex } from './look.js';
 import { FEAT, REGION } from './model.js';
 import { ACT } from './rig.js';
+import { dressUp, CUT } from './outfit.js';
 
 /** Roles (life.md 6.5). */
 export const ROLE = Object.freeze({
@@ -120,6 +121,20 @@ function young(out, o, u) {
   if (grey) out[C + REGION.HAIR] = YOUNG_HAIR[Math.floor(u * 41) % YOUNG_HAIR.length];
   out[o + L.OLD] = 0;
 }
+
+/** The cut of clothes a role puts on, where the colours alone do not tell it. */
+const PLAIN = { plain: true };
+const EVENING = { cut: CUT.DRESS, plain: true };
+const HINT = {
+  [ROLE.BRASS]: { cut: CUT.BLAZER, plain: true },
+  [ROLE.GROOM]: { cut: CUT.BLAZER, plain: true },
+  [ROLE.FIRE]: { cut: CUT.TEE, plain: true },
+  [ROLE.PLUSH]: { cut: CUT.NONE, plain: true },
+  [ROLE.PHOTOGRAPHER]: { cut: CUT.JACKET, plain: true },
+  [ROLE.FISHER]: { cut: CUT.JACKET, plain: true },
+  [ROLE.BRIDE]: PLAIN,
+  [ROLE.BARKER]: { cut: CUT.JACKET, plain: true },
+};
 
 /** Clothes one can ride, crouch or sit low in: no skirt or coat tail, nothing held in the hands. */
 function practical(out, o, pick) {
@@ -296,7 +311,9 @@ export function applyRole(out, o, role, rng, w) {
         out[o + L.FLAGS] |= FEAT.SKIRT;
         out[o + L.COAT] = 0.45 + 0.3 * v;
         for (const r of [REGION.TOP, REGION.HIPS, REGION.SKIRT, REGION.UARM]) out[C + r] = d;
-        out[C + REGION.THIGH] = out[C + REGION.SHIN] = out[C + REGION.SKIN];
+        out[C + REGION.THIGH] = out[C + REGION.SHIN] = out[C + REGION.FARM] = out[C + REGION.SKIN];
+        out[C + REGION.INNER] = d;
+        out[o + L.BULK] = 0.05;
       } else if (out[o + L.FEM] <= 0.5) {
         const suit = SUIT[Math.floor(u * SUIT.length) % SUIT.length];
         for (const r of [REGION.TOP, REGION.UARM, REGION.FARM, REGION.HIPS, REGION.THIGH, REGION.SHIN]) out[C + r] = suit;
@@ -414,5 +431,7 @@ export function applyRole(out, o, role, rng, w) {
   }
   out[o + L.ARMS] = res.arms;
   out[o + L.LEAN] = res.lean;
+  // how the new clothes are cut (the face and the hair follow the changed age and hairstyle)
+  dressUp(out, o, role === ROLE.GUEST ? (out[o + L.FEM] <= 0.5 ? HINT[ROLE.GROOM] : cold ? undefined : EVENING) : HINT[role]);
   return res;
 }
