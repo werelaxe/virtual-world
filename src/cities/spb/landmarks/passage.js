@@ -76,6 +76,8 @@ function mats(k) {
     flashing: k.M.metal('#5B6166'),
     roof: k.M.roof('#7C858A'),
     pane: k.mat(K.glass, '#2E3A3C'),
+    poster: k.mat(K.glazed, '#5FAFA6', { flood: 0.7 }),
+    posterInk: k.mat(K.flat, '#24504C', { flood: 0.5 }),
     roofGlass: k.mat(K.glass, '#5E6E74'),
     bar: k.mat(K.glazed, '#8D979B'),
     barMid: k.mat(K.glazed, '#7E888D'),
@@ -117,13 +119,16 @@ function crest(g, w, h, d) {
   }
 }
 
-/** One bay of the two upper storeys, the origin at the pavement under its middle; `seg`: the pediment is a segment. */
+/**
+ * One bay of the two upper storeys, the origin at the pavement under its middle; `seg`: the pediment is a segment. Behind
+ * the arched windows hang pale blinds, down in most of them, behind the upper ones light curtains [M: photographs].
+ */
 function upperBay(g, m, seg) {
   const near = g.near;
   g.mat(m.wall);
   if (near) g.wallOpenings({ x0: -BAY / 2, y0: Y.floor, w: BAY, h: Y.cap - Y.floor, holes: [{ x: 0, y: 8.76, w: 1.5, h: 3.24, head: 'round' }, { x: 0, y: 14.2, w: 1.05, h: 2.3 }] });
-  g.window({ x: 0, y: 8.76, w: 1.5, h: 3.24, head: 'round', reveal: 0.3, bars: near ? [1, 1] : [1, 2], frame: 0.09, frameMat: m.brown, glassMat: m.pane, lit: 0.55, sill: false, trimMat: m.trim, surround: { type: 'architrave', w: 0.3, proj: 0.1 } });
-  g.window({ x: 0, y: 14.2, w: 1.05, h: 2.3, reveal: 0.28, bars: [1, 1], frame: 0.08, frameMat: m.leadFrame, glassMat: m.pane, lit: 0.4, sill: false, trimMat: m.trim, surround: { type: 'architrave', w: 0.21, proj: 0.09 } });
+  g.window({ x: 0, y: 8.76, w: 1.5, h: 3.24, head: 'round', reveal: 0.3, bars: near ? [1, 1] : [1, 2], frame: 0.09, frameMat: m.brown, glassMat: m.pane, glass: 'state', lit: 0.55, sill: false, trimMat: m.trim, surround: { type: 'architrave', w: 0.3, proj: 0.1 } });
+  g.window({ x: 0, y: 14.2, w: 1.05, h: 2.3, reveal: 0.28, bars: [1, 1], frame: 0.08, frameMat: m.leadFrame, glassMat: m.pane, glass: 'room', lit: 0.4, sill: false, trimMat: m.trim, surround: { type: 'architrave', w: 0.21, proj: 0.09 } });
   g.mat(m.trim);
   if (!near) {
     g.box({ w: 2.4, h: 0.4, d: 0.18, y: 13.75, z: 0.09, open: 'kb' });
@@ -221,11 +226,29 @@ function shopBay(g, m, screen) {
   g.pop();
 }
 
-/** The four bays east of the porch: a double door below, a window under the basket arch above, the belt between them. */
+/** The poster that fills a window over the doors, on the plane `z`: the outline of the opening, `e` inside it. */
+function poster(g, m, w, z, e) {
+  const a = w / 2 - e, y0 = Y.sill + e, y1 = Y.sill + 1.95, top = Y.sill + 2.55 - e;
+  g.push().mat(m.poster);
+  g.face([[-a, y0, z], [a, y0, z], [a, y1, z], [a * 0.72, y1 + 0.3, z], [a * 0.38, top - 0.06, z], [0, top, z], [-a * 0.38, top - 0.06, z], [-a * 0.72, y1 + 0.3, z], [-a, y1, z]]);
+  if (g.near) {
+    // the name of the house in a frame, and rules of small print under it
+    g.mat(m.posterInk);
+    const yy = Y.sill + 1.5, fw = 0.72, fh = 0.2, zz = z + 0.012;
+    for (const s of [-1, 1]) {
+      g.quad([-fw, yy + s * fh - 0.012, zz], [fw, yy + s * fh - 0.012, zz], [fw, yy + s * fh + 0.012, zz], [-fw, yy + s * fh + 0.012, zz]);
+      g.quad([s * fw - 0.012, yy - fh, zz], [s * fw + 0.012, yy - fh, zz], [s * fw + 0.012, yy + fh, zz], [s * fw - 0.012, yy + fh, zz]);
+    }
+  }
+  g.pop();
+}
+
+/** The four bays east of the porch: a double door below, a window with a poster under the basket arch above, the belt between them. */
 function doorBay(g, m) {
   const w = 2.24, z = 0.12;
   if (g.near) {
-    g.window({ x: 0, y: Y.sill, z, w, h: 2.55, head: 'segment', rise: 0.6, reveal: 0.28, bars: [2, 1], frame: 0.09, frameMat: m.leadFrame, glassMat: m.pane, lit: 0.6, glass: 'shop', sill: false });
+    g.window({ x: 0, y: Y.sill, z, w, h: 2.55, head: 'segment', rise: 0.6, reveal: 0.28, bars: [1, 1], frame: 0.09, frameMat: m.leadFrame, glassMat: m.pane, lit: 0, glass: 'shop', sill: false });
+    poster(g, m, w, z - 0.2, 0.09);
     g.push().mat(m.wall).ao(0.75);
     // the reveal of the doorway, then the leaves folded back into it
     for (const s of [-1, 1]) g.quad(...(s < 0 ? [[-w / 2, 0.12, z], [-w / 2, 0.12, z - 0.45], [-w / 2, 2.65, z - 0.45], [-w / 2, 2.65, z]] : [[w / 2, 0.12, z - 0.45], [w / 2, 0.12, z], [w / 2, 2.65, z], [w / 2, 2.65, z - 0.45]]));
@@ -248,8 +271,8 @@ function doorBay(g, m) {
     g.mat(m.oak).quad([-w / 2, 0.12, z + 0.04], [w / 2, 0.12, z + 0.04], [w / 2, 2.65, z + 0.04], [-w / 2, 2.65, z + 0.04]);
     g.mat({ ...m.pane, aux: g.litAux(0.9) }).glass('shop');
     g.pane({ x: 0, y: 0.6, w: 1.9, h: 1.85, z: z + 0.08, bars: [2, 1], frame: m.oak.rgb, drawn: true });
-    g.pane({ x: 0, y: Y.sill, w: w, h: 2.55, z: z + 0.08, head: 'segment', bars: [2, 1], frame: m.leadFrame.rgb, drawn: true });
     g.glass();
+    poster(g, m, w, z + 0.08, 0.05);
   }
 }
 
@@ -313,6 +336,11 @@ function groundFloor(g, k, m) {
   for (let i = 0; i < 4; i++) g.put(shop[0], bx(i), 0, 0);
   const door = g.part((p) => doorBay(p, m));
   for (let i = 5; i < 9; i++) g.put(door, bx(i), 0, 0);
+  for (let i = 5; i < 9; i++) {
+    // the posters of the house over the doors [M: photographs]; their small print is not legible there
+    const lines = i % 2 ? [['ПАССАЖЪ', 1.5, 0.22, 1.24], ['УНИВЕРМАГ', 0.95, 0.15, 1.2], ['С 1848 ГОДА', 0.62, 0.15, 1.2]] : [['ПАССАЖЪ', 1.5, 0.22, 1.24], ['ГЛАВНЫЙ ВХОД', 0.95, 0.15, 1.4], ['С НЕВСКОГО ПРОСПЕКТА', 0.62, 0.1, 1.4]];
+    for (const [text, dy, h, w] of lines) g.text({ text, x: bx(i), y: Y.sill + dy, z: g.near ? z - 0.18 : z + 0.1, h, w, font: 'sans', mat: m.posterInk });
+  }
   for (const i of [0, 2]) g.text({ text: 'РИВ ГОШ', x: bx(i), y: 4.62, z: z - 0.2, h: 0.24, w: 1.45, font: 'sans', bold: true, mat: m.blue });
 
   // the belt cornice on pairs of mutules

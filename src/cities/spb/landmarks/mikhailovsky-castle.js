@@ -43,6 +43,7 @@ export const meta = {
   ground: 'curb',
   radius: 92,
   height: 64,
+  midTo: 1000, // by the house, not by its spire
   clear: [
     // the north staircase and its statues stand on the garden path
     { x: NXC, z: TZ - 9, r: 11, props: true, barriers: true },

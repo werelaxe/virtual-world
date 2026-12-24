@@ -597,7 +597,7 @@ at close range: give it the right silhouette and colours.
 
 By day the glass mirrors the sky, the square or the houses opposite (Fresnel, every casement tilted by a hair) and shows what
 hangs behind it, with the functions of the ordinary houses (`src/world/facade/interior.js`); see `glazing.js` (what, no DOM) and
-`glass.js` (the shader). After dark it is black; a pane whose lit seed has come up shows its room or its blind in the light of a lamp.
+`glass.js` (the shader). In the dusk it keeps the blue of the sky and falls dark with the night; a pane whose lit seed has come up shows its room or its blind in the light of a lamp.
 
 - **What hangs behind the glass** is a use of the building: `palace` (gathered white festoon blinds), `state` (plain white roller
   blinds, most of them down), `room` (tulle, a blind here and there: the default), `church` (dark, a glint), `hall` (stations,
@@ -605,6 +605,8 @@ hangs behind it, with the functions of the ordinary houses (`src/world/facade/in
   use and the metres from its front, right, back and left side to the houses opposite (negative = over water); a new model
   brings its own row: `meta.glass = { use: 'state', look: [120, 60, 25, 30], trade: 4 }` (`trade`: facade/trades.js, only for a
   building whose shop windows are all one shop).
+- `grille` (`GRILLES` of `glazing.js`, or `meta.glass.grille`): metres between the bars of a gallery's windows. The `state` blinds behind them
+  are then pale green and stand in every window (the Benois Wing).
 - One window of another kind: `g.window({ ..., glass: 'shop' })`; a run of them: `g.glass('shop')` ... `g.glass()`.
 - `window`, `door` and `oculus` need nothing more. A glazed opening of your own: `g.mat(M.glass).pane({ x, y, w, h, z, head,
   bars: [cols, rows], frame: rgb, drawn })` (`bars: [2, TRANSOM]` = two leaves under one transom, one great pane each). The

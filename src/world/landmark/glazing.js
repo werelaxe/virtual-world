@@ -139,7 +139,7 @@ const TABLE = {
   trinity: [CHURCH, 129, 63, 99, 51],
   // theatres, stations, halls, shops
   'alexandrinsky-theatre': [HALL, 260, 43, 49, 47],
-  'benois-wing': [HALL, -46, 19, 18, 24],
+  'benois-wing': [STATE, -46, 19, 18, 24],
   eliseev: [HALL, 60, 24, 10, 20],
   exchange: [HALL, -600, 25, 59, 27],
   'finlyandsky-station': [HALL, 600, 100, 600, 66],
@@ -171,12 +171,16 @@ const TABLE = {
 /** Shops that fill all the shop windows of a model (facade/trades.js); elsewhere they are mixed. */
 const TRADES = { singer: 4, eliseev: 1 };
 
+/** Galleries of paintings: a green blind down in every tall window, upright bars before it, this many metres apart. */
+const GRILLES = { 'benois-wing': 0.2 };
+
 const DEFAULT = Object.freeze({ use: GLASS_USE.room, look: Object.freeze([40, 40, 40, 40]) });
 
 /**
  * The glazing of a model: `use` (a value of `GLASS_USE`) and `look` (`[front, right, back, left]`).
  * @param {string} id @param {Object} [meta] the model's meta; `meta.glass = { use: 'palace', look: [..] }` wins
- * @returns {{use: number, look: number[], trade: number}} `trade`: -1 = mixed
+ * @returns {{use: number, look: number[], trade: number, grille?: number}} `trade`: -1 = mixed; `grille`: metres between
+ *   the bars of a gallery (`GRILLES`, `meta.glass.grille`)
  */
 export function glazingOf(id, meta) {
   const row = TABLE[id];
@@ -189,5 +193,6 @@ export function glazingOf(id, meta) {
     if (Array.isArray(own.look) && own.look.length === 4 && own.look.every(Number.isFinite)) look = own.look;
     if (Number.isInteger(own.trade)) trade = own.trade;
   }
-  return { use, look, trade };
+  const grille = (own && own.grille) || GRILLES[id];
+  return grille > 0 ? { use, look, trade, grille } : { use, look, trade };
 }

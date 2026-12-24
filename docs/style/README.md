@@ -290,7 +290,7 @@ only.
 | `iron.black` | `#1C1E1F` | railings, gates, fences, balconies, grilles | `landmarks.md` §1.3; `street.md` §12; `architecture.md` §5.5 |
 | old iron | `#2A2420` | Griboyedov railing | `street.md` §7.3 |
 | lamp-post black | `#18191B` | historic lamp posts | `street.md` §6.2 |
-| `gilding` | `#D4AF37`, highlight `#F3D775`, shade `#9A7422`; metal 1.0, roughness 0.25–0.35 | spires, domes, balls on bridge obelisks, railing tips | `street.md` §12; `landmarks.md` §1.3 |
+| `gilding` | `#D4AF37` (landmark material: `#E0B24E`, see `landmarks.md` §1.3), highlight `#F3D775`, shade `#9A7422`; metal 1.0, roughness 0.25–0.35 | spires, domes, balls on bridge obelisks, railing tips | `street.md` §12; `landmarks.md` §1.3 |
 | bronze | dark `#3B3A33`; green patina `#4F6F62` | statues | `landmarks.md` §1.3 |
 | `trim.white` (`D1`) | `#f1eee6` | relief on generated facades | `architecture.md` §5.2 |
 | red brick | `#9b4b3a`, old `#7e3f33`, mortar `#b8b2a4` | brick style, factories, firewalls | `architecture.md` §5.5 |

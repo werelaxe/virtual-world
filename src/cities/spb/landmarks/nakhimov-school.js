@@ -120,7 +120,7 @@ function mats(k) {
     pane: k.mat(K.glass, '#2F3A40'),
     oak: k.mat(K.wood, '#8E5C2E'),
     plate: k.mat(K.flat, '#5B4A3A'),
-    bronze: k.mat(K.bronze, '#33332E'),
+    bronze: k.mat(K.bronze, '#5C5C52'),
     iron: k.M.iron,
     lamp: k.M.lamp,
     dark: k.mat(K.flat, '#23272A'),

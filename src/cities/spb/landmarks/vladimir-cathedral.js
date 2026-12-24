@@ -12,8 +12,8 @@
  *    entablature 13.7–15.5 m;
  *  - four round corner towers 6 m thick to 27 m, their windows on the diagonals, with gilded onions, crosses ≈ 37 m;
  *  - the central drum 8 m thick to 31.6 m, a gilded helmet dome with four lucarnes, a lantern, a small onion, ≈ 48 m;
- *  - the western front: four pairs of Corinthian columns on a ledge over the rusticated ground storey, a frieze with a
- *    gilded inscription (it cannot be read on the photographs: strokes stand for it), a pediment with a relief.
+ *  - the western front: four pairs of Corinthian columns on a ledge over the rusticated ground storey, a yellow
+ *    frieze with a gilded inscription (`FRIEZE`, read off a KartaView picture of 19 May 2026), a pediment with a relief.
  *
  * Local frame: origin = the axis of the central drum; +z = azimuth 272.7° (the western front, towards the square),
  * +x = south.
@@ -28,6 +28,8 @@ export const Y = { ground: 5.2, foot: 5.95, order: 13.7, eave: 15.5, tower: 27.2
 export const TOWERS = [[-7.9, 7.2], [7.9, 7.2], [7.9, -7.2], [-7.9, -7.2]];
 /** The western front: x of the four pairs of columns (the front is not on the axis of the drum). */
 export const FRONT = { x0: -10.35, x1: 9.41, z: 30.15, mid: -0.47, pairs: [-8.75, -3.0, 3.0, 8.75] };
+/** The gilded words on the frieze of that front («O Sovereign Lady, receive the prayers of Thy servants»). */
+export const FRIEZE = 'ВЛАДЫЧИЦА ПРИИМИ МОЛИТВЫ РАБОВ ТВОИХ';
 
 export const meta = {
   id: 'vladimir-cathedral',
@@ -46,18 +48,20 @@ export const meta = {
 /** Colours of the ensemble [S: photos of 2017–2026]. */
 export function palette(k) {
   const { KIND: K, PATTERN: P } = k;
-  const wall = '#E5B765', white = '#EFEAE0';
+  const wall = '#E4B982', white = '#EFEAE0';
   return {
     wall: k.mat(K.plaster, wall),
     white: k.mat(K.plaster, white),
     rustic: k.mat(K.plaster, white, { pattern: P.rustic, param: 44 }),
     rusticWall: k.mat(K.plaster, wall, { pattern: P.rustic, param: 48 }),
-    panel: k.mat(K.plaster, '#E9C27A'),
+    panel: k.mat(K.plaster, '#E8C394'),
     plinth: k.mat(K.stone, '#97908A', { pattern: P.ashlar, param: 34 }),
     step: k.mat(K.stone, '#9C958C'),
     roof: k.M.roof('#85594C'),
     chapelRoof: k.M.roof('#4F5A57'),
     gold: k.M.gold,
+    letters: k.mat(K.flat, '#FFE9A0'), // gilding seen from below: lighter than the yellow wall behind it
+    lettersShade: k.mat(K.flat, '#6E4A22'),
     goldRibs: k.M.goldRibs(24),
     iron: k.M.iron,
     door: k.mat(K.wood, '#6B3A2B', { pattern: P.none }),
@@ -374,19 +378,14 @@ function westFront(g, k, M) {
     g.mat(M.white).box({ w: 3.7, h: 0.2, d: 0.9, y: Y.ground + 0.3, z: z + 0.3, open: 'k' });
     ironRail(g, { x0: -1.8, x1: 1.8, y: Y.ground + 0.5, z: z + 0.68, h: 1.0, mat: M.iron });
   }
-  // the entablature steps forward over the columns; the strokes of the inscription; the pediment
+  // the entablature steps forward over the columns; the gilded inscription; the pediment
   const ent = [[-w / 2, zw - 0.2], [-w / 2, z + 0.26], [w / 2, z + 0.26], [w / 2, zw - 0.2]];
   g.mat(M.white);
-  g.entablature({ path: ent, y: Y.order, h: Y.eave - Y.order, order: 'corinthian', proj: 0.72, depth: 0.7, modillions: g.near });
-  if (g.near) {
-    g.mat(M.gold);
-    const widths = [6, 7, 7, 5, 8, 6, 5]; // words by their length only: the text itself is not legible on the photographs
-    let x = -7.6;
-    for (const n of widths) {
-      for (let i = 0; i < n; i++, x += 0.285) g.box({ w: i % 3 === 1 ? 0.06 : 0.15, h: 0.4, d: 0.04, x, y: Y.order + 0.68, z: z + 0.29, open: 'k' });
-      x += 0.3;
-    }
-  }
+  g.entablature({ path: ent, y: Y.order, h: Y.eave - Y.order, order: 'corinthian', proj: 0.72, depth: 0.7, modillions: g.near, friezeMat: M.wall });
+  // raised gilded letters: the shadow each throws on the yellow frieze is what makes them readable from the pavement
+  const words = { text: FRIEZE, h: 0.42, w: 15.4, bold: true, spacing: 0.24 };
+  g.text({ ...words, x: -0.065, y: Y.order + 0.635, z: z + 0.27, mat: M.lettersShade });
+  g.text({ ...words, x: -0.1, y: Y.order + 0.67, z: z + 0.285, mat: M.letters });
   g.pediment({ type: 'triangle', w: w + 0.55, y: Y.eave, z: z + 0.26, rise: 4.0, recess: 0.35, depth: 1.0, cornice: { h: 0.55, proj: 0.75 }, mat: M.white, tympanumMat: M.white, roofMat: M.roof });
   // a wall behind the raking cornice up to the sheet of the roof: from the pavement one looks up through the recess
   const hw = (w + 0.55) / 2 + 0.75, zb = z + 0.26 - 0.37;

@@ -7,6 +7,7 @@
  *   (`clipped` box hedges, `trellis` the green walls of the Summer Garden, `lilac` unclipped lilac banks).
  * - `boulevards`: street names whose trees are old lindens with the lower crown lifted over the road.
  * - `clippedRows`: street names whose mapped tree rows are clipped lindens (Nevsky before Gostiny Dvor).
+ * - `rows`: young trees that stand on photographs and not on the map: `{ name, from: [e, n], to: [e, n], step, h: [min, max] }`.
  */
 
 import { gardenPlan } from '../../cities/spb/landmarks/summer-garden/plan.js';
@@ -48,7 +49,7 @@ function disc(e, n, r, sides = 12) {
  * @property {boolean} [liftCrowns] the trees carry their crowns high, no branch below about 4 m
  */
 
-/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], works?: Object[], openings?: number[], gravel?: {color: string, ring: number[][]}, ponds?: Object[]}>} */
+/** @type {Object<string, {gardens: GardenRule[], boulevards: string[], clippedRows: string[], rows?: Object[], works?: Object[], openings?: number[], gravel?: {color: string, ring: number[][]}, ponds?: Object[]}>} */
 export const CITY_GARDENS = {
   spb: {
     gardens: [
@@ -133,6 +134,10 @@ export const CITY_GARDENS = {
       'Адмиралтейский проспект',
     ],
     clippedRows: ['Невский проспект'],
+    rows: [
+      // the young lindens before the Nakhimov School, on the river side of the road: the mapped row at the Aurora goes on
+      { name: 'Петроградская набережная', from: [1188.95, 1821.27], to: [1143.45, 1919.22], step: 7.6, h: [6, 7.4] },
+    ],
     // the green architecture of the Summer Garden: `works` (treillage.js) and the stretches of mapped trellis they
     // replace, `openings` (classify.js `cutOpening`); `gravel` the colour of its paths (ground.js)
     ...gardenPlan(),

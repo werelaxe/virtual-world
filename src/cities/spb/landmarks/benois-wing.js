@@ -209,7 +209,7 @@ function endReturn(g, x, z, y0, y1) {
   g.quad([x, y0, z], [x, y0, 0], [x, y1, 0], [x, y1, z]);
 }
 
-/** A gallery window: three panes by five rows with a heavy transom under the two upper rows. */
+/** A gallery window [M: photographs]: four panes by five rows, a heavy mullion and transom (under the two upper rows). */
 function galleryWindow(g, m, x, y, z, o = {}) {
   const w = o.w || WIN_W, h = o.h || WIN_H;
   if (g.far) {
@@ -219,10 +219,11 @@ function galleryWindow(g, m, x, y, z, o = {}) {
     return;
   }
   const reveal = o.reveal === undefined ? 0.42 : o.reveal;
-  g.window({ x, y, z, w, h, reveal, bars: [3, 5], frame: 0.09, frameMat: m.frame, glassMat: m.pane, lit: 0.12, sill: false });
+  g.window({ x, y, z, w, h, reveal, bars: [4, 5], frame: 0.09, frameMat: m.frame, glassMat: m.pane, lit: 0.12, sill: false });
   if (g.near) {
     g.push().mat(m.frame);
     g.box({ x, y: y + h * 0.6 - 0.07, z: z - reveal + 0.07, w: w - 0.1, h: 0.15, d: 0.08, open: 'klr' });
+    g.box({ x, y: y + 0.05, z: z - reveal + 0.065, w: 0.1, h: h - 0.1, d: 0.07, open: 'ktb' });
     g.pop();
   }
 }

@@ -266,7 +266,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     lmWindow(max(lmFw.x, lmFw.y));
   } else if (lmK == 9 && lmPat < 0.5) {
     // glass without a window: roof lights, curved glass
-    lmEnvK = mix(1.0, 2.2, lmDay());
+    lmEnvK = 2.2;
   } else
 #endif
   if (lmPat > 10.5) {
@@ -288,9 +288,9 @@ const COLOR_FRAGMENT = /* glsl */ `
     lmAlbedo = lmFarO ? lmAlbedo * (1.0 - 0.6 * win) : mix(lmAlbedo, lmFarWindow(int(lmPat - 10.5), floor(vLmUv), lmFarW), win * 0.9);
     float lmFarD = lmFarO ? 0.0 : lmDay();
     float lmFarN = lmFarO ? 0.0 : 1.0 - lmFarD;
-    lmEnvK = mix(1.0, 1.8, win * lmFarD);
-    // from afar the panes mirror the sky over the opposite roofs or the roofs themselves
-    lmEmit += win * lmFarD * 0.05 * mix(uSkyHorizon, uSkyZenith, 0.35) * lmAo;
+    lmEnvK = lmFarO ? 1.0 : mix(1.0, 1.8, win);
+    // from afar the panes mirror the sky over the opposite roofs or the roofs themselves, in the dusk too
+    if (!lmFarO) lmEmit += win * mix(0.12, 0.05, lmFarD) * mix(uSkyHorizon, uSkyZenith, 0.35) * lmAo;
 #endif
     lmRough = mix(lmRough, 0.2, lmPat > 16.5 ? 0.0 : win);
     float seed = vwHash12(floor(vLmUv) + floor(vLmPos.xz * 0.01) * 17.0);
@@ -525,6 +525,7 @@ export class LandmarkMaterials {
       uLmFloodAxes: { value: 0 },
       uLmLook: { value: new Vector4(40, 40, 40, 40) },
       uLmTrade: { value: -1 },
+      uLmGrille: { value: 0 },
     };
   }
 
@@ -539,7 +540,7 @@ export class LandmarkMaterials {
    * @param {number} [o.height] its height in metres (the floodlight wash fades over it)
    * @param {boolean} [o.floodAxes] the uv of its plain marble and bronze is the offset (x, z) from the axis of the
    *   statue the vertex belongs to: each statue is lit from round itself, not from round the middle of the model
-   * @param {{look: number[], trade: number}} [o.glazing] what is opposite its windows (glazing.js `glazingOf`)
+   * @param {{look: number[], trade: number, grille?: number}} [o.glazing] what is opposite its windows (glazing.js `glazingOf`)
    * @returns {MeshStandardMaterial & {lm: Object}}
    */
   forMesh(o = {}) {
@@ -553,6 +554,7 @@ export class LandmarkMaterials {
     if (o.glazing) {
       own.uLmLook.value.fromArray(o.glazing.look);
       own.uLmTrade.value = o.glazing.trade;
+      own.uLmGrille.value = o.glazing.grille || 0;
     }
     extendMaterial(m, extension(own));
     if (o.map) m.map = o.map;

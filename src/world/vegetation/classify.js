@@ -782,6 +782,26 @@ function scrubShrubs(f, key, maxCount) {
 }
 
 /**
+ * The young street trees of `rules.rows` (gardens.js) that stand on tile `(i, j)`, as tree props; `young` keeps their
+ * height out of the levelling of old rows.
+ */
+export function rowTrees(rules, i, j, T) {
+  const out = [];
+  for (const row of (rules && rules.rows) || []) {
+    const [e0, n0] = row.from;
+    const de = row.to[0] - e0, dn = row.to[1] - n0;
+    const count = Math.round(Math.hypot(de, dn) / row.step);
+    for (let k = 0; k <= count; k++) {
+      const x = e0 + (de * k) / count - i * T, y = n0 + (dn * k) / count - j * T;
+      if (x < 0 || y < 0 || x >= T || y >= T) continue;
+      const u = hashFloat('young-row', row.name, k);
+      out.push({ k: 'tree', x: Math.round(x * 100), y: Math.round(y * 100), h: row.h[0] + (row.h[1] - row.h[0]) * u, lt: 'b', row: 1, young: 1 });
+    }
+  }
+  return out;
+}
+
+/**
  * Everything that grows on a tile.
  * @param {Object} tile decoded Tile
  * @param {Object} opts
@@ -821,6 +841,7 @@ export function classifyTile(tile, opts) {
     else if (p.k === 'shrub') shrubProps.push(p);
     else if (p.k === 'lamp' && p.m !== 'wall') lamps.push(p);
   }
+  treeProps.push(...rowTrees(rules, i, j, T));
 
   const grid = new PointGrid(8);
   for (const p of treeProps) grid.add(p.x / 100, p.y / 100);
@@ -842,6 +863,7 @@ export function classifyTile(tile, opts) {
     const wayName = ctx.way && ctx.wayDist < 12 ? ctx.way.n : '';
     const boulevard = !!(rules && wayName && rules.boulevards.includes(wayName)) && ctx.context !== CONTEXT.GARDEN;
     if (boulevard) override = { lime: 0.85, maple: 0.06, elm: 0.04, ash: 0.03, oak: 0.02 };
+    if (prop && prop.young) override = { lime: 1 };
     const species = pickSpecies(speciesWeights(ctx.context, needle, override), r.next());
     const s = SPECIES[species];
     let h = prop && prop.h > 0 ? prop.h : (s.id === 'poplar' ? 24 : 13) * (0.8 + 0.4 * r.next());
@@ -849,7 +871,7 @@ export function classifyTile(tile, opts) {
     let rowScale = 1;
     const old = !!(g && g.minHeight && prop && (prop.g || (g.old && r.next() < g.old)));
     if (old) h = Math.max(h, g.minHeight * (0.85 + 0.3 * r.next()));
-    else if (prop && ctx.context !== CONTEXT.GARDEN && ctx.context !== CONTEXT.YARD && s.id !== 'poplar' && s.family !== FAMILY.CONIFER && grid.near(x, y, 16, 0.5)) {
+    else if (prop && !prop.young && ctx.context !== CONTEXT.GARDEN && ctx.context !== CONTEXT.YARD && s.id !== 'poplar' && s.family !== FAMILY.CONIFER && grid.near(x, y, 16, 0.5)) {
       // trees of a row were planted together and stand level with each other: one height for the street (a stretch of
       // it, where it has no name), give or take a tenth
       const level = 11 + 5 * (wayName ? hashFloat('row', wayName) : hashFloat('row', Math.floor(pe / 160), Math.floor(pn / 160)));
@@ -868,10 +890,8 @@ export function classifyTile(tile, opts) {
     if (s.id === 'elm' && r.next() < 0.25 && !g && (ctx.context === CONTEXT.SOVIET || (ctx.context === CONTEXT.YARD && ctx.wayDist > 25))) flags |= TREE_FLAG.DEAD;
     // limewashed trunks: housing estates and the inner yards, not the squares and streets of the centre
     if (!g && (ctx.context === CONTEXT.SOVIET || (ctx.context === CONTEXT.YARD && ctx.wayDist > 25)) && s.family !== FAMILY.CONIFER && r.next() < 0.3) flags |= TREE_FLAG.LIMEWASH;
-    if (!prop) {
-      h = 7 + 9 * r.next();
-      if (h < 9) flags |= TREE_FLAG.YOUNG;
-    }
+    if (!prop) h = 7 + 9 * r.next();
+    if (h < 9 && (!prop || prop.young)) flags |= TREE_FLAG.YOUNG;
     const cr = crownRadius(prop, h, species, r, old) * Math.sqrt(rowScale);
     writeTree(trees, o, ox + x, curb, oz - y, h, cr, species, flags, r);
     o += INSTANCE_STRIDE;

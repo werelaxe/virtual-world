@@ -45,6 +45,7 @@ export const meta = {
   ground: 'curb',
   radius: 40,
   height: 52.6,
+  midTo: 1500, // its domes stand 27 pixels tall there: the far level looks the same
   clear: [{ r: 26, props: true, barriers: false }],
   // life.md §10.2: the new LED scheme washes the blue and white, the gilded domes are the brightest
   flood: { color: '#FFF2E0', strength: 1.1 },

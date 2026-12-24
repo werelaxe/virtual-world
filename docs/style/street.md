@@ -509,6 +509,8 @@ face unless stated).
 | `lamp.t` = `park`, Летний / Михайловский / Александровский / Екатерининский сад, площадь Искусств, any garden in the old core | `L7` (70 %), `L8` single globe (30 %) — one type per garden | both sides of main alleys | 20–25 [E] |
 | on a named bridge | per §8.3; default `L6` at the four corners of small bridges | | |
 | tier A, way name `Невский проспект` | `L1` | opposite pairs on both kerbs; the same posts carry the trolleybus span wires | 28–32 [E] |
+| forecourt of the Mariinsky Palace [S: photographs 2012–2024] | `L1` (its lamps are flat bells there) | one row, the arms along the front | mapped |
+| `Петроградская набережная` before the Nakhimov School and the «Аврора» [S:KartaView 2016–2018] | `L2` | both kerbs | mapped and synthesised |
 | tier A squares, embankments of the Neva, `Адмиралтейский проспект`, `Дворцовый проезд` | `L2` | both kerbs, crook pointing at the roadway | 28–35 [E] |
 | `Дворцовая площадь` | `L14` ×4 at the column; `L2`-like posts along the General Staff arc [V:P11 posts visible along the facades] | | 30 |
 | tier A, other streets | `L9` on the facades (way width < 14 m) else `L2` | staggered | 25–30 |
@@ -1118,6 +1120,7 @@ by these rules [E]:
 | boulevards (Конногвардейский, Большая Конюшенная, Фурштатская, Чернышевского, Большой проспект В.О., Адмиралтейский проспект) | two or four rows of old lindens | 6–8 m apart in the row |
 | canal banks (lower Griboyedov Canal, Kryukov Canal, Moika by New Holland, Admiralty Canal) | a single row of very large old poplars between the roadway and the water-side footway, trunks 0.6–1.2 across, some leaning over the water [V:P4] | 8–12 m apart, with gaps |
 | Fontanka, upper Moika, Neva embankments | none | |
+| `Петроградская набережная` before the Nakhimov School and the «Аврора» | one row of young lindens on the river side [S:KartaView 2018] | mapped at the ship, `rows` of `src/world/vegetation/gardens.js` before the school, 7.6 m |
 | rebuilt tier B avenues (Каменноостровский, Московский, Суворовский, Литейный in parts) | young lindens in grilles along the kerb | 8–10 m |
 | squares and gardens | dense, old, tall | §11.4 |
 | historic yards | one to three self-sown or planted poplars, maples or birches in 15 % of yards, taller than the houses | |

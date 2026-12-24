@@ -81,6 +81,23 @@ const CROOK_NAMES = new Set(
     'Адмиралтейский проспект', 'Дворцовый проезд',
   ].map(norm),
 );
+/**
+ * Places where photographs show historic black posts though the tier of the street gives masts: planar centre and
+ * radius, the type, `street` (only the lamps of that street), `d` a bearing for all of them (degrees; default: the
+ * prop's own). Street lamps only: a garden inside the circle keeps its lanterns.
+ */
+export const HISTORIC_POSTS = [
+  // the forecourt of the Mariinsky Palace: twin posts, their arms along the front (photographs of 2012-2024)
+  { e: -374, n: -869, r: 40, type: TYPE.NEVSKY, d: 65.4 },
+  // before the Nakhimov School and the Aurora: crook posts on both kerbs (KartaView 2016, 2018)
+  { e: 1165, n: 1845, r: 135, type: TYPE.CROOK, street: norm('Петроградская набережная') },
+];
+
+/** The entry of `HISTORIC_POSTS` for a street lamp at planar `(e, n)` that belongs to the street `name`. */
+export function historicPost(e, n, name) {
+  return HISTORIC_POSTS.find((h) => (e - h.e) ** 2 + (n - h.n) ** 2 < h.r * h.r && (!h.street || h.street === name)) || null;
+}
+
 /** Planar east of площадь Восстания: Nevsky is tier A west of it. */
 const VOSSTANIYA_E = 2470;
 const MAIN = new Set(['primary', 'secondary', 'trunk', 'primary_link', 'secondary_link', 'trunk_link', 'motorway', 'motorway_link']);
@@ -816,6 +833,13 @@ class Placer {
     if (p.m === 'wall') {
       if (this._wallLamp(x, y, d, this._colour(TYPE.WALL, tier, street), on, flags, null)) return;
       this.stats.fallback++;
+    }
+
+    const old = historicPost(e, n, way ? way.name : '');
+    if (old) {
+      this.addLamp(old.type, x, y, PAVE, old.d === undefined ? d : old.d * DEG, LIGHT.WARM, on, flags, { synth });
+      this.posts.push(x, y);
+      return;
     }
 
     if (way && (way.ped || way.foot)) {

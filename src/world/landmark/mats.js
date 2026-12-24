@@ -161,9 +161,9 @@ export const M = Object.freeze({
   /** Sheet metal without seams (domes, flashings). */
   metal: (color) => mat(KIND.roof, color),
   /** Gilding (`#D4AF37`): floodlit twice as strongly as stone. */
-  gold: mat(KIND.gold, '#D4AF37', { flood: 1.6 }),
+  gold: mat(KIND.gold, '#E0B24E', { flood: 1.6 }),
   /** Gilded dome with raised ribs. */
-  goldRibs: (ribs = 24) => mat(KIND.gold, '#D4AF37', { pattern: PATTERN.ribs, param: ribs, flood: 1.6 }),
+  goldRibs: (ribs = 24) => mat(KIND.gold, '#E0B24E', { pattern: PATTERN.ribs, param: ribs, flood: 1.6 }),
   /** Window glass. `lit` is set per pane by the window helpers. */
   glass: mat(KIND.glass, '#1B2430'),
   /** Lantern glass, glows when the street lamps are on (`#FFE2B8` lit). */

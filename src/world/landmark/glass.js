@@ -5,8 +5,10 @@
  * `facWindow`), with their functions (facade/interior.js): the mirrored houses opposite, or the square, or the sky above
  * the roofs, by Fresnel, every casement tilted by a hair; behind it blinds and curtains in the light of the street, a dim
  * room, or a shop. What hangs there follows the use of the building; the middle level draws the frame here too, the far
- * level the mean of it all. After dark (`d` = 0) the glass is black; behind a lit pane (`on`, its lit seed) the same room
- * stands in the light of its own lamp, the blind glows in it, and the shops are lit as those of the houses are.
+ * level the mean of it all. The mirror, the blinds and the room hang on the light of the sky and the street alone, so in
+ * the dusk an unlit pane keeps a blue sheen, later the lit windows opposite, and falls dark by itself with the night.
+ * Behind a lit pane (`on`, its lit seed; `d`: 1 by day, 0 after dark) the same room stands in the light of its own lamp,
+ * the blind glows in it, and the shops are lit as those of the houses are.
  */
 import { FRAME_COLORS, PANE, PANE_W, PANE_H, TRANSOM, TRANSOM_AT } from './glazing.js';
 import { INTERIOR_GLSL, PANE_GLSL } from '../facade/interior.js';
@@ -28,6 +30,7 @@ uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec4 uLmLook;   // metres to the houses opposite the front, right, back, left side; negative = over water
 uniform float uLmTrade; // the trade of all its shop windows, -1 = mixed
+uniform float uLmGrille; // a gallery: metres between the upright bars behind its glass, 0 = no bars
 `;
 
 export const GLASS_GLSL = /* glsl */ `
@@ -88,6 +91,12 @@ vec4 lmCloth(int use, vec2 p, vec2 size, vec2 k, float hall, float one, vec3 h, 
     float shade = mix(0.8, 0.52 + 0.5 * ph + 0.14 * (swag - 0.5), ff);
     vec3 c = mix(vec3(0.76, 0.77, 0.74), vec3(0.62, 0.63, 0.62), step(5.5, one));
     return vec4(c * shade, a * 0.97);
+  }
+  if (use == 2 && uLmGrille > 0.0 && size.y > 2.0) {
+    // a gallery of paintings: a dim green blind down over the whole window, pale green upright bars before it
+    vec3 c = vec3(0.17, 0.205, 0.185) * (1.0 - 0.18 * ff * vwNoise2(pc * vec2(4.0, 0.5) + h.xy * 30.0) + 0.25 * (ys - 0.5));
+    float bar = facLine(abs(fract((p.x + k.x * 0.06) / uLmGrille) - 0.5) * uLmGrille, 0.036, px);
+    return vec4(mix(c, vec3(0.42, 0.48, 0.42), bar), 0.97);
   }
   if (use == 2 || use == 5) {
     // an office of state: plain roller blinds, whole rows of them down; a station or a theatre: a few
@@ -162,7 +171,7 @@ void lmWindow(float px) {
   float ten = fract(floor(s / 8.0) * 0.137 + 0.11 + 0.031 * uLmTrade);
   float on = (use == 4 ? 1.0 : step(0.002, seed) * step(seed, uLmWin)) * (1.0 - d);
   vec3 bulbCol = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.88, 0.7), fract(seed * 7.31)) * (0.24 + 0.26 * fract(seed * 3.7));
-  if (d > 0.0 || on > 0.0) {
+  {
     vec3 toEye = (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
     float dist = max(length(toEye), 0.3);
     vec3 V = toEye / dist;
@@ -220,7 +229,7 @@ void lmWindow(float px) {
         inner = c * day * sky * ((use == 5 ? 0.3 : 0.42) * (1.0 - front.a));
         night += (c * lampS * 3.3 + bulb * 4.0) * (1.0 - front.a);
       }
-      inner = mix(night * bulbCol * on, inner, d);
+      inner += night * bulbCol * on;
     }
 
     // ---- the mirror: each casement hangs a hair out of the plane, old glass is a little wavy
@@ -243,11 +252,11 @@ void lmWindow(float px) {
     mir = mix(mir, lmSky(R), skyK);
 #endif
     float open = 0.35 + 0.65 * lmAo; // under a portico
-    vec3 out1 = (mir * (fres * d) + inner * (1.0 - fres) * 0.92) * recess * mix(1.0, open, d);
+    vec3 out1 = (mir * (fres * open) + inner * ((1.0 - fres) * 0.92 * mix(1.0, open, d))) * recess;
     // cloth, and the film of dust on the glass that the sun lights
-    lmAlbedo = mix(lmAlbedo, (front.rgb * (front.a * (1.0 - fres) * (use == 2 ? 1.0 : 0.85)) + vec3(0.022)) * recess, d);
-    lmMetal *= 1.0 - d;
-    lmEnvK = mix(1.0, env * recess, d);
+    lmAlbedo = (front.rgb * (front.a * (1.0 - fres) * (use == 2 ? 1.0 : 0.85)) + vec3(0.022)) * recess;
+    lmMetal = 0.0;
+    lmEnvK = env * recess;
     lmEmit += out1 * (1.0 - lmFrameF);
   }
   lmAlbedo = mix(lmAlbedo, lmFrameC, lmFrameF);
@@ -276,5 +285,9 @@ vec3 lmFarWindow(int use, vec2 cell, float blur) {
 export const GLASS_IBL = /* glsl */ `
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
 if (lmKind > 8.5 && lmKind < 9.5 && lmPat > ${(PANE - 0.5).toFixed(1)}) radiance = mix(radiance, vec3(dot(radiance, vec3(0.3, 0.59, 0.11))), 0.5) * lmEnvK;
-else radiance *= lmEnvK;
+else {
+  // gilding: a wrinkled leaf on ribbed copper mirrors half the city, not a pure blue sky (which turns gold olive)
+  if (lmKind > 7.5 && lmKind < 8.5) radiance = mix(radiance, vec3(dot(radiance, vec3(0.3, 0.59, 0.11))), 0.6);
+  radiance *= lmEnvK;
+}
 #endif`;

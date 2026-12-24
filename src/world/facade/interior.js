@@ -434,23 +434,25 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
       fa = facIn(g.x, x0, x1, wd) * (1.0 - smoothstep(stepH - wd, stepH + wd, g.y));
       if (trade == 0 || trade == 12) fa *= max(cov, 0.12); // glass shelves: only the goods and the edge of the glass
     } else if (trade == 7 || trade == 9) {
-      // two posters on stands; a portrait in a salon
+      // a poster on a stand; in a salon a picture of its goods
       float cx = size.x * (0.3 + 0.4 * wn);
       vec2 hs = vec2(min(0.42, size.x * 0.3), min(0.6, size.y * 0.27));
       vec2 pc = g - vec2(cx, 0.35 + hs.y);
       fa = facRect(pc, vec2(0.0), hs, wd);
       fc = mix(vec3(0.76, 0.75, 0.73), accent, trade == 7 ? step(pc.y, -0.25 * hs.y) : 0.25 + 0.3 * step(pc.x, 0.0));
       if (trade == 9) {
-        // a portrait: hair, face, neck and shoulders
-        vec2 f = (pc - vec2(0.04 * (wm - 0.5), 0.1 * hs.y)) / hs.x;
-        vec3 hair = wm < 0.4 ? vec3(0.07, 0.04, 0.03) : wm < 0.75 ? vec3(0.32, 0.2, 0.09) : vec3(0.2, 0.06, 0.03);
-        fc = mix(fc, hair, (1.0 - smoothstep(0.5, 0.54, length(vec2(f.x, f.y < 0.1 ? (f.y - 0.1) * 0.55 : f.y - 0.1) * vec2(1.0, 0.85)))) * step(-1.2, f.y));
-        fc = mix(fc, vec3(0.52, 0.34, 0.26), facRect(f, vec2(0.0, -0.5), vec2(0.13, 0.35), 0.03));
-        fc = mix(fc, vec3(0.1, 0.1, 0.12), 1.0 - smoothstep(0.7, 0.74, length((f - vec2(0.0, -1.35)) * vec2(0.9, 1.1))));
-        float fd = length(f * vec2(1.0, f.y < 0.0 ? 0.72 : 0.9));
-        fc = mix(fc, vec3(0.62, 0.43, 0.34), 1.0 - smoothstep(0.31, 0.34, fd));
-        fc = mix(fc, vec3(0.12, 0.07, 0.06), facRect(vec2(abs(f.x), f.y), vec2(0.13, 0.03), vec2(0.055, 0.018), 0.015) * 0.8);
-        fc = mix(fc, vec3(0.45, 0.1, 0.1), facRect(f, vec2(0.0, -0.24), vec2(0.07, 0.02), 0.015));
+        // a wash of two quiet colours, tall flasks on a pale shelf, the name in one line above them
+        vec2 f = pc / hs;
+        vec3 tint = wm < 0.3 ? vec3(0.2, 0.42, 0.4) : wm < 0.55 ? vec3(0.5, 0.3, 0.3) : wm < 0.8 ? vec3(0.32, 0.36, 0.5) : vec3(0.52, 0.42, 0.24);
+        fc = mix(tint, vec3(0.72, 0.7, 0.66), smoothstep(-0.9, 0.9, f.x * 0.5 + f.y));
+        fc = mix(fc, vec3(0.7, 0.68, 0.64), step(f.y, -0.62));
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i), bh = 0.34 + 0.22 * fract(wm * 13.0 + fi * 0.43);
+          vec2 b = vec2(f.x - (fi - 1.0) * 0.5 - 0.1 * (wn - 0.5), f.y + 0.62);
+          float fl = max(facRect(b, vec2(0.0, bh * 0.5), vec2(0.13 + 0.05 * fract(wm * 7.0 + fi * 0.31), bh * 0.5), wd / hs.x), facRect(b, vec2(0.0, bh + 0.07), vec2(0.05, 0.08), wd / hs.x));
+          fc = mix(fc, mix(tint * 0.45, vec3(0.62, 0.52, 0.3), step(bh, b.y)), fl);
+        }
+        fc = mix(fc, tint * 0.35, facRect(f, vec2(0.0, 0.62), vec2(0.5, 0.035), wd / hs.y) * (1.0 - smoothstep(0.02, 0.05, wd)));
       } else {
         float ln = step(abs(pc.x), hs.x * 0.7) * step(0.5, fract(pc.y / 0.07)) * step(0.0, pc.y) * step(pc.y, hs.y * 0.7);
         fc = mix(fc, vec3(0.2), ln * 0.6 * (1.0 - smoothstep(0.015, 0.03, wd)));

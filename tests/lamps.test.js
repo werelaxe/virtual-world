@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderLib } from 'three';
 import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometry.js';
 import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT, LIGHT_RGB, LIGHT_SURFACE_RGB } from '../src/world/lamps/catalog.js';
-import { placeTile, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
+import { placeTile, historicPost, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
 import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
@@ -195,6 +195,19 @@ describe('lamps: placement', () => {
     const field = { i: 3, j: 2, ways: [], land: [], buildings: [], props: [{ k: 'lamp', x: 14400, y: 2000, d: 0, t: 'park' }] };
     const b = placeTile(field, null, { tileSize: 250, gardens: g });
     expect(b.lamps[4]).toBe(TYPE.TORCH);
+  });
+
+  it('keeps the historic posts of the photographs where the street alone would give masts', () => {
+    // the forecourt of the Mariinsky Palace: twin posts with their arms along the front, whatever way the prop faces
+    const prop = (e, n, i, j) => ({ k: 'lamp', x: Math.round((e - i * 250) * 100), y: Math.round((n - j * 250) * 100), d: 334.7, t: 'street' });
+    const a = placeTile({ i: -2, j: -4, ways: [], land: [], buildings: [], props: [prop(-378, -867.3, -2, -4), prop(-300, -800, -2, -4)] }, null, { tileSize: 250 });
+    expect(a.lamps[4]).toBe(TYPE.NEVSKY);
+    expect((a.lamps[3] * 180) / Math.PI).toBeCloseTo(65.4, 1);
+    expect(a.lamps[LAMP_STRIDE + 4]).not.toBe(TYPE.NEVSKY); // across the Moika
+    // crook posts on the embankment before the Nakhimov School, and only on that street
+    expect(historicPost(1159, 1846, 'петроградская набережная').type).toBe(TYPE.CROOK);
+    expect(historicPost(1159, 1846, 'пеньковая улица')).toBe(null);
+    expect(historicPost(1159, 2200, 'петроградская набережная')).toBe(null);
   });
 
   it('puts no lamp on a bridge deck (the bridges draw their own)', () => {
