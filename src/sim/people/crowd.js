@@ -1050,11 +1050,48 @@ export class Crowd {
       clearOfLanes(g, this.walk, wd0, _range, _near);
       lo = _range.lo;
       hi = _range.hi;
+      this._clearOfModels(wd0, len, _range);
+      lo = _range.lo;
+      hi = _range.hi;
     }
     this.laneBandLo[lane] = lo;
     this.laneBandHi[lane] = hi;
     this.laneRoomOk[lane] = 1;
     return 1;
+  }
+
+  /**
+   * Draw the edge of a band (`r.lo`, `r.hi`) back from the front of a hand-built landmark: its columns and pedestals
+   * stand out from the mapped wall (the Mertens House: 0.9 m), and that wall itself is not in the tile data. At
+   * least 1.2 m stay to walk on; at most 1.4 m are taken.
+   */
+  _clearOfModels(wd, len, r) {
+    const w = this.ctx.world;
+    const C = w && w.collision;
+    const L = w && w.landmarks;
+    if (!C || typeof C.blocked !== 'function' || !L || !L.ids || typeof L.get !== 'function') return;
+    this.walk.sample(wd, len / 2, 0, _sample, 0);
+    const cx = _sample.x;
+    const cz = _sample.z;
+    for (const id of L.ids) {
+      const m = L.get(id);
+      if (!m || hyp(m.x - cx, m.z - cz) > m.radius + len / 2 + 2) continue;
+      const lo0 = r.lo;
+      const hi0 = r.hi;
+      for (let s = 0.4; s < len; s += 0.8) {
+        this.walk.sample(wd, s, 0, _sample, 0);
+        const dx = m.x - _sample.x;
+        const dz = m.z - _sample.z;
+        if (hyp(dx, dz) > m.radius + 1) continue;
+        const rx = -_sample.hz; // right of a -> b
+        const rz = _sample.hx;
+        const side = dx * rx + dz * rz;
+        if (Math.abs(side) < 0.3) continue;
+        const at = (d) => C.blocked(_sample.x + rx * d, _sample.z + rz * d, 0.25, 0.5, 1.2);
+        if (side < 0) while (r.lo < lo0 + 1.4 && r.hi - r.lo > 1.4 && at(r.lo)) r.lo += 0.2;
+        else while (r.hi > hi0 - 1.4 && r.hi - r.lo > 1.4 && at(r.hi)) r.hi -= 0.2;
+      }
+    }
   }
 
   /**
@@ -1064,6 +1101,19 @@ export class Crowd {
   _measureYard(lane) {
     const e = (lane / 3) | 0;
     const len = this.g.edgeLen[e];
+    if ((this.g.edgeFlags[e] & (EDGE.PASSAGE | EDGE.TUNNEL)) !== 0) {
+      // through a house: what looks like free ground beside the drive is the house, where a hand-built landmark
+      // stands for it (it is not in the tile data then): down the middle of the gateway
+      this.walk.sample(lane << 1, len / 2, 0, _sample, 0);
+      const b = this.places.blockedAt(_sample.x, _sample.z);
+      if (b === BLOCK.UNKNOWN) return this._roomLater(lane);
+      if (b !== BLOCK.PASSAGE && b !== BLOCK.BUILDING) {
+        this.laneBandLo[lane] = -0.9;
+        this.laneBandHi[lane] = 0.9;
+        this.laneRoomOk[lane] = 1;
+        return 1;
+      }
+    }
     const n = Math.max(2, Math.min(10, Math.round(len / 5)));
     let ok = 3; // bit 0: paving all along the right (a -> b), bit 1: the left
     let nearR = 0;

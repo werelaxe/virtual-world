@@ -10,8 +10,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
-import { createNav } from '../src/sim/nav.js';
-import { DE } from '../src/sim/nav/const.js';
+import { DRIVE_MOVES, createNav } from '../src/sim/nav.js';
+import { DE, EDGE } from '../src/sim/nav/const.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
 import { SITES } from '../src/sim/people/sites.js';
@@ -585,4 +585,52 @@ describe.skipIf(!have)('on the real city', () => {
     w.crowd.dispose && w.crowd.dispose();
     expect(left).toBeLessThan(60);
   }, 240000);
+});
+
+describe('people beside the front of a hand-built landmark', () => {
+  it('the band of the pavement keeps clear of its columns, and nothing changes where nothing stands out', () => {
+    // a lane along +x at z = 1.4, the front at z = 0, a pedestal at x = 5 out to z = 0.86
+    const model = { x: 0, z: 0, radius: 16 };
+    const self = {
+      ctx: { world: { landmarks: { ids: ['m'], get: () => model }, collision: { blocked: (x, z, r) => Math.abs(x - 5) < 0.9 + r && z < 0.86 + r } } },
+      walk: { sample: (wd, s, lat, out) => Object.assign(out, { x: s - 12, z: 1.4, hx: 1, hz: 0 }) },
+    };
+    const band = { lo: -1.5, hi: 1.5 };
+    Crowd.prototype._clearOfModels.call(self, 0, 24, band);
+    expect(1.4 + band.lo).toBeGreaterThan(1.1);
+    expect(band.lo).toBeLessThan(0.1);
+    expect(band.hi).toBe(1.5);
+    model.x = 400;
+    const free = { lo: -1.5, hi: 1.5 };
+    Crowd.prototype._clearOfModels.call(self, 0, 24, free);
+    expect(free).toEqual({ lo: -1.5, hi: 1.5 });
+  });
+
+  it('the driveways of the Mertens House and the House with Towers run through their gateways', () => {
+    const file = new URL('../public/data/spb/nav.vwz', import.meta.url);
+    if (!existsSync(file)) return;
+    const raw = readFileSync(file);
+    const json = JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString('utf8'));
+    const g = buildNav(json, { moves: DRIVE_MOVES.spb }).streets;
+    // every point of the list is in the data and has moved
+    const nodes = new Set();
+    for (let i = 0; i < g.vx.length; i++) nodes.add(`${Math.round(g.vx[i] * 10)},${Math.round(-g.vz[i] * 10)}`);
+    for (const [x, y, u, v] of DRIVE_MOVES.spb) {
+      expect(nodes.has(`${u},${v}`), `${u},${v}`).toBe(true);
+      expect(nodes.has(`${x},${y}`), `${x},${y}`).toBe(false);
+    }
+    // the gateway of Mertens is shut to through traffic; lengths follow the points
+    let gates = 0;
+    for (let k = 0; k < g.edgeCount; k++) {
+      const a = g.edgeV0[k];
+      const b = g.edgeV0[k + 1] - 1;
+      if (Math.hypot(g.vx[a] - 345.9, -g.vz[a] + 366.8) > 1.6 || !(g.deFlags[2 * k] & DE.DRIVE)) continue;
+      expect(g.vs[b]).toBeCloseTo(g.edgeLen[k], 3);
+      if (g.edgeFlags[k] & EDGE.GATED) {
+        gates++;
+        expect(g.deFlags[2 * k] & DE.PUBLIC).toBe(0);
+      }
+    }
+    expect(gates).toBe(2);
+  }, 60000);
 });

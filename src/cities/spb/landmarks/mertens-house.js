@@ -58,13 +58,13 @@ export const meta = {
 function materials(k) {
   const K = k.KIND, P = k.PATTERN;
   return {
-    wall: k.mat(K.stone, '#9D9C94', { pattern: P.ashlar, param: 46 }),
-    stone: k.mat(K.stone, '#9D9C94'),
-    ring: ['#A1A098', '#99978E', '#9E9D95', '#96958D'].map((c) => k.mat(K.stone, c)),
-    lintel: k.mat(K.stone, '#8F8D84'),
-    joint: [k.mat(K.stone, '#918F86'), k.mat(K.stone, '#8C8A82')],
-    shaft: k.mat(K.porous, '#8D8980'),
-    carved: k.mat(K.stone, '#928F85'),
+    wall: k.mat(K.stone, '#9B9D9A', { pattern: P.ashlar, param: 46 }),
+    stone: k.mat(K.stone, '#9B9D9A'),
+    ring: ['#9FA19E', '#979995', '#9C9E9B', '#949693'].map((c) => k.mat(K.stone, c)),
+    lintel: k.mat(K.stone, '#8C8D89'),
+    joint: [k.mat(K.stone, '#8F908C'), k.mat(K.stone, '#8A8B87')],
+    shaft: k.mat(K.porous, '#868683'),
+    carved: k.mat(K.stone, '#90918D'),
     metal: k.mat(K.flat, '#434A49'),
     oak: k.mat(K.wood, '#454B46'),
     bronze: k.mat(K.patina, '#5C6257'),

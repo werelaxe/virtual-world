@@ -62,6 +62,18 @@ const LIGHT_NAMES = Object.freeze(['off', 'green', 'amber', 'red', 'red-amber'])
 const WALK_NAMES = Object.freeze(['off', 'walk', 'flash', 'stop']);
 /** Streets with a kerbside bus lane, per city, when the city config has no `sim.busLanes` (life.md 3.4). */
 const BUS_LANES = Object.freeze({ spb: Object.freeze(['Невский проспект']) });
+/**
+ * Driveways led through the gateway of a hand-built house, per city (`movePoints` in nav/build.js: from, to, gate; 0.1 m).
+ * The Mertens House, Nevsky 21: mapped 4 m beside the gateway, through a shop window. The House with Towers: mapped 2 m
+ * beside the arch on Leo Tolstoy Street.
+ */
+export const DRIVE_MOVES = Object.freeze({
+  spb: Object.freeze([
+    [3499, -3663, 3462, -3654, 1], [3496, -3677, 3459, -3668, 1], [3464, -3818, 3434, -3811, 1],
+    [-1602, 29703, -1580, 29699, 0], [-1593, 29791, -1567, 29754, 0], [-1579, 29810, -1562, 29777, 0],
+    [-1564, 29815, -1559, 29791, 0], [-1557, 29817, -1543, 29806, 0],
+  ]),
+});
 
 let state = null;
 
@@ -293,7 +305,7 @@ export default {
     const busLanes = Array.isArray(sim.busLanes) ? sim.busLanes : BUS_LANES[city.id] || [];
     if (stats.navBytes > 0) {
       try {
-        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz'), busLanes });
+        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz'), busLanes, moves: DRIVE_MOVES[city.id] });
       } catch (err) {
         error = err;
         console.error('[nav] nav.vwz could not be loaded: the city has no traffic', err);

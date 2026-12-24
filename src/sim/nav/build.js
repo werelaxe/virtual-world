@@ -112,6 +112,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * @param {Object} json decoded `nav.vwz`
  * @param {{busLanes?: string[]}} [opts] `busLanes`: names of the streets whose kerb lane is a bus lane where a
  *   direction has at least three lanes (`DE.BUS_LANE`; the city config `sim.busLanes`)
+ * @param {number[][]} [opts.moves] points of the streets to put elsewhere, see `movePoints`
  * @returns {Object} `{ format, bounds, names, streets, tram, rail, water, squares, stations, transit, stats }`
  */
 export function buildNav(json, opts = {}) {
@@ -120,7 +121,7 @@ export function buildNav(json, opts = {}) {
   if (json.format !== undefined && json.format !== 1) throw new Error(`nav: format ${json.format} is not supported`);
   const scale = json.scale > 0 ? json.scale : 10;
   const names = Array.isArray(json.names) && json.names.length ? json.names : [''];
-  const streets = buildGraph(json.streets, 'streets', scale);
+  const streets = buildGraph(json.streets, 'streets', scale, opts && opts.moves);
   markBusLanes(streets, names, (opts && opts.busLanes) || []);
   const tram = buildGraph(json.tram, 'tram', scale);
   const rail = buildGraph(json.rail, 'rail', scale);
@@ -163,6 +164,45 @@ export function buildNav(json, opts = {}) {
 }
 
 /**
+ * Put points of the graph elsewhere, before anything is derived from them. A driveway into a yard is often mapped a few
+ * metres beside its gateway; where the house is hand-built the gateway is where the photographs have it, and people and
+ * cars would come out of a shop window. `moves`: `[x, y, x', y', gate]` in the units of the file (0.1 m, east and north);
+ * a point that is not there is left out. An edge between two points with `gate` 1 has a gate: no through traffic.
+ * @returns {number[]} the edges with a gate
+ */
+function movePoints(g, moves, scale) {
+  const key = (x, z) => Math.round(x * scale) * 1e6 + Math.round(-z * scale);
+  const to = new Map(moves.map((m) => [m[0] * 1e6 + m[1], m]));
+  const node = new Map();
+  for (let i = 0; i < g.nodeX.length; i++) {
+    const m = to.get(key(g.nodeX[i], g.nodeZ[i]));
+    if (!m) continue;
+    node.set(i, m);
+    g.nodeX[i] = m[2] / scale;
+    g.nodeZ[i] = -m[3] / scale;
+  }
+  const gated = [];
+  for (let k = 0; k < g.edgeA.length; k++) {
+    let hit = false;
+    for (let i = g.edgeV0[k]; i < g.edgeV0[k + 1]; i++) {
+      const m = to.get(key(g.vx[i], g.vz[i]));
+      if (!m) continue;
+      g.vx[i] = m[2] / scale;
+      g.vz[i] = -m[3] / scale;
+      hit = true;
+    }
+    if (!hit) continue;
+    let len = 0;
+    for (let i = g.edgeV0[k] + 1; i < g.edgeV0[k + 1]; i++) g.vs[i] = len += Math.hypot(g.vx[i] - g.vx[i - 1], g.vz[i] - g.vz[i - 1]);
+    g.edgeLen[k] = len;
+    const a = node.get(g.edgeA[k]);
+    const b = node.get(g.edgeB[k]);
+    if (a && b && a[4] && b[4]) gated.push(k);
+  }
+  return gated;
+}
+
+/**
  * `DE.BUS_LANE` on the directions of the named streets that have at least three lanes and are open to ordinary
  * traffic: their kerb lane is reserved for buses and trolleybuses (life.md 3.4, street.md 9.4 tier A).
  * @param {GraphData} g street graph @param {string[]} names string table @param {string[]} streets street names
@@ -186,9 +226,10 @@ export function markBusLanes(g, names, streets) {
  * @param {Object} src Graph of the data format
  * @param {'streets'|'tram'|'rail'|'water'} kind
  * @param {number} scale
+ * @param {number[][]} [moves] see `movePoints`
  * @returns {GraphData}
  */
-export function buildGraph(src, kind, scale) {
+export function buildGraph(src, kind, scale, moves) {
   src = src || {};
   const nodes = src.nodes || {};
   const nx = nodes.x || [];
@@ -272,6 +313,7 @@ export function buildGraph(src, kind, scale) {
     vz = vz.slice(0, v);
     vs = vs.slice(0, v);
   }
+  const gated = moves && moves.length ? movePoints({ nodeX, nodeZ, vx, vz, vs, edgeA, edgeB, edgeV0, edgeLen }, moves, scale) : [];
 
   /* ---- mitre vectors: where the line offset by 1 m to the right passes each vertex */
   const vmx = new Float32Array(v);
@@ -363,6 +405,7 @@ export function buildGraph(src, kind, scale) {
     if (csr) edgeSr[k] = csr[k] * 0.1;
     if (cwn) edgeNarrow[k] = cwn[k] * 0.1;
   }
+  for (const k of gated) edgeFlags[k] |= EDGE.GATED;
   // the line between two carriageways drawn too close: from the data, or worked out here for a file baked
   // before the column existed
   let edgeMedian;

@@ -130,11 +130,12 @@ vec3 lmRelief(vec2 uv, float pat, float par, vec2 px) {
   }
   if (pat < 4.5) {
     // ashlar (param = course cm) or brick (param = course mm / 2)
-    // (ashlar with param - 200: rough blocks, whose dark open joints and differing tones read from across a square)
-    bool brick = pat > 3.5, split = !brick && par > 200.0;
-    float c = brick ? max(par, 10.0) * 0.002 : max(split ? par - 200.0 : par, 5.0) * 0.01;
+    // (ashlar with param - 200: rough blocks, whose dark open joints and differing tones read from across a square;
+    // brick with param - 200: glazed facing brick laid with wide raked joints, read from across a street)
+    bool brick = pat > 3.5, split = !brick && par > 200.0, raked = brick && par > 200.0;
+    float c = brick ? max(raked ? par - 200.0 : par, 10.0) * 0.002 : max(split ? par - 200.0 : par, 5.0) * 0.01;
     float L = brick ? c * 3.45 : split ? c * 1.518 : c * 2.2;
-    float j = brick ? 0.005 : split ? 0.013 : 0.004;
+    float j = raked ? 0.01 : brick ? 0.005 : split ? 0.013 : 0.004;
     float row = floor(uv.y / c);
     float x = uv.x + mod(row, 2.0) * 0.5 * L;
     float col = floor(x / L);
@@ -202,7 +203,7 @@ vec2 lmPeriod(float pat, float par) {
   if (pat < 1.5) return vec2(1.0 / max(par, 1.0), 0.0);
   if (pat < 2.5) return vec2(0.0, max(par, 5.0) * 0.01);
   if (pat < 3.5) return vec2(0.0, max(par > 200.0 ? par - 200.0 : par, 5.0) * 0.01);
-  if (pat < 4.5) return vec2(0.0, max(par, 10.0) * 0.002);
+  if (pat < 4.5) return vec2(0.0, max(par > 200.0 ? par - 200.0 : par, 10.0) * 0.002);
   if (pat < 5.5) return vec2(max(par, 10.0) * 0.01, 0.0);
   if (pat < 6.5) return vec2(max(par, 5.0) * 0.01);
   if (pat < 7.5) return vec2(1.0 / max(par, 1.0), 0.0);

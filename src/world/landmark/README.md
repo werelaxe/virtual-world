@@ -125,7 +125,7 @@ lamps are on), `glazed(hex)`, `wood(hex)`, `flat(hex)`. Your dossier's hex wins:
 Make your own: `k.mat(kind, hex, { pattern, param, flood, ao })`. `KIND`: plaster, stone, polished, porous,
 marble, bronze, patina, roof, gold, glass, iron, lamp, glazed, wood, brick, flat. `PATTERN` (fine relief drawn
 by the shader, fades out with distance so it never shimmers): `flutes` (param = number, round a lathe),
-`rustic` (course cm), `ashlar` (course cm; 200 + course: rough blocks, dark open joints, stones of differing tone), `brick` (course mm / 2), `seams` (spacing cm), `scales` (size cm),
+`rustic` (course cm), `ashlar` (course cm; 200 + course: rough blocks, dark open joints, stones of differing tone), `brick` (course mm / 2; 200 + that: wide raked joints), `seams` (spacing cm), `scales` (size cm),
 `ribs` (number, round a lathe), `coffers` (size dm), `planks` (width cm), `dentils` (pitch cm), `windows`
 (far level, written by `facade`). `k.withPattern(M.plaster('#E8D08C'), 'rustic', 50)`.
 
@@ -990,8 +990,10 @@ the final cast 3 and 7 to 13, packing 1 and 4: run them in the background and ma
 - Judge a face under even light and under `--light=side`; a mask looks right under even light.
 - **A face that is broad and dull below**: the chin was marked once. `g7.10` is the lowest edge, `g6.10` its front, `g8.7` to `g9.6` the jaw from the ear to the chin, both halves: with those marks the likeness came in one round for all nine.
 - A brow is a wide soft crest with a hollow under it (points `e5.2`, `e5.1`, `e5.0` lead it into the nose), not a thin stroke: that is a worried or a painted brow. A lower lip that runs out to a wedge: `lips: { full: 1 }`.
-- **Black slits** where thin cloth leaves the body or a lock nearly touches the neck: `mortar(f, boxes)` before `worked`, a box for every black line. Whatever is laid on the breast later with `CAM.onto` is laid on the breast *without* the mortar.
-- The hair line of the side that the camera hardly sees is a guess: take that of the other side mirrored. One wrong point at the far temple hung a flap over the forehead of ЛС-64.
+- **Black slits** where thin cloth leaves the body or a lock nearly touches the neck: `mortar(f, boxes)` before `worked`, a box for every black line, 2 cm wider than the line looks: a pocket goes on under the skin beyond it, and where that skin is thinner than a cell the cast has a black hole. Look for black spots at eight sides of the packed bust. Whatever is laid on the breast later with `CAM.onto` is laid on the breast *without* the mortar.
+- The hair line of the side that the camera hardly sees is a guess: take that of the other side mirrored. One wrong point at the far temple hung a flap over the forehead of ЛС-64. `lineOf` leaves out a point that makes a notch and says so: move that pixel off the edge of the head.
+- A moustache of shadow on a smooth face: strokes `m` at the corners and `nl` beside them on top of the pits that `lips` make by itself; under the noon sun every tenth of a millimetre there shows. `h` at most 0.3.
+- A lock that hangs free is seen from behind too: a bare core looks like an arm. Wind strands round it (`apollo.js`, `wind`).
 - A photograph gives the place of a lock, not its depth. On the far side of a head put locks by azimuth and height (`hair.lock`) or on the skin.
 - The underside of the bust behind is hollowed out: `bowl`. Without it the back hem is sawn off straight.
 - The mid level (8 to 20 m) loses borders, lapels and brooches first. Each wants a region with a mid share (90 to 450) of its own.

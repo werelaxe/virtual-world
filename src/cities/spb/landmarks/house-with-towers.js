@@ -49,7 +49,7 @@ export const meta = {
   midTo: 800,
   flood: { color: '#FFE2B8', strength: 0.38 },
   lamps: [{ x: 0, y: 5, z: 1.6, I: 22, R: 9 }],
-  glass: { use: 'room', look: [60, 18, 8, 24], trade: 2 },
+  glass: { use: 'room', look: [60, 18, 8, 24], trade: 11 },
   studio: { detail: [-8, 26, 0, -8, 30, 26] },
 };
 

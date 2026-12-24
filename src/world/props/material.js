@@ -200,15 +200,18 @@ bool propHasF(float flags, float bit) { return mod(floor(floor(flags + 0.5) / bi
   if (pp > 16.5 && pp < 21.5) {
     float u = vPropPat.x;
     float v = vPropPat.y;
+    float pFw = max(fwidth(v), 0.3 * fwidth(u));
     if (pp < 17.5) {
-      // brickwork: 65 mm bricks in 77 mm courses, stretcher bond, light mortar
+      // brickwork: 65 mm bricks in 77 mm courses, stretcher bond, dusty mortar; from afar, where a course is under
+      // three pixels, the mean tone (the bare joints broke up into white dashes)
       float row = floor(v / 0.077);
       float uu = u / 0.26 + 0.5 * mod(row, 2.0);
       vec2 cell = vec2(floor(uu), row);
       float m = min(min(fract(uu), 1.0 - fract(uu)) * 0.26, min(fract(v / 0.077), 1.0 - fract(v / 0.077)) * 0.077);
       float var = vwHash12(cell);
-      diffuseColor.rgb *= 0.82 + 0.32 * var;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.40, 0.37), 1.0 - smoothstep(0.004, 0.008, m));
+      float far = smoothstep(0.012, 0.03, pFw);
+      diffuseColor.rgb *= 0.82 + 0.32 * mix(var, 0.5, far);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.29, 0.26), mix(1.0 - smoothstep(0.004, 0.008, m), 0.19, far));
     } else if (pp < 18.5) {
       // PO-2: rows of raised diamonds, stained concrete
       vec2 q = vec2(u / 0.33, v / 0.24);
