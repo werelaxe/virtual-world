@@ -132,17 +132,26 @@ const COLOR = /* glsl */ `
       float pd = min(pem.x, pem.y);
       float pSeam = pOn * (1.0 - smoothstep(0.012, 0.035 + gFw, pd)) * (1.0 - smoothstep(0.05, 0.25, gFw)) * step(-0.05, min(pe.x * pcs.x, pe.y * pcs.y));
       gCol = mix(gCol, ${cFresh} * 0.55, 0.75 * pSeam);
-      // cracks: the contour lines of a noise field, in the tired stretches only; the long ones sealed with tar
+      // hair cracks: the contour lines of a noise field, in the tired stretches only
       float cn = vwNoise2(gL * vec2(0.21, 0.8) + 40.0);
       float cf = fwidth(cn) + 1e-5;
       float cMask = smoothstep(0.52, 0.66, vwNoise2(gPl * 0.06 + 9.0)) * (1.0 - pm) * smoothstep(0.4, 0.56, vwNoise2(gL * vec2(0.5, 0.25) + 77.0));
-      float crack = (1.0 - smoothstep(0.003, 0.003 + cf, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.09, cf));
-      float cn2 = vwNoise2(gL * vec2(0.09, 0.5) + 11.0);
-      float cf2 = fwidth(cn2) + 1e-5;
-      float tar = (1.0 - smoothstep(0.006, 0.006 + cf2, abs(cn2 - 0.5))) * (1.0 - smoothstep(0.03, 0.12, cf2));
+      // the distance in metres, from the slope of the field; where the field is flat the line would spread into a blot
+      float cg = cf / max(gFw, 1e-4);
+      float crack = (1.0 - smoothstep(0.004, 0.006 + gFw, abs(cn - 0.5) / cg)) * smoothstep(0.05, 0.16, cg) * (1.0 - smoothstep(0.03, 0.12, gFw));
+      // cracks sealed with tar: across the street every dozen metres where the frost breaks it, and along the joints between
+      // the strips it was laid in. Lines that run, wander a little and die out: never a loop
+      float tId = floor(gL.x / 12.0), tJd = floor(gL.y / 3.4);
+      vec2 tH = vwHash22(vec2(tId, 17.0));
+      float tX = abs(12.0 * (fract(gL.x / 12.0) - 0.3 - 0.4 * tH.x) - 1.5 * (vwNoise2(vec2(gL.y * 0.45, tId * 7.1)) - 0.5) - 0.25 * (vwNoise2(vec2(gL.y * 2.7, tId * 3.7)) - 0.5));
+      float tY = abs(3.4 * (fract(gL.y / 3.4) - 0.5) - 0.7 * (vwNoise2(vec2(gL.x * 0.14, tJd * 5.3)) - 0.5) - 0.12 * (vwNoise2(vec2(gL.x * 1.3, tJd * 2.9)) - 0.5));
+      float tWx = 0.028 * step(tH.y, 0.55) * smoothstep(0.42, 0.56, vwNoise2(vec2(gL.y * 0.16, tId * 3.3)));
+      float tWy = 0.024 * smoothstep(0.55, 0.64, vwNoise2(vec2(gL.x * 0.05, tJd * 9.1)));
+      float tar = max(clamp((tWx - tX) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWx), clamp((tWy - tY) / (gFw + 0.006) + 0.5, 0.0, 1.0) * step(0.004, tWy));
+      tar *= 1.0 - smoothstep(0.05, 0.22, gFw);
       float tMask = smoothstep(0.5, 0.62, vwNoise2(gPl * 0.035 + 21.0)) * (1.0 - pm * pFresh);
       gCol *= 1.0 - 0.45 * crack * cMask;
-      gCol = mix(gCol, ${cFresh} * 0.5, 0.8 * tar * tMask * (gRoad ? 1.0 : 0.5));
+      gCol = mix(gCol, ${cFresh} * 0.6, 0.72 * tar * tMask * (gRoad ? 1.0 : 0.5));
       gRough = gRoad ? 0.9 - 0.25 * tar * tMask : 0.94;
       gSnowKeep = gRoad ? 0.5 : 0.85;
       if (gMat == ${MAT.YARD}) {
