@@ -1,4 +1,5 @@
-"""Stage `manifest`: write manifest.json (docs/data-format.md, "manifest.json") and public/data/cities.json."""
+"""Stage `manifest`: write manifest.json (docs/data-format.md, "manifest.json") and public/data/cities.json, and copy
+the hand-written card texts `cities/<id>/landmarks-info.json` beside them."""
 from __future__ import annotations
 
 import copy
@@ -132,9 +133,28 @@ def write_city_list(data_dir: Path) -> list[dict]:
     return out
 
 
+CARDS = "landmarks-info.json"
+
+
+def copy_cards(city: City, log=print) -> None:
+    """The texts of the information cards go to the data directory byte for byte (a file that is no JSON is refused)."""
+    src = city.dir / CARDS
+    if not src.exists():
+        return
+    raw = src.read_bytes()
+    n = len(json.loads(raw))
+    dst = city.out_dir / CARDS
+    if not dst.exists() or dst.read_bytes() != raw:
+        tmp = dst.with_name(CARDS + ".tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, dst)
+    log(f"  {CARDS}: {n} cards copied from {src}")
+
+
 def run(city: City, cache: Cache, log=print) -> dict:
     m = build(city, cache)
     city.out_dir.mkdir(parents=True, exist_ok=True)
+    copy_cards(city, log)
     path = city.out_dir / "manifest.json"
     tmp = path.with_name("manifest.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:

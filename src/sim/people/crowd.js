@@ -1183,7 +1183,8 @@ export class Crowd {
     const classH = school ? 1.2 + rng.next() * 0.22 : 0;
     const classCol = school ? SCHOOL_COLOURS[Math.floor(rng.next() * SCHOOL_COLOURS.length) % SCHOOL_COLOURS.length] : 0;
     const classHats = school && rng.next() < 0.35;
-    while (size > 1 && backOf(size - 1) > len - 0.6) size--;
+    // (a class is cut short by whole pairs: one adult stays in front, one behind)
+    while (size > 1 && backOf(size - 1) > len - 0.6) size = school ? Math.max(1, size - 2) : size - 1;
     if (s < backOf(size - 1) + 0.3) s = Math.min(len, backOf(size - 1) + 0.3);
     let made = 0;
     let lead = NONE;
@@ -1318,6 +1319,8 @@ export class Crowd {
       if (ex * ex + ez * ez < SPAWN_CLEAR2) continue;
       if (this._shut.length > 0 && this._shutSpanAt(_sample.x, _sample.z, SPAN_GATE + 4)) continue;
       if (!initial && this._occupied(_sample.x, _sample.z, 1.5)) continue;
+      // nor inside a car parked on the line (a yard driveway)
+      if (this._park && this._park.parkedAt(_sample.x, _sample.z, CAR_PAD, null, _sample.y)) continue;
       if (!initial && this.visible(_sample.x, _sample.y, _sample.z)) {
         // in view: come out of a door, an arch or the metro next to this lane instead
         if (rng.next() < 0.3 && this._spawnFromSource(wd, s, this.laneZone[lo])) return 1;
@@ -2582,7 +2585,7 @@ export class Crowd {
       this.lag[i] = Math.max(0, this.lag[i] - dt * 2.5);
     }
     // choose the next lane in good time
-    if (c.next < 0 && !c.onStep && c.toEnd() < 15 && ld < 0) this._chooseNext(i, c);
+    if (c.next < 0 && !c.onStep && ld < 0 && (c.toEnd() < 15 || c.s > this.walk.first(c.wd) - 15)) this._chooseNext(i, c);
     // a crossing ahead: decide at the kerb
     let kerbCap = 9;
     // the group crosses together; one who lags behind a leader already out on the carriageway follows only while

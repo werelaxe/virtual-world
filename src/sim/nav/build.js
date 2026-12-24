@@ -7,6 +7,7 @@
  */
 import { hash32 } from '../../core/rng.js';
 import { tidyPavements } from './pavement.js';
+import { NavGraph } from './graph.js';
 import {
   NODE,
   EDGE,
@@ -125,6 +126,7 @@ export function buildNav(json, opts = {}) {
   clearTramBeds(streets, tram);
   cutUnderpasses(streets);
   streets.signals = buildSignals(streets);
+  alignForks(streets);
   tidyPavements(streets, tram);
   const squares = buildSquares(json.squares || [], streets, scale, names);
   streets.walkComp = walkComponents(streets, squares);
@@ -653,6 +655,93 @@ function widenLinks(g, classLaneW) {
     n++;
   }
   g.widened = n;
+}
+
+/** A branch of a fork no longer than this gets its lanes in line with the street it leaves, metres ... */
+const FORK_SHORT = 14;
+/** ... when the outer lane of the street would jump sideways by more than this, metres (and this much of it stays). */
+const FORK_JUMP = 2;
+const FORK_LEFT = 0.5;
+
+/** Whether the cars in the lanes of `o`, moved `by` metres to the right, stay on the roadway of the streets at node `c`. */
+function paved(graph, c, o, by) {
+  const g = graph;
+  const P = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+  const own = g.edgeWidth[o >> 1] / 2;
+  const a = g.laneOffset(o, 0) + by - 0.9;
+  const b = g.laneOffset(o, g.deLanes[o] - 1) + by + 0.9;
+  const s0 = g.laneStart(o);
+  const s1 = g.laneEnd(o);
+  for (const off of [a, b]) {
+    if (Math.abs(off) <= own) continue;
+    for (let k = 0; k <= 4; k++) {
+      graph.sample(o, s0 + ((s1 - s0) * k) / 4, off, P, 0);
+      let on = false;
+      for (let p = g.nodeAdj0[c]; p < g.nodeAdj0[c + 1] && !on; p++) {
+        const e = g.adj[p] >> 1;
+        if (e === o >> 1 || !((g.deFlags[2 * e] | g.deFlags[2 * e + 1]) & DE.DRIVE)) continue;
+        for (let v = g.edgeV0[e], v1 = g.edgeV0[e + 1] - 1; v < v1 && !on; v++) {
+          const dx = g.vx[v + 1] - g.vx[v];
+          const dz = g.vz[v + 1] - g.vz[v];
+          const l = Math.hypot(dx, dz) || 1;
+          const at = Math.max(0, Math.min(l, ((P.x - g.vx[v]) * dx + (P.z - g.vz[v]) * dz) / l));
+          on = Math.hypot(P.x - g.vx[v] - (dx / l) * at, P.z - g.vz[v] - (dz / l) * at) <= g.edgeWidth[e] / 2;
+        }
+      }
+      if (!on) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A slip road leaves the outer lane of its avenue, but OpenStreetMap draws it from the axis of the avenue: who takes
+ * it from the kerb lane first swings over the lanes beside it, towards the axis, and back out (Ligovsky before
+ * Vosstaniya square: under the wheels of the bus in the next lane). The lanes of its first piece, when that is a short
+ * one, are moved over to where the avenue's outer lane is; it reaches its own line on the piece after it.
+ * @param {GraphData} g
+ */
+function alignForks(g) {
+  const graph = new NavGraph(g);
+  const P = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+  const Q = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+  let n = 0;
+  for (let de = 0; de < g.edgeCount * 2; de++) {
+    if (!(g.deFlags[de] & DE.DRIVE) || g.deLanes[de] < 2) continue;
+    const c = graph.endNode(de);
+    for (let p = g.nodeAdj0[c]; p < g.nodeAdj0[c + 1]; p++) {
+      const o = g.adj[p];
+      if (o === (de ^ 1) || !(g.deFlags[o] & DE.DRIVE) || g.deFlags[o ^ 1] & DE.DRIVE || g.edgeLen[o >> 1] > FORK_SHORT || g.edgeBridge[o >> 1]) continue;
+      if (Math.abs(graph.turn(de, o)) > 0.6 || !graph._fork(de)) continue;
+      // (the only way into it)
+      let ways = 0;
+      for (let q = g.nodeAdj0[c]; q < g.nodeAdj0[c + 1]; q++) if (g.deFlags[g.adj[q] ^ 1] & DE.DRIVE) ways++;
+      if (ways !== 1) continue;
+      const mask = graph.lanesToward(de, o);
+      const top = g.deLanes[de] - 1;
+      const right = !(mask & 1) && (mask >> top) & 1;
+      const left = mask & 1 && !((mask >> top) & 1);
+      if (!right && !left) continue;
+      const lane = right ? top : 0;
+      graph.sample(de, graph.laneEnd(de), graph.laneOffset(de, lane), P, 0);
+      graph.sample(o, graph.laneStart(o), graph.laneOffset(o, graph.laneInto(de, lane, o)), Q, 0);
+      // metres to the right of the lane it comes from
+      const jump = (Q.z - P.z) * P.hx - (Q.x - P.x) * P.hz;
+      if (right ? jump > -FORK_JUMP : jump < FORK_JUMP) continue;
+      const by = (right ? -jump - FORK_LEFT : -jump + FORK_LEFT) / Math.max(0.7, P.hx * Q.hx + P.hz * Q.hz);
+      // (as far as there is asphalt under them: of the piece itself, or of the streets it lies between)
+      for (let part = 1; part > 0.3; part -= 0.2) {
+        if (!paved(graph, c, o, by * part)) continue;
+        g.deLane0[o] += by * part;
+        // (nobody parks on these few metres)
+        g.edgeParkL[o >> 1] = 0;
+        g.edgeParkR[o >> 1] = 0;
+        n++;
+        break;
+      }
+    }
+  }
+  g.forksAligned = n;
 }
 
 /**
@@ -1684,13 +1773,24 @@ export function buildSignals(g) {
       }
       if (ways >= 2 && out >= 1) middle[n] = c;
     }
-    // a node with two legs on the way to the middle (a change of tags)
-    for (const n of reached) {
-      if (middle[n] === c || legs(n) !== 2) continue;
-      for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
-        const o = adj[p];
-        const other = o & 1 ? edgeA[o >> 1] : edgeB[o >> 1];
-        if (deFlags[o] & DE.DRIVE && !(deFlags[o ^ 1] & DE.DRIVE) && middle[other] === c && edgeLen[o >> 1] <= INTERNAL_REACH) middle[n] = c;
+    // a node on the way to the middle: a change of tags (two legs), or a fork behind the lights whose branches all
+    // end in the middle (1-я линия at Университетская набережная: who stood at the end of its first piece to look
+    // who comes stood across the junction)
+    for (let turn = 0; turn < 2; turn++) {
+      for (const n of reached) {
+        if (middle[n] === c) continue;
+        let inn = 0;
+        let to = 0;
+        let off = 0;
+        for (let p = nodeAdj0[n]; p < nodeAdj0[n + 1]; p++) {
+          const o = adj[p];
+          if (deFlags[o ^ 1] & DE.DRIVE) inn += inside(from(o ^ 1)) && !(deFlags[o] & DE.DRIVE) ? 1 : 9;
+          if (!(deFlags[o] & DE.DRIVE)) continue;
+          const other = o & 1 ? edgeA[o >> 1] : edgeB[o >> 1];
+          if (middle[other] === c && edgeLen[o >> 1] <= INTERNAL_REACH) to++;
+          else off++;
+        }
+        if (inn === 1 && to > 0 && (off === 0 || legs(n) === 2)) middle[n] = c;
       }
     }
     for (const n of reached) {

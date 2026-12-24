@@ -141,6 +141,10 @@ export class WalkNet {
     this.shifts = new Map();
     const ws = graph.walkShift;
     if (ws) for (let i = 0; i < ws.e.length; i++) this.shifts.set(ws.e[i], ws.d[i]);
+    /** See `_ends`. */
+    this._lasts = new Map();
+    this._lastOut = new Int32Array(64);
+    this._lastStep = createWalkStep();
     /** Lanes expanded by the last route search. */
     this.expanded = 0;
   }
@@ -190,9 +194,39 @@ export class WalkNet {
     return cut === undefined ? len : len - cut;
   }
 
-  /** Is `s` on the part of the lane nobody walks on (see `reach`), at either end of it? */
+  /**
+   * Is `s` on the part of the lane nobody walks on, at either end of it: past the end of a cut lane (see `reach`), or
+   * past the kerb where its walkers leave it to cross (the lane itself runs on to the node, out on the roadway)?
+   */
   offLimits(wd, s) {
-    return this.cuts.size > 0 && (s > this.reach(wd) || this.graph.edgeLen[wdEdge(wd)] - s > this.reach(wd ^ 1));
+    return s > this.last(wd) || this.graph.edgeLen[wdEdge(wd)] - s > this.last(wd ^ 1);
+  }
+
+  /** The furthest anybody gets along the lane: the last of the places its walkers step off it. */
+  last(wd) {
+    return this._ends(wd)[0];
+  }
+
+  /** The first of those places: who has not chosen his way before it comes past the kerb he should wait at. */
+  first(wd) {
+    return this._ends(wd)[1];
+  }
+
+  /** The last and the first place where walkers leave the lane at its end, cached. */
+  _ends(wd) {
+    let v = this._lasts.get(wd);
+    if (v !== undefined) return v;
+    v = [0, Infinity];
+    const out = this._lastOut;
+    const n = this.options(wd, out, null, 100);
+    for (let k = 0; k < n; k++) {
+      const s = this.step(wd, out[k], this._lastStep).sEnd;
+      v[0] = Math.max(v[0], s);
+      v[1] = Math.min(v[1], s);
+    }
+    if (n === 0) v[0] = v[1] = this.reach(wd);
+    this._lasts.set(wd, v);
+    return v;
   }
 
   /** Node the directed lane ends at. */
@@ -378,6 +412,10 @@ export class WalkNet {
       if (!met && (o1 !== 0 || o2 !== 0)) {
         t1 = Math.min(Math.max(t1, this._clearOf(deOut, u1x, u1z, o1)), Math.min(lenIn * 0.9, 60));
         t2 = Math.min(Math.max(t2, this._clearOf(deIn ^ 1, u2x, u2z, o2)), Math.min(lenOut * 0.9, 60));
+      }
+      if (this.holds.size > 0 && (o1 !== 0 || o2 !== 0)) {
+        t1 = Math.min(Math.max(t1, this.holds.get(wdIn) || 0), lenIn * 0.9);
+        t2 = Math.min(Math.max(t2, this.holds.get(wdOut ^ 1) || 0), lenOut * 0.9);
       }
     } else {
       // a crossing: stop at the near kerb, land on the far kerb

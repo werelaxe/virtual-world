@@ -54,6 +54,18 @@ def test_plaster_colours_pass_unchanged():
         assert wall_paint(raw) == normalize_color(raw)
 
 
+def test_greens_and_blues_stay_in_the_palette():
+    # Nevsky 4 is tagged #d8faaf, a lime no plaster has: a pale pistachio of the same hue, no brighter than G1 .. G6
+    h, s, v = hsv(wall_paint("#d8faaf"))
+    assert abs(h - hsv("#d8faaf")[0]) < 0.01 and s <= 0.26 and v <= 0.825
+    h, s, v = hsv(wall_paint("#6ccbec"))
+    assert abs(h - hsv("#6ccbec")[0]) < 0.01 and s <= 0.43 and v <= 0.885
+    # what the palette itself holds passes
+    for pid in ("G1", "G2", "G3", "G4", "G5", "G6", "B1", "B2", "B3"):
+        assert wall_paint(PAINTS[pid]) == PAINTS[pid], pid
+    assert wall_paint("#86b6dc") == "#86b6dc"             # the blue of Smolny
+
+
 def test_pure_screen_colours_are_hues():
     assert wall_paint("#00ffff") == PAINTS["B3"]
     assert wall_paint("#ff0000") == PAINTS["R4"]

@@ -35,6 +35,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 | `timezoneOffsetHours` | смещение от UTC, для солнца |
 | `waterLevel`, `curbHeight` | уровень воды относительно мостовой и высота бордюра, в метрах; для равнинного города подойдут питерские `-2.6` и `0.15` |
 | `style` | подсказки для высот и цветов: высота этажа по эпохам, этажность по умолчанию для типов зданий, форма крыш, палитры фасадов и крыш. Для города с другой архитектурой поменяйте палитры и `defaultLevels` |
+| `planting` | по желанию: `open` — номера парков OSM, на лужайках которых конвейер не сажает деревья (Марсово поле); `rows` — ряды деревьев вдоль дорожек, которых нет на карте (бульвар Фурштатской улицы): `ways` — номера дорожек, `off` — метры от оси, `step` — шаг, `h` — высоты |
 | `landmarks` | список достопримечательностей (`id`, `name`, `lat`, `lon`): к ним можно телепортироваться, и по `id` их находят `preview.py --landmark` и `dump_area.py --landmark` |
 | `sim` | маршрут карет, чайки, катера; можно оставить пустым объектом `{}` |
 
@@ -103,7 +104,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 
 **6. Что получится.** В `public/data/<id>/`: `manifest.json`, `chunks/*.vwz` (всё, что видно вблизи),
 `far.vwz` (упрощённые объёмы всех зданий для дальнего плана), `nav.vwz` (граф движения и маршруты
-транспорта), `overview.png`. Город сам добавляется в `public/data/cities.json` — это список для выбора
+транспорта), `overview.png` и копия `cities/<id>/landmarks-info.json` (тексты карточек), если такой файл есть. Город сам добавляется в `public/data/cities.json` — это список для выбора
 города в игре; порядок в этом файле можно поменять руками, он сохранится.
 
 **7. По желанию: годы постройки и стили.** Без этого шага стиль и цвет дома выбираются по тегам OSM и
@@ -211,7 +212,7 @@ tools/vw/far.py         stage far (far.vwz)
 tools/vw/nav.py         stage nav (nav.vwz: streets, tram, rail, water graphs, transit routes)
 tools/vw/overview.py    stage overview (overview.png)
 tools/vw/chunks.py      stage chunks (merges every tile layer; read_vwz / write_vwz)
-tools/vw/manifest.py    stage manifest (manifest.json, public/data/cities.json)
+tools/vw/manifest.py    stage manifest (manifest.json, public/data/cities.json, the copy of landmarks-info.json)
 tools/vw/stages.py      the ordered stage list
 tools/tests/            pytest: geometry helpers, bridge profile, wall flags, heights, the per-tile ground bake,
                         water reconstruction, passages, the nav graph builder, far footprints, the overview

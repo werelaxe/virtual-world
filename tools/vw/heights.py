@@ -340,7 +340,7 @@ def storey_height(vol: dict, religious: bool = False) -> float | None:
 
 def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area: float, compact: bool, oid: int,
                    is_part: bool, neighbour_levels: list[int] | None = None, inherit_h: float | None = None,
-                   storey: float | None = None, religious: bool | None = None) -> dict:
+                   storey: float | None = None, religious: bool | None = None, row: int | None = None) -> dict:
     """Resolve h, mh, lv, rs, rh from tag attributes `a` (see `read_tags`).
 
     Returns {"h", "mh", "lv", "rs", "rh"}; `h` includes the roof, walls end at h - rh, the volume starts at mh.
@@ -350,6 +350,8 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     starts where the parent's second floor does.
     `religious`: a church or another place of worship, or a part of one (default: by `k`): its `lv` counts tall
     window tiers (1..3), not storeys, even where levels are tagged.
+    `row`: the id that houses of one design standing wall to wall share (`buildings.one_design`): they take one
+    cornice step between them. Default: `oid`, each house its own.
     """
     ar = a.get("ar")
     if religious is None:
@@ -405,7 +407,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
                 walls = HISTORIC_CORNICE_MAX
             if lv_total >= 1 and ordinary and not is_part and not religious and k != "roof":
                 # counted, not measured: give each house its own cornice (README section 3, rule 2)
-                step = cornice_step(oid, lv_total, part_lh, ar, era, capped)
+                step = cornice_step(oid if row is None else row, lv_total, part_lh, ar, era, capped)
                 walls += step
             if lv_total == 0:
                 walls = 0.0 if rh > 0 else 2.5

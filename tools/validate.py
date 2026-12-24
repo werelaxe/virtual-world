@@ -1083,6 +1083,10 @@ def main(argv=None) -> int:
     nav = check_nav(data_dir, m, rep, set(bridges)) if "tileRange" in m else {}
     overview = check_overview(data_dir, m, rep) if "tileRange" in m else {}
     cities = check_cities(data_dir, m, rep)
+    cards = Path(args.city) / "landmarks-info.json"          # copied by stage manifest
+    if cards.exists() and (not (data_dir / cards.name).exists()
+                           or (data_dir / cards.name).read_bytes() != cards.read_bytes()):
+        rep.err("landmarks-info.json: the copy beside the manifest is missing or old", "run --stages manifest")
 
     size = sum(p.stat().st_size for p in paths)
     largest = max(paths, key=lambda p: p.stat().st_size) if paths else None

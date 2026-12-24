@@ -56,3 +56,18 @@ export function depthOf(c, go, o) {
   const f = bW + aL * sin + aW * cos - Math.abs(dz * bx - dx * bz);
   return Math.max(0, Math.min(a, b, e, f));
 }
+
+/**
+ * How far the nose of `c` goes straight on before it meets the body of `o`, metres: exact to 1/32 of `ext`, for a pair
+ * that `probeHits(c, ext, o)` has found (0 when they touch already).
+ */
+export function reachOf(c, ext, o) {
+  let lo = 0;
+  let hi = ext;
+  for (let k = 0; k < 5; k++) {
+    const m = (lo + hi) / 2;
+    if (probeHits(c, m, o)) hi = m;
+    else lo = m;
+  }
+  return lo;
+}

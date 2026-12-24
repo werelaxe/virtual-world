@@ -10,6 +10,7 @@ Cache layers written: `layer_ground` (tile layer), `roadway` [{"s": surface, "g"
 """
 from __future__ import annotations
 
+import math
 import os
 import time
 from collections import defaultdict
@@ -33,6 +34,7 @@ ROAD_SURFACE_ORDER = ("sett", "paving_stones", "concrete", "gravel", "ground", "
 AREA_ORDER = ("steps", "footway", "platform", "pier", "flowerbed", "playground", "pitch", "sand", "scrub", "grass",
               "parking", "pedestrian", "forest", "garden", "cemetery", "railway", "construction", "industrial", "park")
 MEDIAN_CLOSE = 2.0      # roadway gaps narrower than twice this are closed (fake medians, junction corners)
+TWIN_STEP = 6.0         # m between the samples of `twin_fill`
 ROAD_SIMPLIFY = 0.06
 AREA_SIMPLIFY = 0.10
 AREA_MIN = 1.0          # m², area overlay pieces below this are dropped
@@ -137,6 +139,93 @@ def bridge_intervals(bridges: list[dict]) -> dict[int, list[tuple[float, float, 
     return out
 
 
+def twin_fill(net: list[Seg], cuts: dict) -> list:
+    """Roadway between the two one-way carriageways of a street whose guessed widths were fitted to the pavement.
+
+    `widths.fit_widths` moves both kerbs of a way in, but the pavement it follows lies on the right-hand side only; on
+    the left the way faces its twin, and nothing is known there. Where the guessed widths left a gap that
+    MEDIAN_CLOSE would have closed, the street has no median (Sadovaya, Kamennoostrovsky): the ground between the two
+    centre lines stays roadway, so that narrower carriageways do not open a strip of kerbed land in its middle.
+    `cuts`: `bridge_intervals`, the stretches that lie on a deck. Returns one polygon per stretch."""
+    one = [s for s in net if s.fam == "road" and s.r["ow"] and s.r.get("n") and not s.tunnel and not s.passage
+           and not s.bridge and s.length > 1.0]
+    todo = [k for k, s in enumerate(one) if "w0" in s.r]
+    if not todo:
+        return []
+    lines = [LineString(s.pts) for s in one]
+    tree = shapely.STRtree(lines)
+    w0 = [s.r.get("w0", s.r["w"]) for s in one]
+    reach = max(w0) + 2.0 * MEDIAN_CLOSE
+    out = []
+    for k in todo:
+        s, line = one[k], lines[k]
+        sign = 1.0 if s.r["ow"] > 0 else -1.0
+        n = max(2, int(math.ceil(s.length / TWIN_STEP)) + 1)
+        at = np.linspace(0.0, s.length, n)
+        p = shapely.get_coordinates(shapely.line_interpolate_point(line, at))
+        d = (shapely.get_coordinates(shapely.line_interpolate_point(line, np.minimum(at + 0.5, s.length)))
+             - shapely.get_coordinates(shapely.line_interpolate_point(line, np.maximum(at - 0.5, 0.0))))
+        ln = np.hypot(d[:, 0], d[:, 1])
+        ok = ln > 1e-6
+        for a, b, _ in cuts.get(s.id, ()):
+            ok &= (at < a - 0.05) | (at > b + 0.05)
+        u = d / np.maximum(ln, 1e-6)[:, None] * sign
+        rays = shapely.linestrings(np.stack([p, p + np.stack([-u[:, 1], u[:, 0]], axis=1) * reach], axis=1))
+        far: list = [None] * n                              # the foot of the ray on the twin
+        best = [math.inf] * n
+        for q, t in zip(*tree.query(rays, predicate="intersects")):
+            o = one[t]
+            if t == k or not ok[q] or o.r["n"] != s.r["n"]:
+                continue
+            x = shapely.intersection(rays[q], lines[t])
+            x = x if x.geom_type == "Point" else x.representative_point()
+            gap = math.hypot(x.x - p[q, 0], x.y - p[q, 1])
+            if gap >= best[q] or gap < 0.5 or gap - (w0[k] + w0[t]) / 2.0 >= 2.0 * MEDIAN_CLOSE:
+                continue
+            a = lines[t].project(x)
+            f, g = lines[t].interpolate(max(0.0, a - 0.5)), lines[t].interpolate(min(o.length, a + 0.5))
+            m = math.hypot(g.x - f.x, g.y - f.y) * (1.0 if o.r["ow"] > 0 else -1.0)
+            if m == 0.0 or ((g.x - f.x) * u[q, 0] + (g.y - f.y) * u[q, 1]) / m > -0.9:
+                continue                                    # not the opposite direction
+            far[q], best[q] = (x.x, x.y), gap
+        run = 0
+        for q in range(n + 1):
+            if q < n and far[q] is not None:
+                continue
+            if q - run >= 2:
+                poly = Polygon([tuple(p[v]) for v in range(run, q)] + [far[v] for v in range(q - 1, run - 1, -1)])
+                poly = polygonal(poly if poly.is_valid else shapely.make_valid(poly))
+                if not poly.is_empty:
+                    out.append(poly)
+            run = q + 1
+    return out
+
+
+def gap_fill(closed, net: list[Seg]) -> list:
+    """The islands of land that the narrowed widths opened in the roadway: holes of `closed` (the asphalt) that the
+    guessed widths and MEDIAN_CLOSE would have covered. `twin_fill` knows the two halves of one street; this finds
+    the rest: a slip road beside its avenue, carriageways of two names, a yard road along a street."""
+    todo = [s for s in net if s.fam == "road" and "w0" in s.r and not s.tunnel and not s.passage and s.length > 0.1]
+    if not todo:
+        return []
+    old = np.array([LineString(s.pts).buffer(s.r["w0"] / 2.0, quad_segs=4) for s in todo], dtype=object)
+    tree = shapely.STRtree(old)
+    out = []
+    reach = 4.0 * MEDIAN_CLOSE
+    for poly in polygons(closed):
+        for ring in poly.interiors:
+            hole = Polygon(ring)
+            hit = tree.query(hole, predicate="dwithin", distance=2.0 * MEDIAN_CLOSE)
+            if not len(hit):
+                continue
+            box = shapely.box(*hole.bounds).buffer(reach, join_style="mitre")
+            was = shapely.union_all([*(shapely.intersection(g, box) for g in old[hit]), shapely.intersection(poly, box)])
+            was = shapely.buffer(shapely.buffer(was, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+            if shapely.difference(hole, was).area < 0.02 * hole.area + 0.1:
+                out.append(hole)
+    return out
+
+
 def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, log=print):
     """City-wide roadway polygons per surface (may overlap: tiles resolve that) and the culvert patches."""
     lines, widths, surf, minor = [], [], [], []
@@ -187,11 +276,16 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
         if hw_k in drivable and (t.get("layer") or "0")[:1] != "-" and t.get("tunnel") in (None, "no"):
             by_s[resolve_surface(t, hw_k)].append(a["g"])
             n_area += 1
+    fill = twin_fill(net, cuts)
+    by_s["asphalt"].extend(fill)
     # Asphalt is the base: the union of every surface, with gaps narrower than 2 x MEDIAN_CLOSE closed (carriageways
     # mapped as two one-way lines leave fake medians; junction corners get a kerb radius). The other surfaces are
     # kept as they are; a tile cuts them out of the asphalt (see ROAD_SURFACE_ORDER and bake_tile).
     total = shapely.union_all(np.array([p for v in by_s.values() for p in v], dtype=object))
     closed = shapely.buffer(shapely.buffer(total, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+    gaps = gap_fill(closed, net)
+    if gaps:
+        closed = shapely.union_all([closed, *(g.buffer(0.02) for g in gaps)])
     out = {}
     for s in ROAD_SURFACE_ORDER:
         if s == "asphalt":
@@ -208,7 +302,8 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
             out[s] = g
     culverts = unary_union(wet_patches) if wet_patches else Polygon()
     log(f"  roadway: {len(lines)} way stretches ({n_square} access lanes cut out of pedestrian squares) "
-        f"+ {n_area} mapped carriageway areas, "
+        f"+ {n_area} mapped carriageway areas + {len(fill)} stretches between narrowed twin carriageways "
+        f"+ {len(gaps)} islands opened by narrower widths ({sum(g.area for g in gaps):.0f} m2), "
         f"{out['asphalt'].area / 1e6 if 'asphalt' in out else 0:.2f} km2, {len(wet_patches)} culvert patches")
     return out, culverts
 

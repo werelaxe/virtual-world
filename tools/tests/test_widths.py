@@ -12,10 +12,11 @@ def _ways(*ways):
 
 
 def _width(*ways):
-    return {s.id: s.r["w"] for s in load_network(_ways(*ways))}
+    return {s.id: s.r["w"] for s in load_network(_ways(*ways)) if "w" in s.r}
 
 
 HOME = {"highway": "residential", "name": "улица Жукова"}
+TRAM = {"railway": "tram"}
 SIDEWALK = {"highway": "footway", "footway": "sidewalk"}
 
 
@@ -67,3 +68,73 @@ def test_pieces_of_a_street_keep_one_width():
     # another street of the same class is another street
     w = _width((HOME, _along(0)), ({**HOME, "name": "улица Комсомола"}, _along(80)), (SIDEWALK, _along(4.0)))
     assert w[101] == 8.4
+
+
+def test_a_long_piece_with_more_room_keeps_it():
+    # the street is known for 300 m at 6.2 m; its last 100 m have their pavement 5.2 m out: room for all of the 8.4 m guess
+    long_, wide = _along(0, 0, 300), _along(0, 300, 400)
+    w = _width((HOME, long_), (HOME, wide), (SIDEWALK, _along(4.0, 0, 300)), (SIDEWALK, _along(5.2, 300, 400)))
+    assert w[100] == 6.2 and w[101] == 8.4
+    # a short piece follows the street: the kerb does not jump out and back
+    w = _width((HOME, long_), (HOME, _along(0, 300, 340)), (SIDEWALK, _along(4.0, 0, 300)), (SIDEWALK, _along(5.2, 300, 340)))
+    assert w[101] == 6.2
+
+
+def test_narrowed_twins_leave_no_strip_of_land_between_them():
+    from vw.ground import MEDIAN_CLOSE, twin_fill
+    east = {"highway": "secondary", "oneway": "yes", "lanes": "2", "name": "Садовая улица"}
+    # guessed 8 m wide each and 11 m apart: the 3 m between them used to be closed; the pavement narrows both to 6.2 m
+    ways = [(east, _along(0)), (east, _along(11, 200, 0)), (SIDEWALK, _along(-4.0)), (SIDEWALK, _along(15.0))]
+    net = load_network(_ways(*ways))
+    assert [s.r["w"] for s in net[:2]] == [6.2, 6.2] and net[0].r["w0"] == 8.0
+    assert 11 - 6.2 > 2 * MEDIAN_CLOSE                             # wider than the closing reaches now
+    fill = twin_fill(net, {})
+    assert len(fill) == 2 and all(abs(p.area - 200 * 11) < 1 and p.bounds == (0, 0, 200, 11) for p in fill)
+    # not on the stretch that lies on a bridge deck
+    fill = twin_fill(net, {100: [(0.0, 100.0, 1)], 101: [(100.0, 200.0, 1)]})
+    assert len(fill) == 2 and all(p.bounds[0] >= 100 for p in fill)
+    # a real median stays: 20 m apart; so does the ground to the left of a street without a twin
+    far = [(east, _along(0)), (east, _along(20, 200, 0)), (SIDEWALK, _along(-4.0)), (SIDEWALK, _along(24.0))]
+    assert twin_fill(load_network(_ways(*far)), {}) == []
+    assert twin_fill(load_network(_ways(ways[0], ways[2])), {}) == []
+    # a street of another name, or one in the same direction, is no twin
+    other = [ways[0], ({**east, "name": "Гороховая улица"}, _along(11, 200, 0)), ways[2]]
+    assert twin_fill(load_network(_ways(*other)), {}) == []
+    assert twin_fill(load_network(_ways(ways[0], (east, _along(11)), ways[2])), {}) == []
+
+
+def test_tram_tracks_stay_in_the_roadway():
+    # tracks 1.9 m either side of the axis of a street guessed 8.4 m wide; the pavement would narrow it to 6.2 m
+    rails = [(TRAM, _along(1.9)), (TRAM, _along(-1.9))]
+    w = _width((HOME, _along(0)), (SIDEWALK, _along(4.0)), *rails)
+    assert w[100] == 6.5
+    # tracks that lie outside of the guess already, or cross the street, do not count
+    w = _width((HOME, _along(0)), (SIDEWALK, _along(4.0)), (TRAM, _along(6.0)),
+               (TRAM, [(100.0, -50.0), (100.0, 50.0)]))
+    assert w[100] == 6.2
+
+
+def test_islands_opened_by_narrower_widths_are_filled():
+    from shapely.geometry import LineString, Polygon
+    from vw.ground import MEDIAN_CLOSE, gap_fill
+    one = {"highway": "secondary", "oneway": "yes", "lanes": "2"}
+    # two streets of different names, 11 m apart, joined at both ends: what `twin_fill` leaves alone
+    ways = [({**one, "name": "Введенская улица"}, _along(0)), ({**one, "name": "улица Воскова"}, _along(11, 200, 0)),
+            (SIDEWALK, _along(-4.0)), (SIDEWALK, _along(15.0))]
+
+    def asphalt(net):
+        ends = [LineString([(x, 0), (x, 11)]).buffer(3.0) for x in (0, 200)]
+        g = LineString(net[0].pts).buffer(net[0].hw).union(LineString(net[1].pts).buffer(net[1].hw)).union(ends[0]).union(ends[1])
+        return g.buffer(MEDIAN_CLOSE).buffer(-MEDIAN_CLOSE)
+    net = load_network(_ways(*ways))
+    road = asphalt(net)
+    assert len(road.interiors) == 1
+    gaps = gap_fill(road, net)
+    assert len(gaps) == 1 and abs(gaps[0].area - Polygon(road.interiors[0]).area) < 1e-6
+    # an island that the guessed widths left as well stays land
+    wide = [ways[0], (ways[1][0], _along(20, 200, 0)), ways[2], (SIDEWALK, _along(24.0))]
+    net = load_network(_ways(*wide))
+    road = LineString(net[0].pts).buffer(net[0].hw).union(LineString(net[1].pts).buffer(net[1].hw))
+    for x in (0, 200):
+        road = road.union(LineString([(x, 0), (x, 20)]).buffer(3.0))
+    assert len(road.interiors) == 1 and gap_fill(road, net) == []

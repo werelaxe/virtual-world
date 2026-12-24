@@ -139,6 +139,29 @@ def test_the_step_never_changes_the_window_rows(monkeypatch):
     assert run() == rows
 
 
+def test_houses_of_one_design_share_their_cornice():
+    """docs/style/architecture.md, "Exceptions - ensembles": a row built to one design keeps one cornice line."""
+    from vw.buildings import one_design
+
+    def house(oid, lv, yr=None, ar=None, n=None, arc=None):
+        return {"id": oid, "tag": {k: v for k, v in (("lv_raw", lv), ("yr", yr), ("ar", ar)) if v is not None},
+                "common": {k: v for k, v in (("n", n), ("arc", arc)) if v is not None}}
+    barracks = "Измайловские казармы"
+    B = [house(11, 4.0, 1838, "classicism", barracks), house(7, 4.0, 1838, "classicism", barracks),   # one name, a row
+         house(5, None, 1838, "classicism", barracks),                       # (its storeys are not tagged)
+         house(20, 4.0, 1838, "classicism"),                                 # same year and style: any two old houses
+         house(30, 5.0, 1953, "stalinist"), house(29, 5.0, 1953, "stalinist"),             # a Stalinist avenue front
+         house(40, 5.0, 1953, "stalinist"),                                  # ... another one, not touching it
+         house(51, 3.0, 1828, "classicism", None, "К. И. Росси"), house(50, 3.0, 1828, "classicism", None, "К. И. Росси"),
+         house(60, 5.0), house(61, 5.0),                                     # nothing known but the storeys
+         house(70, 6.0, 1953, "stalinist")]                                  # a taller house of the front
+    neigh = [[1], [0, 2], [1, 3], [2, 4], [3, 5, 11], [4], [], [8], [7, 9], [8, 10], [9], [4]]
+    assert one_design(B, neigh) == [5, 5, 5, 20, 29, 29, 40, 50, 50, 60, 61, 70]
+    tags = {"building": "apartments", "building:levels": "5"}
+    assert len({walls(tags, oid, k="apartments")[0] for oid in range(1, 12)}) > 1
+    assert len({walls(tags, oid, k="apartments", row=5)[0] for oid in range(1, 12)}) == 1
+
+
 def test_measured_heights_parts_and_churches_do_not_step():
     for oid in range(1, 40):
         assert walls({"building": "yes", "height": "21", "roof:shape": "flat"}, oid)[0] == 21.0

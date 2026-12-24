@@ -21,6 +21,16 @@
     "roofPalette": ["#5f6468", "#6b6f72", "#70675f", "#7a5a4e", "#59605a", "#4f555b", "#8a8f93"],
     "embankments": { "granite": ["Нева", "Большая Нева", "Малая Нева", "Большая Невка", "Малая Невка", "Средняя Невка"], "default": "iron" }
   },
+  "planting": {
+    "comment": "Stage synth. open: OSM ids of parks whose own ground gets no synthesised trees (their mapped trees and woods stay). rows: rows of trees off metres to either side of mapped paths, step metres apart, h: their heights (boulevards whose trees the map does not have).",
+    "open": {
+      "-15745625": "Марсово поле: a flat parterre of lawns, no tall trees in the middle (docs/style/street.md 11.4)"
+    },
+    "rows": [
+      { "name": "Фурштатская улица: two rows of old lindens on the lawns of the boulevard (docs/style/street.md 11.1)",
+        "ways": [1328484573, 81509231, 1328484570], "off": 3.6, "step": 7.0, "h": [15, 20] }
+    ]
+  },
   "landmarks": [
     { "id": "winter-palace", "name": "Зимний дворец (Эрмитаж)", "lat": 59.9404, "lon": 30.3138 },
     { "id": "alexander-column", "name": "Александровская колонна", "lat": 59.93903, "lon": 30.31577 },

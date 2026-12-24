@@ -123,6 +123,10 @@ WALL_SAT_MAX = 0.55    # architecture.md 5.6
 WALL_VAL_MAX = 0.92    # architecture.md 5.6
 WALL_VAL_MIN = 0.35    # N6 graphite plaster is 0.40; a little lower for dark granite and dark glass
 
+#: tighter where the palette of 5.2 is: (hue from, to, degrees; saturation, value at most). Its greens end at the
+#: pistachio G6 and the sea green G4, its blues at the azure B3: a mapper's #d8faaf (Nevsky 4) is a lime otherwise.
+PALE_HUES = ((65.0, 150.0, 0.25, 0.82), (175.0, 260.0, 0.42, 0.88))
+
 
 def _hsv(c: str) -> tuple[float, float, float]:
     r, g, b = (int(c[k:k + 2], 16) / 255.0 for k in (1, 3, 5))
@@ -165,7 +169,7 @@ def wall_paint(v, gilt_ok: bool = False) -> str | None:
     """An OSM wall colour as a facade paint: "#rrggbb", or None when the value is not a colour.
 
     A CSS keyword (or one of the OSM spellings `light_grey`, `cream`, `brick`...) becomes the paint of its hue in
-    the master palette (`PAINTS`); a hex or rgb() value keeps its hue and is clamped to the plaster range. With
+    the master palette (`PAINTS`); a hex or rgb() value keeps its hue and is clamped to the plaster range (greens and blues to the palette's, `PALE_HUES`). With
     `gilt_ok` (building parts: drums and domes) a gilded colour is kept as it is.
     """
     if v is None:
@@ -183,8 +187,9 @@ def wall_paint(v, gilt_ok: bool = False) -> str | None:
     if s >= 0.85 and val >= 0.3:
         # a pure screen colour (#ff0000, #00ffff) names a hue like a keyword does
         return PAINTS[_family_paint(h * 360.0, val)]
-    s2 = min(s, WALL_SAT_MAX)
-    v2 = max(WALL_VAL_MIN, min(val, WALL_VAL_MAX))
+    s_max, v_max = next(((a, b) for h0, h1, a, b in PALE_HUES if h0 <= h * 360.0 < h1), (WALL_SAT_MAX, WALL_VAL_MAX))
+    s2 = min(s, s_max)
+    v2 = max(WALL_VAL_MIN, min(val, v_max))
     if s2 == s and v2 == val:
         return c
     return _hex(h, s2, v2)

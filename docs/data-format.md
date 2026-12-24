@@ -183,7 +183,8 @@ Building = {
   "c": "#e8d9a0",      // optional wall colour, #rrggbb. A hand-set colour (enrich.json `c`, volumes.json) as given;
                        // else building:colour mapped onto the facade palette (tools/vw/colors.py `wall_paint`:
                        // keywords to the palette paint of their family, pure screen colours to the paint of
-                       // their hue, other hex clamped to saturation <= 0.55, value 0.35..0.92; gilding kept
+                       // their hue, other hex clamped to saturation <= 0.55, value 0.35..0.92
+                       // (greens and blues to those of the palette: vw/colors.py PALE_HUES); gilding kept
                        // on parts only). docs/style/sources.md section 8, "Tag colours"
   "rc": "#555555",     // optional roof colour from tags, normalised to #rrggbb (not mapped)
   "m": "plaster",      // optional building:material
@@ -321,7 +322,9 @@ a wall top then moves by a cornice step chosen by the OSM id, −0.5, 0 or +0.5 
 −1, −0.5 or 0 m), clamped so that its mean storey stays inside the style's storey range of architecture.md §3.0.
 Neighbours with the same storeys coincide for one pair in three and otherwise differ by 0.5 or 1 m
 (docs/style/README.md §3 rule 2). The step never changes `lv`: rows counted from the height are counted before the
-step. Measured heights, parts, churches, industrial and utility volumes and roof-only volumes do not step. Saint
+step. Houses of one design standing wall to wall (same year and storeys, and the same name, architect or a style
+of the Soviet years or later: `buildings.one_design`) take one step between them, seeded with the smallest id
+of the row. Measured heights, parts, churches, industrial and utility volumes and roof-only volumes do not step. Saint
 Petersburg (bake of 2026-12-21): the step moved the top of 10 834 of 26 152 buildings (by id) and changed no `lv`;
 of 7 523 pairs of touching historic neighbours, 14.4 % share a cornice within 0.3 m (was 37.7 %), 37 % of those
 with the same storeys (was 97 %).
@@ -457,8 +460,17 @@ Drivable classes (`motorway` … `service`, `living_street`) form the roadway po
   `service` 4 m (driveway and alley 3.6, parking aisle 5.5); `footway` 2.6, `path` 1.5, `steps` 2.4,
   `cycleway` 2.2, `pedestrian` 8. A default width of a carriageway (not on a bridge, not `service`) is a guess and
   yields to the pavements mapped along the street: the kerbs come in to 0.9 m from the nearer footway, down to
-  2.6 … 3.2 m a lane by class and 3.5 m in all (`tools/vw/widths.py`; some 265 km of 1 070 km of streets, 7 m
-  instead of 8.4 m as a rule). The drawn roadway, the props and the navigation graph all take the same number.
+  2.6 … 3.2 m a lane by class and 3.5 m in all (`tools/vw/widths.py`). Pieces of one street get one width, except
+  pieces of 60 m and more whose own pavements leave over 0.8 m more. In Saint Petersburg 219 of the 926 km of streets
+  in the baked tiles are narrower than the guess, by 1.4 m on average. The drawn roadway, the props and the
+  navigation graph all take the same number.
+- The two one-way carriageways of a street give way on their pavement sides only: where the guessed widths left no
+  real median between them (a gap under 4 m), the ground between the two centre lines stays roadway
+  (`ground.twin_fill`), although `w` of both is narrower. Any other patch that only the narrower widths would open in
+  the middle of the asphalt (a slip road or a yard entry beside the street: a hole of the roadway that the guessed
+  widths would have covered) stays roadway too (`ground.gap_fill`; 9 of them in Saint Petersburg, 656 m²).
+- Tram tracks that lie wholly in the roadway of the guessed width stay in it: no way gets narrower than the tracks
+  along it and 1.35 m beyond their axis.
 
 ### Rail
 
@@ -601,7 +613,10 @@ it is 0.4 m past the roadway edge, or failing that goes to the nearest point 0.4
 street furniture that lies just inside the roadway (a node drawn on the kerb line of a buffered way) is moved to
 the nearest spot beside it: lamps and trees up to 1.5 m deep (they end 0.4 / 0.8 m past the edge), stops up to
 8 m (0.6 m past the edge, the stop pole stands on the pavement). Deeper ones stay where they are mapped: a lamp
-on a traffic island or a tree in a median that the map draws as roadway. Crossings, gates, lift gates and speed
+on a traffic island or a tree in a median that the map draws as roadway. Fences, guard rails, handrails, chains and hedges
+drawn along a street up to 2.5 m inside its edge (the kerb of the map is a guess, the fence is not on the asphalt) are
+moved to 0.25 m behind the kerb, stretch by stretch of at least 6 m; those that cross a way, walls and what stands
+along water stay where they are mapped (`features.off_roadway`; 20.7 km in Saint Petersburg). Crossings, gates, lift gates and speed
 bumps stand on the way by design. Saint Petersburg: see the validator's "tolerated" lines for what remains.
 
 #### Synthesised trees and lamps (`g: 1`)
@@ -616,11 +631,20 @@ building, and never where a mapped prop of its kind already stands.
   60 / 55 % of the points get a tree and the rest form clearings that follow a smooth noise (wavelength 70 / 55 /
   28 / 42 m), so trees stand in groups. Height varies smoothly across an area plus per tree (forest 13 … 25 m,
   cemetery 11 … 22, garden 7 … 17, park 11 … 23), crown radius is 17 … 32 % of the height, conifers (`lt: "n"`,
-  narrower crown) are about 4 … 22 % depending on the class, with a share that differs from area to area.
+  narrower crown) grow where the map says so: `leaf_type` of the area, or of the park round it (`needleleaved` 95 %,
+  `mixed` 30 %, `broadleaved` none). Elsewhere parks, gardens, the woods inside them and groves under 2 ha are
+  broad-leaved only (street.md §11.2), larger woods and cemeteries have about 8 and 6 %, a share that differs from
+  area to area.
+  A park or garden of which at least 20 % of the land is mapped as wood gets no trees on the rest: the mapper drew
+  where they stand, what is left is open lawn. The parks listed in `planting.open` of `city.json` (the Field of Mars)
+  get none of their own at all; woods and trees mapped in them stay.
+  The ways listed in `planting.rows` (the path of Furshtatskaya's boulevard, whose old lindens the map does not have)
+  get a row of trees on either side, `off` metres from the path, `step` metres apart, `h` their range of heights; the
+  rules of the next paragraph hold for them too.
   No tree is planted: on a mapped lawn, pitch, playground, flower bed, car park, square, platform, sand, steps
-  or pier inside the park (the Field of Mars stays an open lawn); within 3 m of a building, 1.5 m of the roadway,
-  2 m of water, 1 m of the edge of a path, 3.2 m of a rail; within 5 m of a mapped tree or 3 m of a fountain,
-  memorial, artwork, bench, lamp or stop. An area where mappers have already drawn at least 40 % of the trees it
+  or pier inside the park, nor within 0.8 m of the paved ones; within 3 m of a building, 1.5 m of the roadway,
+  2 m of water, 1 m of the edge of a path, 3.2 m of a rail; within 5 m of a mapped tree or 3 m of the rim of a
+  fountain, a memorial, artwork, bench, lamp or stop. An area where mappers have already drawn at least 40 % of the trees it
   would get is left exactly as mapped. Trees of a `natural=tree_row` are not synthesised here: stage `features`
   bakes them with `row: 1`.
 - **Street lamps** (`t: "street"`) follow the ways that are lit: `lit=yes` (or `24/7`, `automatic`, ...), and
@@ -649,9 +673,10 @@ building, and never where a mapped prop of its kind already stands.
 - **Crossings**: every `highway=crossing` node on a carriageway already has a `crossing` prop from stage
   `features`; nothing is synthesised. The crossing nodes without a prop are footways crossing a tram track and
   crossings of foot-only ways, which have no zebra.
-- Saint Petersburg: 66 460 synthesised trees next to 14 162 mapped ones (10 001 single trees, 4 161 in rows),
-  26 901 synthesised lamps (22 186 street, 4 715 park, 339 of them on walls; 457 behind a kerb found beyond the
-  way's width, 912 on the medians of 2 581 dual-carriageway ways) next to 3 254 mapped ones. `synth_info.lamps`
+- Saint Petersburg: 63 465 synthesised trees (991 of them conifers, 136 in the rows of `planting.rows`) next to 14 162 mapped ones (10 001 single
+  trees, 4 161 in rows),
+  26 869 synthesised lamps (22 152 street, 4 717 park, 173 of them on walls; 471 behind a kerb found beyond the
+  way's width, 920 on the medians of 2 566 dual-carriageway ways) next to 3 254 mapped ones. `synth_info.lamps`
   in the build cache holds these counts (`street`, `park`, `wall`, `kerb`, `median`, `medianWays`).
 
 ### Poi
@@ -881,8 +906,8 @@ north-west corner of `manifest.overview` bounds.
 ## landmarks-info.json
 
 The texts of the information cards of the places, hand-written in `cities/<id>/landmarks-info.json` and copied
-next to the manifest as they are (not made by the pipeline: copy it after a bake into a fresh directory). Keyed by
-the landmark ids of the manifest and of docs/style/landmarks.md:
+next to the manifest byte for byte by stage `manifest` (after a change of a text: `--stages manifest`, a second;
+`tools/validate.py` fails when the two differ). Keyed by the landmark ids of the manifest and of docs/style/landmarks.md:
 
 ```jsonc
 {

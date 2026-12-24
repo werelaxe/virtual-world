@@ -113,3 +113,18 @@ def test_a_dual_carriageway_lights_both_outer_kerbs_and_one_median_row(town):
     assert {round(y, 2) for x, y, _ in lamps if 303.5 < y < 314.5} <= {304.1, 313.9}
     info = town["info"]["lamps"]
     assert info["medianWays"] == 2 and info["median"] == len(median)
+
+
+def test_fence_along_the_kerb_is_moved_off_the_roadway():
+    from shapely.geometry import LineString, box
+    from vw.features import FENCE_CLEAR, Kerb, off_roadway
+    kerb = Kerb([{"s": "asphalt", "g": box(0, 0, 200, 12)}])
+    # 1 m inside the baked kerb over 60 m, then behind it
+    pts, moved = off_roadway(kerb, [(20, 1.0), (80, 1.0), (90, -2.0)])
+    assert 55 < moved < 70
+    ln = LineString(pts)
+    assert ln.intersection(box(0, 0, 200, 12)).length < 0.01 and ln.distance(box(0, 0, 200, 12)) > 0.5 * FENCE_CLEAR
+    assert pts[-1] == (90, -2.0)
+    # in the middle of the roadway (between two directions), across it, or clear of it: as mapped
+    for keep in ([(20, 6.0), (80, 6.0)], [(50, -5.0), (50, 17.0)], [(20, -1.0), (80, -1.0)]):
+        assert off_roadway(kerb, keep) == (keep, 0.0)

@@ -57,6 +57,7 @@ describe.skipIf(!have)('nav on the real city', () => {
 
   it('keeps every lane inside its carriageway and clear of the parking strips', () => {
     let lanes = 0;
+    let slips = 0;
     for (let de = 0; de < g.edgeCount * 2; de++) {
       const n = g.deLanes[de];
       if (!n) continue;
@@ -66,7 +67,11 @@ describe.skipIf(!have)('nav on the real city', () => {
       const inner = g.laneOffset(de, 0) - g.deLaneW[de] / 2;
       const outer = g.laneOffset(de, n - 1) + g.deLaneW[de] / 2;
       // offsets are to the right of travel; the kerb on this side is at +half
-      if (outer > half + 0.01 || inner < -half - 0.01) throw new Error(`lanes of ${de} leave the carriageway`);
+      if (outer > half + 0.01 || inner < -half - 0.01) {
+        // (but for the first metres of a slip road that is drawn from the axis of its avenue: in line with the outer
+        // lane, on the asphalt of the avenue; `alignForks`)
+        if (g.edgeLen[e] > 14 || ++slips > g.forksAligned) throw new Error(`lanes of ${de} leave the carriageway`);
+      }
       const park = de & 1 ? g.edgeParkL[e] : g.edgeParkR[e];
       if (park > 0 && outer > park - 1 + 0.01) throw new Error(`lanes of ${de} overlap the parked cars`);
       if (g.laneEnd(de) < g.laneStart(de) - 1e-3) throw new Error(`junction areas of ${de} overlap`);
@@ -74,6 +79,7 @@ describe.skipIf(!have)('nav on the real city', () => {
       if (g.deLanes[de ^ 1] && inner < -(g.laneOffset(de ^ 1, 0) - g.deLaneW[de] / 2) - 0.01) throw new Error(`directions of edge ${e} overlap`);
     }
     expect(lanes).toBeGreaterThan(150000);
+    expect(slips).toBeLessThan(10);
   });
 
   it('has continuous transit routes with their stops on them', () => {

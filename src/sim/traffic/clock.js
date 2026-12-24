@@ -84,6 +84,17 @@ function computeTier(g, e) {
 }
 
 /**
+ * A collector mapped with two lanes whose rows of parked cars leave one to drive on (Кронверкский, Восстания,
+ * Некрасова, Марата: 44 % of the tertiary streets): it still carries more than a street of one lane, for the
+ * traffic goes there because of the way it leads, not of its width. The flow and the density of the lane that is
+ * left, times this [E: between the flow of one lane and that of both].
+ */
+const SQUEEZE = 1.6;
+function squeeze(g, e) {
+  return g.edgeLf[e] + g.edgeLb[e] > g.deLanes[2 * e] + g.deLanes[2 * e + 1] ? SQUEEZE : 1;
+}
+
+/**
  * Moving cars per 100 m of one lane at activity factor 1.00 (the peak column of life.md §3.4).
  * @param {import('../nav/graph.js').NavGraph} g @param {number} e
  */
@@ -104,7 +115,7 @@ export function laneDensity(g, e) {
     case 'secondary':
       return 2.4;
     case 'tertiary':
-      return 1.1;
+      return 1.1 * squeeze(g, e);
     case 'unclassified':
     case 'residential':
     case 'road':
@@ -193,7 +204,7 @@ export function laneFlow(g, e) {
     case 'secondary':
       return 500;
     case 'tertiary':
-      return 200;
+      return 200 * squeeze(g, e);
     case 'unclassified':
     case 'residential':
     case 'road':

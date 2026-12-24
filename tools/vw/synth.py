@@ -35,18 +35,30 @@ from .tiles import TileLayer
 
 #: planting classes in priority order (a class never plants inside an area of an earlier class).
 #: spacing: lattice step, m.  keep: share of lattice points that get a tree (the rest are clearings).
-#: clump: wavelength of the clearing pattern, m.  h: height range.  needle: base share of conifers.
+#: clump: wavelength of the clearing pattern, m.  h: height range.  needle: base share of conifers, where the map
+#: gives no `leaf_type` (see `needle_share`): none in parks and gardens, which are limes, oaks, maples and elms
+#: (docs/style/street.md 11.2); a few in the woods outside them and in the cemeteries [E].
 TREE_CLASSES = {
-    "forest":   {"spacing": 7.5, "keep": 0.88, "clump": 70.0, "h": (13.0, 25.0), "crown": (0.17, 0.25), "needle": 0.22},
+    "forest":   {"spacing": 7.5, "keep": 0.88, "clump": 70.0, "h": (13.0, 25.0), "crown": (0.17, 0.25), "needle": 0.08},
     "cemetery": {"spacing": 8.5, "keep": 0.70, "clump": 55.0, "h": (11.0, 22.0), "crown": (0.20, 0.30), "needle": 0.06},
-    "garden":   {"spacing": 8.0, "keep": 0.60, "clump": 28.0, "h": (7.0, 17.0), "crown": (0.22, 0.32), "needle": 0.05},
-    "park":     {"spacing": 9.5, "keep": 0.55, "clump": 42.0, "h": (11.0, 23.0), "crown": (0.21, 0.31), "needle": 0.04},
+    "garden":   {"spacing": 8.0, "keep": 0.60, "clump": 28.0, "h": (7.0, 17.0), "crown": (0.22, 0.32), "needle": 0.0},
+    "park":     {"spacing": 9.5, "keep": 0.55, "clump": 42.0, "h": (11.0, 23.0), "crown": (0.21, 0.31), "needle": 0.0},
 }
+#: share of conifers where the map says what grows: `leaf_type` of the area, or of the park around it
+NEEDLE_TAG = {"broadleaved": 0.0, "mixed": 0.3, "needleleaved": 0.95}
+#: a park or garden of which this share is mapped as wood: the mapper drew where the trees stand, so that what is left
+#: of it is open lawn and gets none (the great lawn of the Mikhailovsky Garden, the round lawns of the Alexander Garden)
+WOODS_DRAWN = 0.2
+#: m2: a wood smaller than this outside of a park is a grove of a square or a courtyard: broad-leaved like the parks
+TOWN_GROVE = 20_000.0
 TREE_ORDER = ("forest", "cemetery", "garden", "park")
 #: overlay kinds where no tree is planted even inside a park: mapped lawns stay open (the Field of Mars is a
 #: park and a lawn), and so do sports grounds, playgrounds, flower beds, squares and car parks
 OPEN_KINDS = {"grass", "pitch", "playground", "flowerbed", "parking", "platform", "sand", "pedestrian", "steps",
               "railway", "construction", "industrial", "pier"}
+#: of these, ground that people use: a trunk keeps off its edge too
+HARD_KINDS = {"pitch", "playground", "parking", "platform", "pedestrian", "steps", "pier"}
+TREE_FROM_HARD = 0.8         # m from the edge of such ground
 TREE_FROM_BUILDING = 3.0     # m from a wall to the trunk
 TREE_FROM_ROADWAY = 1.5
 TREE_FROM_WATER = 2.0
@@ -196,11 +208,18 @@ class World:
         self.ways_raw = None
         # mapped props of stage `features`
         self.mapped: dict[str, list[tuple[float, float]]] = defaultdict(list)
+        self.basins: list[tuple[float, float, float]] = []      # fountains: e, n, radius
         if cache.has("layer_features"):
             for key, fields in cache.load_json("layer_features").items():
                 i, j = (int(v) for v in key.split("_"))
                 for p in fields.get("props", ()):
                     self.mapped[p["k"]].append((i * T + p["x"] / 100.0, j * T + p["y"] / 100.0))
+                    if p["k"] == "fountain":
+                        self.basins.append((*self.mapped["fountain"][-1], p.get("r", 0.0)))
+        #: OSM ids of parks whose own ground gets no trees (city.json `planting.open`)
+        self.open_parks = {int(v) for v in city.cfg.get("planting", {}).get("open", {})}
+        #: rows of trees along ways of the map that has no trees there (city.json `planting.rows`)
+        self.rows = city.cfg.get("planting", {}).get("rows", [])
 
     def inside_bounds(self, x, y) -> np.ndarray:
         b = self.bounds
@@ -209,15 +228,47 @@ class World:
 
 # ----------------------------------------------------------------------------- trees
 
+def needle_share(cfg: dict, aid: int, leaf: str | None, garden: bool) -> float:
+    """Share of conifers among the trees planted in an area. `leaf`: the `leaf_type` the map gives it (or, when it
+    gives none, the park round it); `garden`: the area is a park or a garden, lies in one, or is a TOWN_GROVE."""
+    if leaf in NEEDLE_TAG:
+        return NEEDLE_TAG[leaf]
+    if garden:
+        return 0.0
+    return min(0.9, cfg["needle"] * (0.3 + 1.4 * unit_hash("needle", aid)))
+
+
+def _along(seg: Seg, at: float) -> tuple[float, float]:
+    """The point `at` metres along a way."""
+    at = min(max(at, 0.0), seg.length)
+    k = 0
+    while k < len(seg.cum) - 2 and seg.cum[k + 1] < at:
+        k += 1
+    t = (at - seg.cum[k]) / ((seg.cum[k + 1] - seg.cum[k]) or 1.0)
+    (x0, y0), (x1, y1) = seg.pts[k], seg.pts[k + 1]
+    return x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+
+
 def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
     t0 = time.time()
     by_class: dict[str, list[tuple[int, object]]] = defaultdict(list)
-    open_polys = []
+    open_polys, hard_polys = [], []
+    leaf: dict[int, str] = {}                                   # area id -> its `leaf_type`
+    woods = []
+    parks: list[tuple[int, object]] = []                        # whole parks and gardens (a cemetery is none)
     for a in w.areas:
+        if a["tags"].get("leaf_type"):
+            leaf[a["id"]] = a["tags"]["leaf_type"]
         ks = area_kind(a["tags"])
+        if a["tags"].get("leisure") in ("park", "garden"):
+            parks.append((a["id"], a["g"]))
         if ks is None:
             continue
         kind = ks[0]
+        if kind == "forest":
+            woods.append(a["g"])
+        if kind in HARD_KINDS:
+            hard_polys.extend(polygons(a["g"]))
         if kind in TREE_CLASSES:
             g = shapely.intersection(a["g"], w.box)
             for p in polygons(g):
@@ -226,6 +277,28 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
         elif kind in OPEN_KINDS:
             open_polys.extend(polygons(a["g"]))
     open_tree = shapely.STRtree(open_polys) if open_polys else None
+    hard_tree = shapely.STRtree(hard_polys) if hard_polys else None
+    # parks whose groves are drawn: the rest of them is lawn
+    park_tree = shapely.STRtree([g for _, g in parks]) if parks else None
+    drawn = set(w.open_parks)
+    if woods and parks:
+        wood_tree = shapely.STRtree(woods)
+        for pid, g in parks:
+            hit = wood_tree.query(g, predicate="intersects")
+            if len(hit):
+                land = g if w.water is None else shapely.difference(g, w.water)
+                grove = shapely.intersection(shapely.union_all([woods[k] for k in hit]), land)
+                if grove.area >= WOODS_DRAWN * max(land.area, 1.0):
+                    drawn.add(pid)
+
+    def park_of(poly):
+        """Index in `parks` of the park or garden that holds most of `poly`, None: it lies in none."""
+        best, area = None, 0.5 * poly.area
+        for k in (park_tree.query(poly, predicate="intersects") if park_tree is not None else ()):
+            a = shapely.intersection(parks[k][1], poly).area
+            if a > area:
+                best, area = int(k), a
+        return best
     # paths, rails: (line, clearance from the centre line)
     lines, clear = [], []
     for s in w.net:
@@ -245,10 +318,13 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
     mt_tree = shapely.STRtree(shapely.points(mapped_trees)) if mapped_trees else None
     keep_off = [p for k in ("fountain", "memorial", "artwork", "lamp", "stop", "subway", "bench") for p in w.mapped.get(k, ())]
     ko_tree = shapely.STRtree(shapely.points(keep_off)) if keep_off else None
+    basins = [shapely.points(e, n).buffer(r) for e, n, r in w.basins if r > 0]
+    basin_tree = shapely.STRtree(basins) if basins else None
 
     placed = Grid(8.0)
     out: list[dict] = []
-    stats = {"areas": Counter(), "trees": Counter(), "left as mapped": Counter()}
+    stats = {"areas": Counter(), "trees": Counter(), "left as mapped": Counter(),
+             "lawns of parks with their groves drawn": Counter(), "conifers": Counter()}
     higher: list = []                       # polygons of the classes already planted
     for kind in TREE_ORDER:
         cfg = TREE_CLASSES[kind]
@@ -258,6 +334,9 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
             stats["areas"][kind] += 1
             if kind != TREE_ORDER[-1]:
                 higher.append(poly)             # later classes keep out, whatever happens to this area
+            if aid in drawn and kind != "forest":
+                stats["lawns of parks with their groves drawn"][kind] += 1
+                continue
             minx, miny, maxx, maxy = poly.bounds
             ix = np.arange(math.floor(minx / S), math.floor(maxx / S) + 1)
             iy = np.arange(math.floor(miny / S), math.floor(maxy / S) + 1)
@@ -282,6 +361,8 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
                 continue
             bad = _near(higher_tree, x, y, 0.0)
             bad |= _near(open_tree, x, y, 0.0)
+            bad |= _near(hard_tree, x, y, TREE_FROM_HARD)
+            bad |= _near(basin_tree, x, y, TREE_FROM_PROP)
             bad |= _near(w.btree, x, y, TREE_FROM_BUILDING)
             bad |= _in_poly(w.roadway, x, y, TREE_FROM_ROADWAY)
             bad |= _in_poly(w.water, x, y, TREE_FROM_WATER)
@@ -313,8 +394,10 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
             h = h0 + (h1 - h0) * np.clip(0.65 * grp + 0.35 * u + 0.1 * (u - 0.5), 0.0, 1.0)
             c0, c1 = cfg["crown"]
             cr = np.clip(h * (c0 + (c1 - c0) * vunit(gx, gy, 5, seed=aid)), 1.2, 7.0)
-            needle_share = min(0.9, cfg["needle"] * (0.3 + 1.4 * unit_hash("needle", aid)))
-            needle = vunit(gx, gy, 6, seed=aid) < needle_share
+            pk = park_of(poly)
+            needle = vunit(gx, gy, 6, seed=aid) < needle_share(
+                cfg, aid, leaf.get(aid) or (leaf.get(parks[pk][0]) if pk is not None else None),
+                pk is not None or (kind == "forest" and poly.area < TOWN_GROVE))
             for k in range(len(x)):
                 px, py = float(x[k]), float(y[k])
                 if placed.any_within(px, py, 0.55 * S):
@@ -324,11 +407,42 @@ def plant_trees(w: World, log=print) -> tuple[list[dict], dict]:
                 out.append({"k": "tree", "e": px, "n": py, "h": round(float(h[k]), 1),
                             "cr": round(float(cr[k]) * (0.62 if nd else 1.0), 1), "lt": "n" if nd else "b"})
                 stats["trees"][kind] += 1
+                stats["conifers"][kind] += nd
+    # rows along the paths of boulevards (docs/style/street.md 11.1), `off` metres to either side of the path
+    by_id = {sg.id: sg for sg in w.net} if w.rows else {}
+    for row in w.rows:
+        h0, h1 = row["h"]
+        for wid in row["ways"]:
+            sg = by_id.get(wid)
+            if sg is None or sg.length < row["step"]:
+                continue
+            n = int((sg.length - 2.0) // row["step"])
+            for q in range(n + 1):
+                at = (sg.length - n * row["step"]) / 2.0 + q * row["step"]
+                a, b = _along(sg, at - 0.5), _along(sg, at + 0.5)
+                ln = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+                for side in (-1, 1):
+                    u = unit_hash("row", wid, q, side)
+                    px = (a[0] + b[0]) / 2.0 - (b[1] - a[1]) / ln * row["off"] * side
+                    py = (a[1] + b[1]) / 2.0 + (b[0] - a[0]) / ln * row["off"] * side
+                    x, y = np.array([px]), np.array([py])
+                    if (_near(hard_tree, x, y, 0.3)[0] or _near(w.btree, x, y, TREE_FROM_BUILDING)[0]
+                            or _in_poly(w.roadway, x, y, 0.8)[0] or _near(mt_tree, x, y, 4.0)[0]
+                            or _near(ko_tree, x, y, 1.0)[0] or placed.any_within(px, py, 3.0)):
+                        continue
+                    placed.add(px, py)
+                    h = h0 + (h1 - h0) * u
+                    out.append({"k": "tree", "e": px, "n": py, "h": round(h, 1), "cr": round(h * 0.23, 1), "lt": "b"})
+                    stats["trees"]["row"] += 1
     log(f"  trees: {sum(stats['trees'].values())} planted {dict(stats['trees'])} in areas {dict(stats['areas'])}; "
-        f"left as mapped: {dict(stats['left as mapped'])}; {len(mapped_trees)} mapped trees respected "
+        f"left as mapped: {dict(stats['left as mapped'])}; open lawns of parks whose groves are drawn: "
+        f"{dict(stats['lawns of parks with their groves drawn'])}; conifers {dict(stats['conifers'])}; "
+        f"{len(mapped_trees)} mapped trees respected "
         f"({time.time() - t0:.1f}s)")
     return out, {"trees": dict(stats["trees"]), "treeAreas": dict(stats["areas"]),
-                 "treeAreasLeftAsMapped": dict(stats["left as mapped"])}
+                 "treeAreasLeftAsMapped": dict(stats["left as mapped"]),
+                 "openLawns": dict(stats["lawns of parks with their groves drawn"]),
+                 "conifers": dict(stats["conifers"])}
 
 
 # ----------------------------------------------------------------------------- lamps

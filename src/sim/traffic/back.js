@@ -17,13 +17,17 @@ const BACK_V = 1.3;
 const BACK_A = 0.9;
 /** It backs up this far at the most, and not for less than this, metres. */
 const BACK_MAX = 7;
-const BACK_MIN = 0.8;
+const BACK_MIN = 0.3;
 /** Room it leaves behind it, metres, and the longest it then waits for the other one to pass, seconds. */
-const BEHIND = 0.6;
+const BEHIND = 0.4;
 const HOLD_T = 14;
+/** Who stands behind one that has to back up makes this much room for him at the most, metres. */
+const ASK_MAX = 2.5;
 /** The way of the other one looked at: this many metres ahead of its bonnet (a bus or a tram: ...) in steps of so many. */
 const WAY = 7;
 const WAY_BIG = 12;
+/** ... and at most this far of the way of a car that drives past somebody in a bend. */
+const WAY_MAX = 18;
 const WAY_STEP = 1;
 /** Samples of the headings a car came with, this many metres apart. */
 export const TRAIL_N = 48;
@@ -62,8 +66,10 @@ export class BackUp {
     this._rear = { x: 0, y: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._at = { x: 0, y: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._way = [];
-    for (let i = 0; i <= WAY_BIG / WAY_STEP; i++) this._way.push({ x: 0, y: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 });
+    for (let i = 0; i <= WAY_MAX / WAY_STEP; i++) this._way.push({ x: 0, y: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 });
     this._wayN = 0;
+    /** The car that stands behind the one `_room` was asked about last. */
+    this._behind = null;
     this._s = { x: 0, y: 0, z: 0, hx: 0, hz: -1, slope: 0 };
   }
 
@@ -116,6 +122,8 @@ export class BackUp {
       }
     }
     if (mine === 0) {
+      // no room behind either of them: the one behind makes some, when he can (a queue has closed up on them)
+      if (this._askBehind(c, other) || (!other.def && this._askBehind(other, c))) return false;
       c.backN += 0.25; // (looks again a few times, then leaves it)
       return false;
     }
@@ -169,7 +177,7 @@ export class BackUp {
    * @param {Object} c @param {Object} o @param {number} [far] metres of the way to look over
    */
   clearWay(c, o, far = 4.5) {
-    this._wayOf(c, Math.min(WAY_BIG, Math.max(4.5, far)));
+    this._wayOf(c, Math.min(WAY_MAX, Math.max(4.5, far)));
     for (let k = 1; k < this._wayN; k++) if (probeHits(this._way[k], 0, o)) return false;
     return true;
   }
@@ -235,7 +243,20 @@ export class BackUp {
     b.z = z - hz * half;
   }
 
-  /** Free metres behind `c`: other cars, buses, people on the road, the player. */
+  /** The car that stands close behind `c` backs up a little, so that `c` can. @returns {boolean} */
+  _askBehind(c, other) {
+    if (c.cur.retreatable() < BACK_MIN) return false;
+    this._room(c);
+    const o = this._behind;
+    if (!o || o.v > 0.1 || o.backing !== IDLE || o.backN >= 3 || o === other || !o.cur) return false;
+    const room = Math.min(ASK_MAX, o.cur.retreatable(), this._room(o));
+    if (room < BACK_MIN) return false;
+    this._begin(o, c, room);
+    o.backN = Math.max(o.backN, 2);
+    return true;
+  }
+
+  /** Free metres behind `c`: other cars, buses, people on the road, the player. (`_behind`: the car that ends them.) */
   _room(c) {
     const sim = this.sim;
     const r = this._rear;
@@ -257,8 +278,13 @@ export class BackUp {
       const cos = o.bx * c.bx + o.bz * c.bz;
       const along = (o.L / 2) * Math.abs(cos) + (o.W / 2) * Math.abs(-o.bz * c.bx + o.bx * c.bz);
       // (one that comes up from behind needs room to stop)
-      best = Math.min(best, back - c.L / 2 - along - BEHIND - (o.v > 1 && cos > 0.3 ? o.v * 1.2 : 0));
+      const free = back - c.L / 2 - along - BEHIND - (o.v > 1 && cos > 0.3 ? o.v * 1.2 : 0);
+      if (free < best) {
+        best = free;
+        this._behind = o;
+      }
     };
+    this._behind = null;
     for (let i = 0; i < sim.cars.length; i++) if (sim.cars[i] !== c && Math.abs(sim.cars[i].y - c.y) < 2.5) see(sim.cars[i]);
     for (let i = 0; i < sim._bigN; i++) if (Math.abs(sim._big[i].y - c.y) < 4.5) see(sim._big[i]);
     const half = c.W / 2 + 0.5;

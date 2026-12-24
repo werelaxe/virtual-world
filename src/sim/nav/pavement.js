@@ -8,21 +8,27 @@
  * - a pavement that leads nowhere at both ends (the wedge between two carriageways) and lies in car lanes anywhere
  *   is taken away: nobody gets there, and nobody gets off it;
  * - where one end leads nowhere, the walkers turn back before the lanes that cut it off: `walkCut` holds how much of the lane is left
- *   out there (`WalkNet.reach`);
+ *   out there (`WalkNet.reach`); so do the ways walked down the middle (yard entries, paths) that end in a street;
  * - whoever waits to cross waits clear of the trams and of the cars that turn there: `walkHold` holds how far from
  *   the node that is, where the kerb of the crossing is not (`WalkNet.step`);
  * - a pavement beside a tram track is only as wide as the trams leave it: `walkBand` (`WalkNet.halfWidth`);
  * - a footway of the map that runs along inside a car lane (the street is drawn wider than it is, or the footway beside
  *   the place it has) is walked beside the lane: `walkShift` holds how far to the right of its line (`WalkNet.offset`).
  */
-import { EDGE } from './const.js';
-import { NavGraph } from './graph.js';
-import { WalkNet, walkLane, wdEdge, createWalkStep } from './walk.js';
+import { DE, EDGE } from './const.js';
+import { NavGraph, createConnection } from './graph.js';
+import { WalkNet, walkLane, wdEdge, wdSide, createWalkStep } from './walk.js';
 
 /** Steps that cost more than this are not taken by the people in the streets (`WalkNet.nextRandom`). */
 const STEP_COST = 100;
 /** Half the width a car takes in its lane, metres, and the room a walker keeps from it. */
 const LANE_HALF = 1.3;
+/** The same for the curves cars and buses take from lane to lane across a junction (the back of a bus cuts them). */
+const TURN_HALF = 1.6;
+/** Curves reach this far from the node they belong to, metres. */
+const TURN_FAR = 30;
+/** A path that comes out on a street has left it when its line has been clear of the lanes for this long, metres. */
+const PATH_CLEAR = 4;
 /** A footway inside a lane: half the width it keeps beside the lane, the furthest it is moved, metres. */
 const SIDE_HALF = 0.4;
 const SHIFT_MAX = 3.5;
@@ -38,6 +44,7 @@ const HOLD_MAX = 9;
 export function tidyPavements(g, tram = null) {
   const graph = new NavGraph(g);
   graph.laneMap = laneMap(graph);
+  graph.turns = new Turns(graph);
   const walk = new WalkNet(graph);
   const options = new Int32Array(64);
   const near = new Int32Array(256);
@@ -50,12 +57,12 @@ export function tidyPavements(g, tram = null) {
    * Metres of `wd` from its end back to where it is clear of the lanes of every street for good (a wedge between two
    * carriageways is crossed by the lanes that part there: what lies beyond them is no place to walk to either).
    */
-  const inRoad = (wd, e) => {
+  const inRoad = (wd, e, clear = Infinity) => {
     const len = g.edgeLen[e];
     let cut = 0;
-    for (let d = 0.25; d < len; d += 0.5) {
+    for (let d = 0.25; d < len && d < cut + clear; d += 0.5) {
       walk.sample(wd, len - d, 0, p, 0);
-      if (inLanes(graph, p.x, p.z, e, near)) cut = d + 0.75;
+      if (inLanes(graph, p.x, p.z, e, near) || graph.turns.at(p.x, p.z, e)) cut = d + 0.75;
     }
     return cut > len ? len : cut;
   };
@@ -65,6 +72,10 @@ export function tidyPavements(g, tram = null) {
   for (let e = g.edgeCount - 1; e >= 0; e--) todo.push(e);
   const look = (e, side) => {
     if (!walk.walkable(e, side)) return;
+    if (side === 0) {
+      lookPath(e);
+      return;
+    }
     const wd = walkLane(e, side, 0);
     const d0 = dead(wd);
     const d1 = dead(wd ^ 1);
@@ -87,8 +98,32 @@ export function tidyPavements(g, tram = null) {
     if (c0 > 0) cuts.set(wd, c0);
     if (c1 > 0) cuts.set(wd ^ 1, c1);
   };
+  // a yard entry or a path whose line ends at the centre line of the street it comes out on, with the pavement mapped
+  // across it on its own: people walked on over it into the middle of Nevsky and turned round there
+  const lookPath = (e) => {
+    if (g.edgeFlags[e] & EDGE.CROSSING) return;
+    const wd = walkLane(e, 0, 0);
+    const c0 = dead(wd) ? inRoad(wd, e, PATH_CLEAR) : 0;
+    const c1 = dead(wd ^ 1) ? inRoad(wd ^ 1, e, PATH_CLEAR) : 0;
+    if (c0 + c1 === 0) return;
+    if (c0 + c1 > 0.6 * g.edgeLen[e]) {
+      g.edgeFlags[e] &= ~EDGE.WALK;
+      cuts.delete(wd);
+      cuts.delete(wd ^ 1);
+      gone++;
+      metres += g.edgeLen[e];
+      for (let k = 0; k < 2; k++) {
+        const node = k === 0 ? g.edgeA[e] : g.edgeB[e];
+        for (let q = g.nodeAdj0[node]; q < g.nodeAdj0[node + 1]; q++) if (g.adj[q] >> 1 !== e) todo.push(g.adj[q] >> 1);
+      }
+      return;
+    }
+    if (c0 > 0) cuts.set(wd, c0);
+    if (c1 > 0) cuts.set(wd ^ 1, c1);
+  };
   while (todo.length > 0) {
     const e = todo.pop();
+    look(e, 0);
     look(e, 1);
     look(e, 2);
   }
@@ -162,6 +197,80 @@ function laneMap(graph) {
   };
 }
 
+/** The curves that cars drive from lane to lane across the junctions, node by node, made when somebody asks. */
+export class Turns {
+  constructor(graph) {
+    this.g = graph;
+    this.of = new Map();
+    this.conn = createConnection();
+    this.p = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+    this.near = new Int32Array(16);
+  }
+
+  /** Is a point beside edge `e` on the way of a car that turns (or goes straight on) at one of the nodes round it? */
+  at(x, z, e) {
+    const g = this.g;
+    const nodes = this.near;
+    let n = 0;
+    nodes[n++] = g.edgeA[e];
+    nodes[n++] = g.edgeB[e];
+    // the nodes a few metres off belong to the same junction
+    for (let k = 0; k < 2; k++) {
+      const c = nodes[k];
+      for (let p = g.nodeAdj0[c]; p < g.nodeAdj0[c + 1] && n < 16; p++) {
+        const o = g.adj[p];
+        if (o >> 1 === e || g.edgeLen[o >> 1] > TURN_FAR || !((g.deFlags[o] | g.deFlags[o ^ 1]) & DE.DRIVE)) continue;
+        nodes[n++] = g.endNode(o);
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      const c = nodes[k];
+      const dx = g.nodeX[c] - x;
+      const dz = g.nodeZ[c] - z;
+      if (dx * dx + dz * dz > TURN_FAR * TURN_FAR) continue;
+      const P = this.points(c);
+      for (let i = 0; i < P.length; i += 2) {
+        const ax = P[i] - x;
+        const az = P[i + 1] - z;
+        if (ax * ax + az * az < TURN_HALF * TURN_HALF) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Points of all curves across node `c`, one every metre. */
+  points(c) {
+    let P = this.of.get(c);
+    if (P) return P;
+    const g = this.g;
+    const out = [];
+    for (let p = g.nodeAdj0[c]; p < g.nodeAdj0[c + 1]; p++) {
+      const inc = g.adj[p] ^ 1;
+      const m = this.lanes(inc);
+      for (let i = 0; i < m; i++) {
+        for (let q = g.nodeAdj0[c]; q < g.nodeAdj0[c + 1]; q++) {
+          const o = g.adj[q];
+          if (o === (inc ^ 1) || this.lanes(o) === 0 || !((g.lanesToward(inc, o) >> i) & 1)) continue;
+          g.connectLanes(inc, i, o, g.laneInto(inc, i, o), this.conn);
+          for (let d = 0; d < this.conn.length + 1; d += 1) {
+            g.sampleConnection(this.conn, Math.min(d, this.conn.length), this.p);
+            out.push(this.p.x, this.p.z);
+          }
+        }
+      }
+    }
+    P = Float32Array.from(out);
+    this.of.set(c, P);
+    return P;
+  }
+
+  /** Lanes of a street with traffic on `de` (not of a yard or a lane shared with people). */
+  lanes(de) {
+    const g = this.g;
+    return (g.deFlags[de] & DE.DRIVE) && !(g.edgeFlags[de >> 1] & (EDGE.TUNNEL | EDGE.WALK)) ? g.deLanes[de] : 0;
+  }
+}
+
 /** Footways that run along inside a car lane: edge -> metres to the right of its line (a -> b) where they are clear of it. */
 function shifts(g, graph, walk, near) {
   const p = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
@@ -206,7 +315,7 @@ function holds(g, graph, walk, rails) {
   const st = createWalkStep();
   const wds = [];
   const ds = [];
-  const busy = (x, z, e) => (rails !== null && onTrack(rails, x, z, near)) || inLanes(graph, x, z, e, near);
+  const busy = (x, z, e) => (rails !== null && onTrack(rails, x, z, near)) || inLanes(graph, x, z, e, near) || graph.turns.at(x, z, e);
   for (let e = 0; e < g.edgeCount; e++) {
     const len = g.edgeLen[e];
     if (len < 4) continue;
@@ -218,7 +327,9 @@ function holds(g, graph, walk, rails) {
         const n = walk.options(wd, options, null, STEP_COST, kinds);
         let d = 0;
         for (let k = 0; k < n; k++) {
-          if (kinds[k] === 0) continue;
+          // (round a corner as well: where two pavements meet on paper is often still out in the turn, and a yard entry
+          // goes on over the pavement it leads to, to the middle of the street; not from one path into another)
+          if (kinds[k] === 0 && side === 0 && wdSide(options[k]) === 0) continue;
           walk.step(wd, options[k], st);
           if (busy(st.x0, st.z0, e)) d = d > 0 ? Math.min(d, len - st.sEnd) : Math.max(0.1, len - st.sEnd);
         }

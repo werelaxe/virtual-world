@@ -53,6 +53,13 @@ HISTORIC_SKIP = {"memorial", "yes", "tomb", "cannon", "milestone", "boundary_sto
 #: closes over). Signals the pipeline places itself are always moved off the roadway.
 KERB_SNAP = {"lamp": 1.5, "tree": 1.5, "stop": 8.0}
 KERB_CLEAR = {"lamp": 0.4, "tree": 0.8, "stop": 0.6, "signal": 0.4}
+#: fences at the kerb found on the roadway: how deep at most (m), how long a stretch at least, how far behind the kerb
+#: they are put, and the step they are looked at in
+FENCE_SNAP = 2.5
+FENCE_RUN = 6.0
+FENCE_CLEAR = 0.25
+FENCE_STEP = 2.0
+FENCES = {"fence", "guard_rail", "handrail", "chain", "hedge"}
 #: props whose `d` is an axis (a road, a gate): 0 <= d < 180
 AXIAL = {"crossing", "gate", "liftgate", "bump"}
 
@@ -124,6 +131,41 @@ class Kerb:
         ux, uy = (q.x - e) / (d or 1.0), (q.y - n) / (d or 1.0)
         got = self.push(e, n, ux, uy, clear, d + 2.0)
         return got if got is not None else (q.x + ux * clear, q.y + uy * clear)
+
+
+def off_roadway(kerb: Kerb, pts: list) -> tuple[list, float]:
+    """A fence drawn along the kerb of a street, moved off the roadway where the baked kerb lies behind it.
+
+    The mapper drew the fence and the kerb where they are; the baked kerb follows a guessed width. Stretches of at
+    least FENCE_RUN metres that stand on the roadway not deeper than FENCE_SNAP are moved to FENCE_CLEAR behind the
+    kerb; a fence that crosses the roadway, or stands in the middle of it (between two directions), stays.
+    Returns the line and the metres moved."""
+    ln = LineString(pts)
+    if ln.length < FENCE_RUN or kerb.tree is None or not len(kerb.tree.query(ln, predicate="intersects")):
+        return pts, 0.0
+    at = sorted({0.0, ln.length, *(ln.project(Point(p)) for p in pts), *np.arange(FENCE_STEP, ln.length, FENCE_STEP)})
+    # (the vertices of the way keep their own places)
+    line = shapely.get_coordinates(shapely.line_interpolate_point(ln, at)).tolist()
+    deep = [kerb.depth(x, y) for x, y in line]
+    moved = 0.0
+    k = 0
+    while k < len(line):
+        if not 0.0 < deep[k] <= FENCE_SNAP:
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(line) and 0.0 < deep[j + 1] <= FENCE_SNAP:
+            j += 1
+        if at[j] - at[k] >= FENCE_RUN:
+            new = [kerb.nearest_out(x, y, FENCE_CLEAR) for x, y in line[k:j + 1]]
+            far = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(new, line[k:j + 1]))
+            if LineString(new).length <= 1.15 * (at[j] - at[k]) and far <= FENCE_SNAP + 0.6:
+                line[k:j + 1] = [list(q) for q in new]
+                moved += at[j] - at[k]
+        k = j + 1
+    if moved == 0.0:
+        return pts, 0.0
+    return list(shapely.simplify(LineString(line), 0.06).coords), moved
 
 
 def _dir_at(seg: Seg, idx: int) -> tuple[float, float]:
@@ -224,6 +266,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         water_edge = shapely.buffer(wb, 2.5, quad_segs=2)
         shapely.prepare(water_edge)
     n_bar = 0
+    fence_moved = 0.0
+    kerb = Kerb(cache.load("roadway"), [r["g"] for r in cache.load("buildings_resolved") if not r["part"]])
     bollard_rows = []
     for w in ways:
         t = w["tags"]
@@ -256,6 +300,9 @@ def run(city: City, cache: Cache, log=print) -> None:
             ln = LineString(pts)
             if ln.length > 0 and water_edge.intersects(ln):
                 along_water = shapely.intersection(ln, water_edge).length >= 0.6 * ln.length
+        if bk in FENCES and not along_water:
+            pts, m = off_roadway(kerb, pts)
+            fence_moved += m
         for ij, pp, _ in clip_line_to_tiles(pts, T):
             if not in_range(ij):
                 continue
@@ -272,7 +319,7 @@ def run(city: City, cache: Cache, log=print) -> None:
             b["pl"] = pl
             layer.add(ij[0], ij[1], "barriers", b)
             n_bar += 1
-    log(f"  barriers: {n_bar} pieces ({time.time() - t0:.1f}s)")
+    log(f"  barriers: {n_bar} pieces, {fence_moved / 1000:.1f} km of fences moved off the roadway ({time.time() - t0:.1f}s)")
 
     # ------------------------------------------------------------------ props
     roads = [s for s in net if s.fam == "road" and not s.tunnel and s.tags.get("highway") not in ("construction", "proposed")]
@@ -295,7 +342,6 @@ def run(city: City, cache: Cache, log=print) -> None:
                 node_any[nid].append((s, idx))
 
     counts: dict[str, int] = defaultdict(int)
-    kerb = Kerb(cache.load("roadway"), [r["g"] for r in cache.load("buildings_resolved") if not r["part"]])
     snapped: dict[str, int] = defaultdict(int)
 
     def add_prop(kind: str, e: float, n: float, **extra):

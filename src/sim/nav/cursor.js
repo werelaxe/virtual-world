@@ -65,6 +65,18 @@ export class LaneCursor {
     this._shiftPerM = 0;
     /** The shift it had when it left the last lane for the connection (`retreat`). */
     this._shift0 = 0;
+    /** The edge and the lane before `de`, and the connection from there, for the way back (-1: not known). */
+    this._prevDe = -1;
+    this._prevLane = 0;
+    this._prevLen = 0;
+    /** The sideways places the last connection runs between, and the `offset` it was driven onto with. */
+    this._off0 = 0;
+    this._off1 = 0;
+    this._offset0 = 0;
+    /** ... and those of the one before it, by which it came onto `de`. */
+    this._prevOff0 = 0;
+    this._prevOff1 = 0;
+    this._prevOffset0 = 0;
   }
 
   /**
@@ -83,6 +95,7 @@ export class LaneCursor {
     this.d = 0;
     this.shift = 0;
     this.fromLane = -1;
+    this._prevDe = -1;
     return this;
   }
 
@@ -144,6 +157,12 @@ export class LaneCursor {
           return ev;
         }
         ds -= left;
+        this._prevDe = this.de;
+        this._prevLane = this.lane;
+        this._prevLen = this.conn.length;
+        this._prevOff0 = this._off0;
+        this._prevOff1 = this._off1;
+        this._prevOffset0 = this._offset0;
         this.de = this.next;
         this.lane = this.nextLane;
         this.s = g.laneStart(this.de);
@@ -179,7 +198,11 @@ export class LaneCursor {
       if (this.next < 0) return EV_HELD;
       // across the junction, from where the vehicle is (a lane change still running is finished on the curve)
       const off = g.laneOffset(this.de, this.lane) + this.shift + this.offset;
-      g.connect(this.de, off, this.next, g.laneOffset(this.next, this.nextLane) + (this.offsetTo === this.offsetTo ? this.offsetTo : this.offset), this.conn, 1);
+      const to = g.laneOffset(this.next, this.nextLane) + (this.offsetTo === this.offsetTo ? this.offsetTo : this.offset);
+      g.connect(this.de, off, this.next, to, this.conn, 1);
+      this._off0 = off;
+      this._off1 = to;
+      this._offset0 = this.offset;
       this._shift0 = this.shift;
       this.shift = 0;
       this.fromLane = -1;
@@ -225,14 +248,25 @@ export class LaneCursor {
     return s <= g.laneEnd(this.next);
   }
 
-  /** Metres `retreat` can go back: along the lane, or back over the connection onto the lane before it. */
+  /**
+   * Metres `retreat` can go back: along the lane, or back over the connection onto the lane before it. The pieces
+   * inside a wide junction are a metre or two long: a lane begun a moment ago ends in the connection it was reached by.
+   */
   retreatable() {
     const g = this.graph;
-    return this.onConn ? this.d + Math.max(0, this.s - g.laneStart(this.de)) : Math.max(0, this.s - g.laneStart(this.de));
+    const on = Math.max(0, this.s - g.laneStart(this.de));
+    return (this.onConn ? this.d : 0) + on + (this._backOver() ? this._prevLen : 0);
+  }
+
+  /** Does the lane still lie where the connection onto it came in (no change of lane since)? */
+  _backOver() {
+    if (this._prevDe < 0) return false;
+    return Math.abs(this.graph.laneOffset(this.de, this.lane) + (this.onConn ? this._shift0 : this.shift) + this.offset - this._prevOff1) < 0.05;
   }
 
   /**
-   * Go `ds` metres back the way it came, not further than the start of the lane.
+   * Go `ds` metres back the way it came, not further than `retreatable`. Back on the connection it came by, `de` is
+   * the edge before again and `next` the one it was on.
    * @param {number} ds metres (>= 0) @returns {number} metres it went
    */
   retreat(ds) {
@@ -251,6 +285,26 @@ export class LaneCursor {
     const s = Math.max(g.laneStart(this.de), this.s - left / g.stretch(this.de, Math.max(0, this.s - 1e-3), g.laneOffset(this.de, this.lane) + this.shift + this.offset));
     left -= this.s - s;
     this.s = s;
+    if (left > 1e-6 && this._backOver()) {
+      this.next = this.de;
+      this.nextLane = this.lane;
+      this.offsetTo = this.offset;
+      this.de = this._prevDe;
+      this.lane = this._prevLane;
+      this.offset = this._prevOffset0;
+      this.s = g.laneEnd(this.de);
+      this._prevDe = -1;
+      this._off0 = this._prevOff0;
+      this._off1 = this._prevOff1;
+      this._offset0 = this._prevOffset0;
+      g.connect(this.de, this._off0, this.next, this._off1, this.conn, 1);
+      this._shift0 = this._off0 - g.laneOffset(this.de, this.lane) - this.offset;
+      this.shift = 0;
+      this.fromLane = -1;
+      this.onConn = true;
+      this.d = Math.max(0, this.conn.length - left);
+      left = Math.max(0, left - this.conn.length);
+    }
     return ds - Math.max(0, left);
   }
 
@@ -436,7 +490,7 @@ export class WalkCursor {
   /** Metres until the cursor leaves its lane (the kerb before a crossing); negative while on the step. */
   toEnd() {
     if (this.onStep) return -this.d;
-    return (this.next >= 0 ? this.s0 : this.walk.reach(this.wd)) - this.s;
+    return (this.next >= 0 ? this.s0 : this.walk.last(this.wd)) - this.s;
   }
 
   /**
@@ -462,7 +516,7 @@ export class WalkCursor {
         ev = EV_JOINED;
         continue;
       }
-      const end = this.next >= 0 ? this.s0 : this.walk.reach(this.wd);
+      const end = this.next >= 0 ? this.s0 : this.walk.last(this.wd);
       if (this.s < end) {
         const g = this.walk.graph;
         const de = wdDe(this.wd);

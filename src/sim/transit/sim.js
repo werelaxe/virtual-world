@@ -36,7 +36,7 @@ import { headwayAt, phaseOf, departuresIn, corridorCrowding, AVG_SPEED, serviceA
 import { mulberry32, hash32, hashString } from '../../core/rng.js';
 import { wrapAngle } from './trail.js';
 import { OnRoad } from '../traffic/onroad.js';
-import { probeHits } from '../traffic/probe.js';
+import { depthOf, probeHits } from '../traffic/probe.js';
 import { createConnection } from '../nav/graph.js';
 
 /** Vehicle states. */
@@ -72,6 +72,11 @@ const _T = new Float64Array(8);
 const _pos = { index: 0, de: -1, s: 0 };
 /** How far before a turn a bus begins to look for its lane, metres. */
 const LANE_AHEAD = 150;
+
+/** Seconds a bus stands before a turn it cannot make from its lane, then it turns from there all the same ... */
+const HELD_MAX = 25;
+/** ... and for how many of them the cars behind it are asked to let it in. */
+const ASK_FOR = 9;
 
 const _lead = createLeaderInfo();
 const _lead2 = createLeaderInfo();
@@ -113,6 +118,10 @@ export class ServiceVehicle extends TransitVehicle {
     this.servedK = -1;
     this.stall = 0;
     this.commitDe = -1;
+    /** it stands or crawls and asks to be let into the lane beside it: -1 left, 1 right, 0 no (`TrafficSim._gatherBig`) */
+    this.asks = 0;
+    /** seconds it has stood waiting for the lane its turn is made from */
+    this.held = 0;
     this.pull = 0;
     this.pullTarget = 0;
     this.runS = 0;
@@ -196,6 +205,7 @@ export class TransitSim {
     this._near = [];
     this._nose = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._body = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
+    this._now = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._other = { x: 0, z: 0, bx: 0, bz: -1, L: 0, W: 0 };
     this._carV = 0;
     this._carId = -1;
@@ -474,7 +484,15 @@ export class TransitSim {
     const seed = hash32(this.seed ^ hashString(`${r.id}:${c.n}`));
     const mi = pickModel(r.type, r.ref, (seed % 100000) / 100000, { busy });
     const v = new ServiceVehicle(mi, seed);
-    const lane = tram ? 0 : this._kerbLane(g, de);
+    v.idx = _pos.index;
+    v.cur = new LaneCursor(g);
+    v.cur.place(de, tram ? 0 : this._kerbLane(g, de), _pos.s);
+    // (in the lane its next turn is made from, unless it is about to stop at the kerb)
+    let lane = v.cur.lane;
+    if (!tram && lane > 0) {
+      const want = this._wantLane(v, run);
+      if (want < lane && !this._stopWithin(r, c.run, c.s, 60)) lane = want;
+    }
     let s = Math.max(g.laneStart(de) + 0.5, Math.min(g.laneEnd(de) - 0.5, _pos.s));
     const L = v.info.length;
     // room: nothing in the register from a vehicle length behind to 8 m ahead of the front
@@ -486,11 +504,9 @@ export class TransitSim {
     v.route = r;
     v.ri = c.ri;
     v.run = c.run;
-    v.idx = _pos.index;
     v.key = c.key;
     v.n = c.n;
     v.busy = busy;
-    v.cur = new LaneCursor(g);
     v.cur.place(de, lane, s);
     v.cur.offset = !tram && g.deLanes[de] === 0 ? -g.deLaneW[de] : 0;
     const cur = v.cur;
@@ -586,13 +602,14 @@ export class TransitSim {
     const tram = r.graph === 'tram';
     const back = v.info.length + 10;
     const step = 0.4;
+    const fromKerb = tram ? 0 : this._kerbLane(g, v.cur.de) - v.cur.lane;
     v.trail.head = -1;
     v.trail.n = 0;
     for (let b = back; b >= 0; b -= step) {
       const s = Math.max(0, s0 - b);
       tr.locate(r, v.run, s, _pos);
       if (_pos.de < 0) continue;
-      const lane = tram ? 0 : this._kerbLane(g, _pos.de);
+      const lane = tram ? 0 : Math.max(0, this._kerbLane(g, _pos.de) - fromKerb);
       const off = g.laneOffset(_pos.de, lane) + (!tram && g.deLanes[_pos.de] === 0 ? -g.deLaneW[_pos.de] : 0);
       g.sample(_pos.de, _pos.s, off, _P, 1);
       if (v.def.mode === 'trolleybus') v.trail.push(_P.x, _P.y, _P.z, _P.x, _P.z);
@@ -610,6 +627,18 @@ export class TransitSim {
     const run = v.route.runs[v.run];
     const k = v.idx + 1;
     if (k < run.des.length) cur.setNext(run.des[k]);
+  }
+
+  /** Is there a stop of route `r` within `far` metres after `s` on its run? */
+  _stopWithin(r, run, s, far) {
+    const tr = this.transit;
+    const cum = r.runs[run].cum;
+    for (let k = r.stop0, end = r.stop0 + r.stopCount; k < end; k++) {
+      if (tr.stopRun[k] !== run) continue;
+      const d = cum[tr.stopIndex[k]] + tr.stopD[k] - s;
+      if (d > -2 && d < far) return true;
+    }
+    return false;
   }
 
   /** The next stop of the run ahead of the vehicle and where it stands there. */
@@ -715,6 +744,7 @@ export class TransitSim {
 
     // ---- lanes (buses): the inside lane before a left turn, the kerb lane otherwise
     let laneHold = Infinity;
+    v.asks = 0;
     if (!tram && !cur.onConn && g.deLanes[cur.de] > 1 && cur.shift === 0) {
       let want = this._wantLane(v, run);
       // not right before the stop: stay at the kerb
@@ -724,17 +754,23 @@ export class TransitSim {
         const occ = this.occStreets;
         if (occ.leader(cur.de, want, cur.s + v.def.frontRef, v.id, _lead2) && _lead2.gap < 50 && occ.halt[_lead2.id] === 2) want--;
       }
+      if (want === cur.lane) v.held = 0;
       if (want !== cur.lane && !(toStop < 40 && want < cur.lane)) {
         // one lane at a time, and only into a free gap (a slow one needs less of it)
         const to = cur.lane + (want > cur.lane ? 1 : -1);
         const left = cur.toEnd();
         const behind = v.v < 3 ? 3.5 : 6;
         const free = !this.occStreets.leader(cur.de, to, cur.s + v.def.frontRef - v.info.length - behind, v.id, _lead2) || _lead2.gap > v.info.length + behind + 2.5 + v.v * 0.7;
-        if (left > 12 && free) cur.changeLane(to, Math.max(12, Math.min(30, left - 6)));
-        else if (cur.next >= 0 && v.stall < 40 && !(g.lanesToward(cur.de, cur.next) & (1 << cur.lane))) {
-          // the turn is not made from this lane: it waits for a gap with room left to pull over
+        if (left > 12 && free && !this._beside(v, to - cur.lane)) {
+          cur.changeLane(to, Math.max(12, Math.min(30, left - 6)));
+          v.held = 0;
+        } else if (cur.next >= 0 && v.held < HELD_MAX && this._wrongLane(v, run)) {
+          // the turn is not made from this lane: it waits for a gap with room left to pull over, and the cars that
+          // come up beside it let it in
           const need = 13 * Math.abs(want - cur.lane) + 1;
           if (left > need - 3) laneHold = left - need;
+          if (left > 12 && v.v < 5 && v.held < ASK_FOR) v.asks = to - cur.lane;
+          if (v.v < 0.3) v.held += dt;
         }
       }
     }
@@ -1117,6 +1153,54 @@ export class TransitSim {
     return true;
   }
 
+  /** The body of a vehicle as it stands now, as `bodyAt` gives it. */
+  _touch(v, L) {
+    this.bodyAt(v, 0, L, this._now);
+    return this._now;
+  }
+
+  /**
+   * Does the lane a bus is in lead away from its route, at the end of this piece or after pieces too short to change
+   * the lane on (Nevsky is cut into many by the yards and crossings)?
+   */
+  _wrongLane(v, run) {
+    const g = v.cur.graph;
+    const des = run.des;
+    let lane = v.cur.lane;
+    for (let k = v.idx; k + 1 < des.length && k < v.idx + 6; k++) {
+      if (!(g.lanesToward(des[k], des[k + 1]) & (1 << lane))) return true;
+      lane = g.laneInto(des[k], lane, des[k + 1]);
+      if (g.laneEnd(des[k + 1]) - g.laneStart(des[k + 1]) > 19) return false;
+    }
+    return false;
+  }
+
+  /**
+   * Is a car beside a bus, or coming up beside it, on the side it wants to change to (`to` -1 left, 1 right)? The
+   * register knows the cars on the same edge only; the pieces of an avenue are often shorter than the bus.
+   */
+  _beside(v, to) {
+    const cars = this.traffic !== null && this.traffic.cars;
+    if (!cars || v.stall > CAR_GIVE_UP) return false;
+    const hx = v.headingX;
+    const hz = v.headingZ;
+    const ax = v.trail.x[v.trail.head];
+    const az = v.trail.z[v.trail.head];
+    const front = v.def.frontRef + 3;
+    const back = v.def.frontRef - v.info.length - 2;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const dx = c.x - ax;
+      const dz = c.z - az;
+      const side = (dz * hx - dx * hz) * to;
+      if (side < 1 || side > 5.4 || Math.abs(c.y - v.cy) > 4) continue;
+      const along = dx * hx + dz * hz;
+      const near = back - c.L / 2 - 1.5 * Math.max(0, c.v * (c.bx * hx + c.bz * hz) - v.v);
+      if (along < front + c.L / 2 && along > near) return true;
+    }
+    return false;
+  }
+
   /**
    * Metres the front of a vehicle can go on along its own way (rails, or the lane of a bus through the junction)
    * before it touches the body of a car that stands in it, or will be there by the time it comes (it crosses the
@@ -1143,8 +1227,9 @@ export class TransitSim {
       const along = dx * hx + dz * hz;
       if (dx * dx + dz * dz > r * r || along < -L || Math.abs(c.y - v.cy) > 4) continue;
       if (along < 0 && c.v > CAR_CREEPS) continue;
-      // (one that goes the same way beside it is no obstacle, nor is one that brakes to let it by)
-      if (c.v > CAR_CREEPS && (c.geoBig === v || (c.bx * hx + c.bz * hz > 0.5 && along < fr))) continue;
+      // (one that goes the same way beside it, its nose behind, is no obstacle, nor is one that brakes to let it by; of
+      // two that run side by side the one whose nose is ahead goes first, as the drivers of the cars have it)
+      if (c.v > CAR_CREEPS && (c.bx * hx + c.bz * hz > 0.5 ? along + c.L / 2 < fr + 1 : c.geoBig === v)) continue;
       near[n++] = c;
     }
     if (n === 0) return Infinity;
@@ -1172,7 +1257,15 @@ export class TransitSim {
         if (!probeHits(b, 0, o)) {
           if (go > 0 || !probeHits(body, 0, o)) continue;
           if (d > 0) return d - 1;
-          near[k] = null; // (against its flank already: on, out of it)
+          // (against its flank already: on, out of it; but not to sweep on over one that stands there)
+          if (this.bodyAt(v, 2, L, body)) {
+            const now = depthOf(this._touch(v, L), 0, o);
+            const soon = depthOf(body, 0, o);
+            if (soon > now + 0.15 || (this.bodyAt(v, 5, L, body) && depthOf(body, 0, o) > now + 0.2)) return 0;
+          }
+          near[k] = null;
+          this.bodyAt(v, d, L, body);
+          body.W -= SLIM;
           continue;
         }
         if (d > 0) {

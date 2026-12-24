@@ -239,15 +239,19 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     crowd.drawDist = 400;
     riders.draw(R, { put: (kind) => (things[kind] = (things[kind] || 0) + 1) });
     let people = 0;
+    let onFoot = 0;
     for (const l of R.lods) {
       for (let k = 0; k < l.count; k++) {
-        // the pose of a rider: the sitting channel carries the bicycle or the scooter act
+        // the pose of a rider: the sitting channel carries the bicycle or the scooter act, or that of one who has
+        // got off and walks his bicycle over Nevsky
         const act = Math.floor(l.data[k * STRIDE + LAYOUT.SIT]);
-        expect(act === ACT.BIKE || act === ACT.SCOOTER).toBe(true);
+        expect(act === ACT.BIKE || act === ACT.SCOOTER || act === ACT.PUSH).toBe(true);
+        if (act === ACT.PUSH) onFoot++;
         people++;
       }
     }
     expect(people).toBeGreaterThan(0);
+    expect(onFoot).toBeLessThanOrEqual(riders.pool.filter((r) => r.live && r.walk > 0.5).length);
     expect(people).toBe(riders.drawn);
     // (two on one scooter have one machine)
     expect((things.bike || 0) + (things.scooter || 0)).toBe(people - st.pairs);
@@ -446,12 +450,19 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     // the lead is a thin line: drawn within 70 m
     expect(things.lead).toBeGreaterThan(0);
     expect(things.lead).toBeLessThanOrEqual(drawn);
-    // fewer in the afternoon
-    const noon = make(1900, -900, 14, 172).crowd;
-    for (let f = 0; f < 60; f++) noon.update(1 / 30);
-    let w2 = 0;
-    for (let i = 0; i < noon.cap; i++) if (noon.mode[i] === MODE.WALK || noon.mode[i] === MODE.STAND) w2++;
-    expect(noon.dogs.n / Math.max(1, w2)).toBeLessThan((D.n / walkers) * 0.7);
+    // fewer in the afternoon (one crowd has some 9 to 20 dogs, too few to compare: the sum of six places each)
+    const share = (hour) => {
+      let dogs = 0;
+      let people = 0;
+      for (const [e, n] of [[1900, -900], [1860, -860], [1940, -940], [1860, -940], [1940, -860], [1900, -820]]) {
+        const c = make(e, n, hour, 172).crowd;
+        for (let f = 0; f < 60; f++) c.update(1 / 30);
+        dogs += c.dogs.n;
+        for (let i = 0; i < c.cap; i++) if (c.mode[i] === MODE.WALK || c.mode[i] === MODE.STAND) people++;
+      }
+      return dogs / people;
+    };
+    expect(share(14)).toBeLessThan(share(20) * 0.7);
   }, 240000);
 
   it('lets two dogs meet nose to nose between their walkers, who stop for them', () => {
@@ -554,65 +565,68 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
   }, 240000);
 
   it('walks a guided group in a compact formation behind its guide from the first seconds', () => {
-    const { crowd } = make(30, -44, 13, 172);
-    crowd.update(1 / 30);
-    const guides = [];
-    for (let i = 0; i < crowd.cap; i++) if (crowd.mode[i] === MODE.WALK && crowd.kind[i] === KIND.GUIDE) guides.push(i);
-    expect(guides.length).toBeGreaterThan(0);
-    const shape = (g) => {
-      const backs = [];
-      const sides = [];
-      let slot = 0;
-      for (let j = 0; j < crowd.cap; j++) {
-        if (crowd.mode[j] === MODE.FREE || crowd.leader[j] !== g) continue;
-        const dx = crowd.x[j] - crowd.x[g];
-        const dz = crowd.z[j] - crowd.z[g];
-        backs.push(-(dx * crowd.hx[g] + dz * crowd.hz[g]));
-        sides.push(dx * -crowd.hz[g] + dz * crowd.hx[g]);
-        // the place of the last row behind the guide (0.9 m a row; one, two or three abreast by the pavement)
-        slot = Math.max(slot, crowd.back[j]);
-      }
-      return { backs, sides, slot };
-    };
-    const gen = guides.map((g) => crowd.gen[g]);
-    // (a guide who turns a corner has the group round the corner behind: the shape is measured on a straight)
-    const head0 = guides.map((g) => [crowd.hx[g], crowd.hz[g]]);
-    const turned = guides.map(() => false);
-    let t = 0;
     let checked = 0;
-    for (const until of [3, 8]) {
-      while (t < until) {
-        crowd.update(1 / 30);
-        t += 1 / 30;
+    // (a day has one or two guides here, and one who has just turned a corner shows no shape: three days)
+    for (const day of [172, 174, 176]) {
+      const { crowd } = make(30, -44, 13, day);
+      crowd.update(1 / 30);
+      const guides = [];
+      for (let i = 0; i < crowd.cap; i++) if (crowd.mode[i] === MODE.WALK && crowd.kind[i] === KIND.GUIDE) guides.push(i);
+      expect(guides.length).toBeGreaterThan(0);
+      const shape = (g) => {
+        const backs = [];
+        const sides = [];
+        let slot = 0;
+        for (let j = 0; j < crowd.cap; j++) {
+          if (crowd.mode[j] === MODE.FREE || crowd.leader[j] !== g) continue;
+          const dx = crowd.x[j] - crowd.x[g];
+          const dz = crowd.z[j] - crowd.z[g];
+          backs.push(-(dx * crowd.hx[g] + dz * crowd.hz[g]));
+          sides.push(dx * -crowd.hz[g] + dz * crowd.hx[g]);
+          // the place of the last row behind the guide (0.9 m a row; one, two or three abreast by the pavement)
+          slot = Math.max(slot, crowd.back[j]);
+        }
+        return { backs, sides, slot };
+      };
+      const gen = guides.map((g) => crowd.gen[g]);
+      // (a guide who turns a corner has the group round the corner behind: the shape is measured on a straight)
+      const head0 = guides.map((g) => [crowd.hx[g], crowd.hz[g]]);
+      const turned = guides.map(() => false);
+      let t = 0;
+      for (const until of [3, 8]) {
+        while (t < until) {
+          crowd.update(1 / 30);
+          t += 1 / 30;
+          guides.forEach((g, q) => {
+            if (crowd.hx[g] * head0[q][0] + crowd.hz[g] * head0[q][1] < 0.97) turned[q] = true;
+          });
+        }
         guides.forEach((g, q) => {
-          if (crowd.hx[g] * head0[q][0] + crowd.hz[g] * head0[q][1] < 0.97) turned[q] = true;
+          if (crowd.gen[g] !== gen[q] || crowd.mode[g] !== MODE.WALK || crowd.cursors[g].onStep || turned[q]) return;
+          const { backs, sides, slot } = shape(g);
+          if (backs.length < 6) return;
+          checked++;
+          const n = backs.length;
+          // behind the guide, not strung out: the last row no further than a single file of them all would reach
+          // (on a narrow pavement they do walk in file), and nobody more than a few steps behind that row (one
+          // may hang back to go round somebody who stands in the way)
+          const far = Math.max(...backs);
+          expect(slot).toBeLessThan(2 + n * 0.9);
+          expect(far).toBeLessThan(slot + 3);
+          expect(Math.min(...backs)).toBeGreaterThan(-1);
+          // a group, not a diagonal file: the rows do not drift sideways as they go back
+          const mb = backs.reduce((a, b) => a + b, 0) / n;
+          const ms = sides.reduce((a, b) => a + b, 0) / n;
+          let sbb = 0;
+          let sbs = 0;
+          for (let k = 0; k < n; k++) {
+            sbb += (backs[k] - mb) ** 2;
+            sbs += (backs[k] - mb) * (sides[k] - ms);
+          }
+          expect(Math.abs(sbs / Math.max(1e-6, sbb))).toBeLessThan(0.35);
+          expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(3.2);
         });
       }
-      guides.forEach((g, q) => {
-        if (crowd.gen[g] !== gen[q] || crowd.mode[g] !== MODE.WALK || crowd.cursors[g].onStep || turned[q]) return;
-        const { backs, sides, slot } = shape(g);
-        if (backs.length < 6) return;
-        checked++;
-        const n = backs.length;
-        // behind the guide, not strung out: the last row no further than a single file of them all would reach
-        // (on a narrow pavement they do walk in file), and nobody more than a few steps behind that row (one
-        // may hang back to go round somebody who stands in the way)
-        const far = Math.max(...backs);
-        expect(slot).toBeLessThan(2 + n * 0.9);
-        expect(far).toBeLessThan(slot + 3);
-        expect(Math.min(...backs)).toBeGreaterThan(-1);
-        // a group, not a diagonal file: the rows do not drift sideways as they go back
-        const mb = backs.reduce((a, b) => a + b, 0) / n;
-        const ms = sides.reduce((a, b) => a + b, 0) / n;
-        let sbb = 0;
-        let sbs = 0;
-        for (let k = 0; k < n; k++) {
-          sbb += (backs[k] - mb) ** 2;
-          sbs += (backs[k] - mb) * (sides[k] - ms);
-        }
-        expect(Math.abs(sbs / Math.max(1e-6, sbb))).toBeLessThan(0.35);
-        expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(3.2);
-      });
     }
     expect(checked).toBeGreaterThan(0);
   }, 120000);
@@ -769,6 +783,10 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
     crowd.update(1 / 30);
     let medians = 0;
     let kerbs = 0;
+    let outer = 0;
+    let served = 0;
+    const at = { x: 0, y: 0, z: 0, hx: 0, hz: 1, slope: 0 };
+    const spot = { edge: -1, side: 0, s: 0, dist: 0, x: 0, y: 0, z: 0 };
     const middle = new Set();
     for (let e = 0; e < g.edgeCount; e++) {
       if (g.nameOf(e) !== 'Литейный проспект') continue;
@@ -777,6 +795,12 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
       for (let side = 1; side < 3; side++) {
         // (the navigation takes the walk lanes in the body of a tram away itself: `clearTramBeds`, nav/build.js)
         const inner = side === (g.deFlags[e * 2] & DE.DRIVE ? 1 : 2);
+        if (!inner) {
+          // (behind the kerb of the houses there is always somewhere to walk: this pavement or a footway of its own)
+          outer++;
+          g.sample(2 * e, g.edgeLen[e] / 2, (side === 1 ? -1 : 1) * (g.edgeWidth[e] / 2 + 1.5), at, 0);
+          if (crowd.walk.nearest(at.x, at.z, 6, spot) >= 0) served++;
+        }
         if (!crowd.walk.walkable(e, side) && !inner) continue;
         // (a short piece of the pavement that is mapped as a footway of its own as well: people walk on that one)
         if (!inner && crowd._twin(e * 3 + side)) {
@@ -792,9 +816,12 @@ describe.skipIf(!have)('riders, dogs and walkers on the real city', () => {
       expect(both).toBeLessThan(2);
     }
     // the inner side of each half is the tram bed; the pavements at the houses are kerb sides or footways of
-    // their own in the data and stay open
+    // their own in the data and stay open (100 of the 102 have one or the other; only a few are walked as the side of
+    // the carriageway since that is as wide as its pavements leave it)
     expect(medians).toBeGreaterThan(40);
-    expect(kerbs).toBeGreaterThan(5);
+    expect(kerbs).toBeGreaterThan(3);
+    expect(outer).toBeGreaterThan(60);
+    expect(served / outer).toBeGreaterThan(0.95);
     let seen = 0;
     let inMiddle = 0;
     let along = 0;

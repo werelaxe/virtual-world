@@ -561,6 +561,51 @@ def _nearest_on_rings(rings: list[np.ndarray], e: float, n: float) -> tuple[floa
     return bx, by
 
 
+#: styles of the years when whole blocks went up to one design: neighbours of one year, style and storey count are one
+ONE_DESIGN_STYLES = {"constructivism", "stalinist", "khrushchev", "soviet_modernism", "contemporary"}
+
+
+def one_design(B: list[dict], neigh) -> list[int]:
+    """For every footprint the smallest id among the houses of one design it stands wall to wall with (its own id when
+    it stands alone): docs/style/architecture.md, "Exceptions - ensembles". They share one cornice line:
+    `resolve_volume` takes their cornice step from this id.
+
+    Two neighbours are of one design when they have the same year and no storey counts that contradict each other, and
+      * the same name in the registers (barracks, arcades, the wings of one house), or
+      * both have the same tagged storeys, a known year and the same architect, or
+      * both have the same tagged storeys, a known year and the same style of the Soviet years or of today (Stalinist
+        avenue fronts, new blocks)."""
+    root = list(range(len(B)))
+
+    def find(k):
+        while root[k] != k:
+            root[k] = root[root[k]]
+            k = root[k]
+        return k
+
+    def same(a, b):
+        ta, tb, ca, cb = a["tag"], b["tag"], a["common"], b["common"]
+        la, lb = ta.get("lv_raw"), tb.get("lv_raw")
+        if ta.get("yr") != tb.get("yr") or (la is not None and lb is not None and la != lb):
+            return False
+        if ca.get("n") and ca.get("n") == cb.get("n"):
+            return True
+        if la is None or lb is None or ta.get("yr") is None:
+            return False
+        return bool((ca.get("arc") and ca.get("arc") == cb.get("arc"))
+                    or (ta.get("ar") in ONE_DESIGN_STYLES and ta.get("ar") == tb.get("ar")))
+
+    for k, b in enumerate(B):
+        for o in neigh[k]:
+            if o > k and same(b, B[o]):
+                root[find(k)] = find(o)
+    low: dict[int, int] = {}
+    for k, b in enumerate(B):
+        r = find(k)
+        low[r] = min(low.get(r, b["id"]), b["id"])
+    return [low[find(k)] for k in range(len(B))]
+
+
 def _overhang(x: dict) -> float:
     """How far (metres) a baked footprint reaches beyond the tile it is stored in."""
     i, j = x["tile"]
@@ -661,6 +706,9 @@ def run(city: City, cache: Cache, log=print) -> None:
         lv = b["tag"].get("lv_raw")
         return int(round(lv)) if lv is not None and lv >= 1 else None
 
+    row = one_design(B, neigh)
+    log(f"  {sum(1 for k, b in enumerate(B) if row[k] != b['id'])} houses share the cornice line of a neighbour of "
+        f"the same design")
     for k, b in enumerate(B):
         tg, m = b["tag"], b["metrics"]
         nb_lv = [x for x in (tagged_levels(B[o]) for o in neigh[k]) if x is not None]
@@ -673,7 +721,7 @@ def run(city: City, cache: Cache, log=print) -> None:
                             slab=m["slab"], area=m["area"], ar=tg.get("ar"))
         b["era"] = era
         b["vol"] = resolve_volume(tg, _volume_kind(b), era, style, depth=m["depth"], area=m["area"],
-                                  compact=m["compact"], oid=b["id"], is_part=False, neighbour_levels=nb_lv,
+                                  compact=m["compact"], oid=b["id"], row=row[k], is_part=False, neighbour_levels=nb_lv,
                                   religious=b["k"] in RELIGIOUS or b["tags"].get("amenity") == "place_of_worship")
         b["solid"] = _solid_by_tags(b["tags"], b["k"], False)
         b["nw"] = b["solid"] or _too_thin_for_windows(b["g"], b["vol"])
