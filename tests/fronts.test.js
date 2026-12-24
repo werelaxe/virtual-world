@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { normName, isTierA, isFloodlit, floodKind, VOSSTANIYA_E, TIER_A_NAMES } from '../src/world/facade/streets.js';
 import { floodLevel, compactIndex } from '../src/world/layers/buildings.js';
-import { BodyWriter, GlyphWriter, Frame, MAT, VIS } from '../src/world/signage/writer.js';
+import { BodyWriter, GlyphWriter, Frame, MAT, VIS, SPILL_STRIDE } from '../src/world/signage/writer.js';
 import { defaultMetrics } from '../src/world/signage/glyphs.js';
 import { layout } from '../src/world/signage/text.js';
 import { placeTile, TIER_A_NAMES as SIGNAGE_TIER_A } from '../src/world/signage/place.js';
@@ -245,16 +245,16 @@ describe('fronts: close-only signage', () => {
     for (let k = ge[0]; k < ge[4]; k++) expect(out.glyphs.iInfo[k * 4 + 3] >= 8).toBe(true);
     for (let k = 0; k < ge[0]; k++) expect(out.glyphs.iInfo[k * 4 + 3]).toBeLessThan(8);
 
-    // shop spill lights (life.md 10.3): one per shop window of a street front, low, just in front of the glass
+    // shop spill lights (life.md 10.3): one per shop window and shop door of a street front, low, just in front of the glass
     const S = out.spill;
     expect(S).toBeInstanceOf(Float32Array);
-    expect(S.length % 4).toBe(0);
+    expect(S.length % SPILL_STRIDE).toBe(0);
     let shops = 0;
-    for (const w of zones.walls) if (w.kind === 'street' && !w.blank) for (const o of w.ground) if (o.type === 'shop') shops++;
-    expect(S.length / 4).toBe(Math.min(shops, 240));
-    expect(out.stats.spill).toBe(S.length / 4);
-    expect(S.length / 4).toBeGreaterThan(20);
-    for (let k = 0; k < S.length; k += 4) {
+    for (const w of zones.walls) if (w.kind === 'street' && !w.blank) for (const o of w.ground) if (o.type === 'shop' || o.type === 'shopdoor') shops++;
+    expect(S.length / SPILL_STRIDE).toBe(Math.min(shops, 480));
+    expect(out.stats.spill).toBe(S.length / SPILL_STRIDE);
+    expect(S.length / SPILL_STRIDE).toBeGreaterThan(20);
+    for (let k = 0; k < S.length; k += SPILL_STRIDE) {
       expect(S[k]).toBeGreaterThan(-30);
       expect(S[k]).toBeLessThan(280);
       expect(-S[k + 2]).toBeGreaterThan(-30);

@@ -79,10 +79,10 @@ function collectVolumes(ids, e, n, radius = 400) {
       const t = data.tiles[tk];
       const ox = ti * T, on = tj * T;
       const take = (b, isPart) => {
-        const k = (isPart ? 'p' : 'b') + b.id;
+        const rings = ringsToPlanar(b.p, ox, on);
+        const k = `${isPart ? 'p' : 'b'}${b.id}:${rings[0][0]}`; // a relation may have several outlines (Apraksin Dvor)
         if (seen.has(k)) return;
         seen.add(k);
-        const rings = ringsToPlanar(b.p, ox, on);
         const v = { id: b.id, h: b.h, mh: b.mh || 0, ring: rings[0], holes: rings.slice(1) };
         if (isPart) v.b = b.b;
         if (b.rs) v.rs = b.rs;

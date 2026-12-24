@@ -68,10 +68,12 @@ export const CORNER = { len: len(C, I), zone: 1.75, axes: [2.15, 4.9, 7.57] };
 function materials(k) {
   const K = k.KIND, T = k.PATTERN;
   return {
-    face: k.mat(K.stone, '#95827B', { pattern: T.ashlar, param: 33 }),
-    shaft: k.mat(K.stone, '#9A8780', { pattern: T.ashlar, param: 33 }),
-    rough: k.mat(K.stone, '#7E6B65', { pattern: T.ashlar, param: 47 }),
-    socle: k.mat(K.stone, '#867671', { pattern: T.ashlar, param: 36 }),
+    // 200 + course: rough blocks with open joints, the first thing one sees of this house. 27 courses of 0.48 m to a
+    // column, five blocks round it (PastVu photograph of 1996)
+    face: k.mat(K.stone, '#95827B', { pattern: T.ashlar, param: 248 }),
+    shaft: k.mat(K.stone, '#9A8780', { pattern: T.ashlar, param: 248 }),
+    rough: k.mat(K.stone, '#7E6B65', { pattern: T.ashlar, param: 248 }),
+    socle: k.mat(K.stone, '#867671', { pattern: T.ashlar, param: 233 }),
     plain: k.mat(K.stone, '#95827B'),
     key: k.mat(K.stone, '#8F7C75'),
     frame: k.mat(K.wood, '#3B3632'),
@@ -164,23 +166,14 @@ function gateWall(g, k, M, spec, w) {
   g.box({ w: 2.9, h: 0.16, d: 0.14, x, y: f3.y - 0.16, z: 0.07, open: 'k' });
 }
 
-/** A column of rough courses standing on the socle without a base; origin on its axis. */
+/** A column of rough courses (drawn by the material) standing on the socle without a base; origin on its axis. */
 function column(g, M) {
   const h0 = Y.socle, h1 = Y.head - 0.32, R = PORTICO.r, r = (t) => R * (1 - 0.1 * t ** 1.4);
-  const rows = [];
-  if (g.near) {
-    const n = 38, c = (h1 - h0) / n;
-    for (let i = 0; i < n; i++) {
-      const q = r(i / n) + ((i * 7) % 5) * 0.0035;
-      rows.push([q - 0.016, h0 + i * c], [q, h0 + i * c + 0.018], [q, h0 + (i + 1) * c - 0.012]);
-    }
-    rows.push([r(1) - 0.016, h1]);
-  } else for (const t of [0, 0.5, 1]) rows.push([r(t), h0 + t * (h1 - h0)]);
+  const rows = (g.near ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]).map((t) => [r(t), h0 + t * (h1 - h0)]);
   g.push();
   g.mat(M.shaft);
-  if (g.near) g.mat({ pattern: 0 });
-  g.lathe({ profile: rows, segments: g.seg(22, 10, 5), crease: 40 });
-  g.lathe({ profile: [[r(1) - 0.01, h1], [r(1) + 0.03, h1 + 0.03], [r(1) + 0.12, h1 + 0.13], [r(1) + 0.13, h1 + 0.15]], segments: g.seg(22, 8, 5) });
+  g.lathe({ profile: rows, segments: g.seg(32, 10, 5), crease: 40 });
+  g.lathe({ profile: [[r(1) - 0.01, h1], [r(1) + 0.03, h1 + 0.03], [r(1) + 0.12, h1 + 0.13], [r(1) + 0.13, h1 + 0.15]], segments: g.seg(32, 8, 5) });
   g.mat(M.plain).box({ w: 1.35, h: 0.17, d: 1.35, y: Y.head - 0.17, z: 0, open: 't' });
   g.pop();
 }
@@ -192,14 +185,16 @@ function portico(g, k, M) {
   const part = g.part((p) => axis(p, k, M, true)), upper = g.part((p) => axis(p, k, M, false));
   BAYS.forEach((x, i) => {
     const a = cut[i], b = cut[i + 1], door = DOORS.includes(i);
-    g.mat(M.rough);
+    g.mat(M.rough).ao(0.7); // little sky between the columns
     if (g.near) g.wallOpenings({ x0: a, y0: h0, w: b - a, h: h1 - h0, holes: [...holesOf(x, !door), ...(door ? [{ x, y: h0, w: 1.8, h: 3.75 }] : [])], z });
     else g.quad([a, h0, z], [b, h0, z], [b, h1, z], [a, h1, z]);
+    g.ao(1);
     g.put(door ? upper : part, x, 0, z);
     if (door) g.with(() => doorway(g.at(x, 0, z), k, M));
   });
   const col = g.part((p) => column(p, M));
-  for (const x of COLUMNS) g.put(col, x, 0, -0.07 - PORTICO.r);
+  // turned by quarters, so that neighbours do not show the same stones
+  COLUMNS.forEach((x, i) => g.put(col, x, 0, -0.07 - PORTICO.r, 90 * ((i * 3) % 4)));
   // the two piers of rough blocks and the ceiling
   g.mat(M.face);
   for (const [x, w, open] of [[pier / 2, pier, 'kltb'], [L - last / 2, last, 'krtb']]) {
@@ -215,7 +210,9 @@ function blocks(g, M, x, w, h0, h1) {
   g.push().mat(M.plain);
   for (let i = 0; i < n; i++) {
     const cut = (i % 2 ? 0.42 : 0.6) * w, p = 0.022 + ((i * 5) % 4) * 0.008, q = 0.022 + ((i * 3) % 4) * 0.008;
+    g.ao(0.84 + (((i * 7) % 5) / 4) * 0.16);
     g.box({ w: cut - 0.02, h: c - 0.02, d: p, x: x - w / 2 + cut / 2, y: h0 + i * c + 0.01, z: p / 2, open: 'k' });
+    g.ao(0.84 + (((i * 4 + 2) % 5) / 4) * 0.16);
     g.box({ w: w - cut - 0.02, h: c - 0.02, d: q, x: x + cut / 2, y: h0 + i * c + 0.01, z: q / 2, open: 'k' });
   }
   g.pop();
@@ -303,10 +300,10 @@ function top(g, k, M) {
   // the attic over the colonnade: two low steps, in the middle the block that carried the bronze group
   onRun(g, O, E, (l) => {
     const c = l / 2, box = (w, y0, y1, z, d, m = M.plain) => g.mat(m).box({ w, h: y1 - y0, d, x: c, y: y0, z: z - d / 2, open: 'b' });
-    box(l - 0.7, Y.block, Y.block + 0.36, -0.12, 3.2);
-    box(l - 1.3, Y.block + 0.36, Y.attic, -0.34, 3.0);
+    box(l - 0.7, Y.block, Y.block + 0.36, -0.12, 3.2, M.face);
+    box(l - 1.3, Y.block + 0.36, Y.attic, -0.34, 3.0, M.face);
     box(10.6, Y.block, Y.plinth, 0.02, 4.4, M.face);
-    box(9.9, Y.plinth, Y.slab, -0.45, 3.6);
+    box(9.9, Y.plinth, Y.slab, -0.45, 3.6, M.face);
     if (g.far) return;
     // a rail for whoever sweeps the snow, two stacks, the flagpole
     g.mat(M.iron);

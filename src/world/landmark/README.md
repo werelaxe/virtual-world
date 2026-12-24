@@ -51,7 +51,12 @@ export function build(k, env) {      // k = the kit, env = see below; return the
 export function collision(c, env) {} // optional, see §8
 ```
 
-Keep the module light: the city reads every model's metadata at startup, on the main thread and in every worker.
+The built site does not load the models at startup. `vite build` runs them (scripts/landmark-start.mjs) and writes the
+start table: every `meta` and outline file, the far level and the collision of all models in one file (startFormat.js).
+The code of a model comes when its near or mid level is first wanted. For you this means: `meta` is plain data; a model
+that looks different on some days of the year at its far level names those days in `meta.seasons` (the far level in the
+table is built once a season); nothing in the far level may depend on `quality`. `tests/landmark.start.test.js` checks
+all three. The development server has no table: there every module is loaded at startup, so keep it light.
 A statue sculpted for this project comes as baked files; its module exports one more function, `sculpts`, and its
 `meta` two distances, `nearTo` and `midTo`. See §11. A model that names no `midTo` shows its far level from 50 of its
 heights on (plus its radius), where it is some 13 pixels tall: give low and long things (a railing, a group of garden
@@ -120,7 +125,7 @@ lamps are on), `glazed(hex)`, `wood(hex)`, `flat(hex)`. Your dossier's hex wins:
 Make your own: `k.mat(kind, hex, { pattern, param, flood, ao })`. `KIND`: plaster, stone, polished, porous,
 marble, bronze, patina, roof, gold, glass, iron, lamp, glazed, wood, brick, flat. `PATTERN` (fine relief drawn
 by the shader, fades out with distance so it never shimmers): `flutes` (param = number, round a lathe),
-`rustic` (course cm), `ashlar` (course cm), `brick` (course mm / 2), `seams` (spacing cm), `scales` (size cm),
+`rustic` (course cm), `ashlar` (course cm; 200 + course: rough blocks, dark open joints, stones of differing tone), `brick` (course mm / 2), `seams` (spacing cm), `scales` (size cm),
 `ribs` (number, round a lathe), `coffers` (size dm), `planks` (width cm), `dentils` (pitch cm), `windows`
 (far level, written by `facade`). `k.withPattern(M.plaster('#E8D08C'), 'rustic', 50)`.
 

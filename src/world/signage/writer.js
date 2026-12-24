@@ -39,6 +39,9 @@ export const MODE = Object.freeze({
   GLOW: 5,
 });
 
+/** Numbers per spill light of a shop window: `x, y, z, width, trade (+ 16 on a first-class street), tenant 0..1`. */
+export const SPILL_STRIDE = 6;
+
 class Grow {
   constructor(Type, n) {
     this.Type = Type;

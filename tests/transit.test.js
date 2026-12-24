@@ -12,6 +12,7 @@ import { serviceAt, headwayAt, departuresIn, peakHeadway } from '../src/sim/tran
 import { Trail, VehiclePose, placeVehicle, sectionToWorld, poleTips } from '../src/sim/transit/trail.js';
 import { layTrail, TransitVehicle } from '../src/sim/transit/draw.js';
 import { buildInteriors } from '../src/sim/transit/interior.js';
+import { Service } from '../src/sim/transit/service.js';
 import { mulberry32 } from '../src/core/rng.js';
 
 describe('transit catalog', () => {
@@ -417,4 +418,27 @@ describe.skipIf(!have)('transit service on the real city', () => {
     expect(inner).toBeGreaterThan(20);
     expect(on).toBeGreaterThan(inner * 0.95);
   }, 120000);
+});
+
+describe('transit: the sound of the vehicles', () => {
+  it('keeps nothing of a trolleybus that has gone by', () => {
+    const loop = () => ({ set() {}, setGain() {}, setRate() {}, stop() {} });
+    const ctx = { settings: { get: () => true }, camera: { position: { x: 0, y: 1.7, z: 0 } }, audio: { loopOn: loop, playAt() {} }, world: {} };
+    const sim = { vehicles: [] };
+    const service = new Service(ctx, {}, sim);
+    const bus = (x) => ({ def: { mode: 'trolleybus' }, cx: x, cy: 2, cz: 0, v: 8, tip: [x, 5, 0, 1], events: 0 });
+    for (let k = 0; k < 200; k++) {
+      // two are always near, a new one takes the place of the one that left
+      sim.vehicles = [bus(10 + (k % 40)), bus(-20)];
+      for (let i = 0; i < 5; i++) service._sound(0.1);
+      expect(service._ticks.size).toBe(2);
+      expect(service._snd.size).toBe(2);
+    }
+    // one drives out of earshot, one is taken away by the simulation
+    sim.vehicles[0].cx = 500;
+    sim.onRemove(sim.vehicles.pop());
+    service._sound(0.1);
+    expect(service._ticks.size).toBe(0);
+    expect(service._snd.size).toBe(0);
+  });
 });

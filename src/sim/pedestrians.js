@@ -52,8 +52,8 @@ function defineSettings(settings) {
     min: 0,
     max: 1.5,
     step: 0.05,
-    default: 0.6,
-    presets: { low: 0.3, medium: 0.45, high: 0.6, ultra: 0.85 },
+    default: 0.8,
+    presets: { low: 0.35, medium: 0.55, high: 0.8, ultra: 1 },
   });
   settings.define({
     key: 'pedestrians.distance',

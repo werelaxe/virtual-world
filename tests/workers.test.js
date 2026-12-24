@@ -167,6 +167,14 @@ describe('WorkerPool (with workers)', () => {
     const run = (tag, priority) => one.pool.call('core.ping', tag, { priority }).then((r) => order.push(r.echo));
     await Promise.all([run('first', 0), run('b', 0), run('low', -5), run('high', 9), run('mid', 3), run('b2', 0)]);
     expect(order).toEqual(['first', 'high', 'mid', 'b', 'b2', 'low']);
+    // a priority that is a function is asked when a worker is free, not when the task was given
+    order.length = 0;
+    let near = 'x';
+    const live = (tag) => run(tag, () => (tag === near ? 10 : -10));
+    const jobs = [run('first', 0), live('x'), live('y'), run('b', 0)];
+    near = 'y';
+    await Promise.all(jobs);
+    expect(order).toEqual(['first', 'y', 'b', 'x']);
     one.pool.dispose();
   });
 

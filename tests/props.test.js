@@ -5,6 +5,7 @@ import { MODELS, MODEL, buildModels } from '../src/world/props/models.js';
 import { composeMatrix } from '../src/world/props/renderer.js';
 import { yawFacing, yawAlong, localToPlan, tintOf, placeTile } from '../src/world/props/place.js';
 import { TileMask, fillRings, GROUND, AREA } from '../src/world/props/mask.js';
+import propsSystem from '../src/world/props.js';
 import { STRIDE, I, HEAD_STRIDE, HEAD, SEAT_STRIDE, FACE } from '../src/world/props/kinds.js';
 
 const T = 250;
@@ -265,5 +266,45 @@ describe('props: placement', () => {
     expect(Math.abs(Math.sin(w.yaw))).toBeCloseTo(1, 5);
     // and stops the walker: a closed box of four segments around it
     expect(r.segs.length).toBeGreaterThanOrEqual(24);
+  });
+});
+
+describe('props: containers of the yards', () => {
+  it('are kept while the walker is near and forgotten behind him, with their look and their solids', () => {
+    // a yard with containers every 60 m of a long street
+    const solids = [];
+    const sys = Object.create(propsSystem);
+    Object.assign(sys, {
+      renderer: { distance: 150 },
+      _binSpots: new Map(),
+      _binCount: 0,
+      _bins: null,
+      _groundAt: () => 0.15,
+      _ctx: {
+        world: {
+          animals: { bins: (x, z, r) => Array.from({ length: 200 }, (_, k) => ({ x: k * 60, z: 0, yaw: 0 })).filter((s) => Math.hypot(s.x - x, s.z - z) < r) },
+          tiles: { query: { removeSolids: () => (solids.length = 0), addSolids: (id, i, j, arr) => solids.push(arr) } },
+        },
+      },
+    });
+    const look = () => {
+      const m = new Map();
+      for (let k = 0; k < sys._bins.models.length; k++) m.set(`${sys._bins.mats[k * 16 + 12].toFixed(2)}`, sys._bins.inst[k * STRIDE + I.SEED]);
+      return m;
+    };
+    sys._updateBins({ x: 0, z: 0 });
+    const first = sys._bins.models.length;
+    expect(first).toBeGreaterThan(0);
+    let most = 0, before = look();
+    for (let x = 0; x <= 11000; x += 20) {
+      sys._updateBins({ x, z: 0 });
+      most = Math.max(most, sys._bins.models.length, sys._binSpots.size);
+      const now = look();
+      for (const [key, seed] of now) if (before.has(key)) expect(before.get(key)).toBe(seed); // the ones in sight never change
+      before = now;
+      expect(solids[0].length).toBe(sys._bins.models.length * 4 * 6);
+    }
+    expect(sys._binCount).toBeGreaterThan(180); // the whole street was laid out
+    expect(most).toBeLessThan(first * 8); // but only the part around the walker is there
   });
 });

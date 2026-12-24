@@ -7,6 +7,8 @@
  *   tells every worker which OSM buildings and parts are replaced and which street furniture the models clear
  *   (`landmark.setup`, before any tile is fetched: the tile worker strips them in `tiles.loadChunk`), and builds
  *   the far level and the collision of every model. The far level is kept for good: it is the skyline.
+ *   In the built site all this comes in one file, the start table (landmark/startFormat.js), and the code of a model is
+ *   loaded when its near or mid level is first wanted.
  * - Every frame it picks a level per model by the distance from the camera to the model's bounding sphere:
  *   near within `landmarks.detail`, mid within `landmarks.mid`, far within `landmarks.far`. Near and mid are
  *   built in a worker on demand and freed when the camera is far again. A model always shows the best level it
@@ -84,7 +86,8 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { loadAll } from './landmark/registry.js';
+import startFiles from 'virtual:landmark-start';
+import { loadAll, loadModule } from './landmark/registry.js';
 import { frameOf, toLocal, toWorld } from './landmark/frame.js';
 import { basinsOf } from './landmark/basin.js';
 import { LandmarkMaterials } from './landmark/material.js';
@@ -167,6 +170,10 @@ const NO_FILES = [];
 const RETRY_S = [5, 300];
 /** The screen `meta.nearTo` and `meta.midTo` are given for: pixels of a metre at one metre (1080 lines, 70°), and its `landmarks.minSize`. */
 const REF_K = 540 / Math.tan((35 * Math.PI) / 180);
+/** The order of the builds (`urgency`): a model one radius away counts like a tile at so many metres (ten radii: 250 m);
+ *  a near level so many times as many. What is in view is so many metres ahead; what is out of view starts behind tiles
+ *  at this distance. */
+const RADIUS_M = 8, NEAR_WAITS = 2, IN_VIEW_M = 30, OUT_OF_VIEW_M = 200;
 const REF_MIN_SIZE = 38;
 /** A model that names no `midTo` is a silhouette (far) from this many of its heights on: some 15 pixels tall on that screen. */
 const MID_HEIGHTS = 50;
@@ -394,7 +401,11 @@ class Model {
     this.meta = entry.meta;
     this.sidecar = entry.sidecar;
     /** Which files of sculpted statues a level needs (landmark/sculpt.js). @type {Function|null} */
-    this.sculpts = entry.sculpts || null;
+    this.sculpts = typeof entry.sculpts === 'function' ? entry.sculpts : null;
+    /** It has such a function, but its code is not here yet (`Landmarks.learn`). */
+    this.unread = entry.sculpts === true;
+    /** Its far levels from the start table, one a season (a number: the same as that one), or null. @type {Array|null} */
+    this.baked = entry.far && entry.far.length ? entry.far : null;
     /** Failed builds of a level in a row. */
     this.fails = { near: 0, mid: 0, far: 0 };
     this.frame = frame;
@@ -575,6 +586,11 @@ class Landmarks {
    * @returns {Promise<Object>} the result of `buildLandmark`
    */
   build(model, lod, lv, collision, again) {
+    if (lod === 'far') {
+      const far = this.fromTable(model, collision);
+      if (far) return Promise.resolve(far);
+    }
+    if (model.unread) return this.learn(model).then(() => this.build(model, lod, lv, collision, again));
     const files = this.filesOf(model, lod);
     if (!files.length) return this.callWorker(model, lod, lv, collision);
     // while the same statue is on screen at its mid level there is no hurry; a figure made without the file is only
@@ -602,6 +618,28 @@ class Landmarks {
   }
 
   /**
+   * The far level of a model for its season, from the start table; null when the table has none (then a worker builds
+   * it). A model that looks the same all year hands it over once; the others keep theirs for the next season.
+   */
+  fromTable(model, collision) {
+    const { baked, season } = model;
+    if (!baked) return null;
+    let r = baked[season < 0 ? 0 : season];
+    if (typeof r === 'number') r = baked[r];
+    if (baked.length < 2) model.baked = null;
+    return r ? { ...r, ms: 0, collision: collision ? r.collision : undefined } : null;
+  }
+
+  /** Load the code of a model for its `sculpts` export. A failure is a failed build: asked for again after a pause. */
+  async learn(model) {
+    // counted as work: no other queue holds it, and a picture must not be taken before the level it leads to
+    const mod = await this.ctx.engine.busy.track(loadModule(this.ctx.city.id, model.id), 'landmark code');
+    if (!mod) throw new Error('its code cannot be loaded');
+    model.unread = false;
+    model.sculpts = typeof mod.sculpts === 'function' ? mod.sculpts : null;
+  }
+
+  /**
    * A level in use lacks the file of a statue: build it again when one it lacks is here, or all may be asked for again
    * (several statues in one model: the ones that can be had do not wait for one that cannot).
    * The one on screen stays until the new one is ready (`swapIn`).
@@ -620,14 +658,29 @@ class Landmarks {
     if (!lv || (lv.state === 'failed' && this.time >= lv.retryAt)) this.request(m, lod);
   }
 
+  /**
+   * How urgent a level is, on the scale of the tiles (minus the metres to a tile, src/world/tiles.js): after a jump
+   * what is biggest on the screen comes first, houses and landmarks in one order. In view a model counts by its
+   * distance in radii of its own as it stands on the screen (`px`): Gostiny Dvor across the street even before the
+   * tile the walker stands on, a statue at the end of the park after the houses around. A near level, for which the
+   * mid level stands in meanwhile, counts twice as far: that of the building that fills the view still comes before
+   * his own tile (one short task against its dozen), the others among the houses around. Out of view it goes by
+   * distance, after what is in view. Asked while the task waits, so it follows the walker.
+   */
+  urgency(model, lod) {
+    const d = Number.isFinite(model.distance) ? model.distance : 1e5;
+    if (lod === 'far') return 2e5 - d;
+    const step = lod === 'mid' ? 1 : NEAR_WAITS;
+    if (!model.inView || !(model.px > 0)) return -OUT_OF_VIEW_M - 1.7 * d * step;
+    return IN_VIEW_M - RADIUS_M * step * ((REF_K * this.density) / model.px) ** 1.5;
+  }
+
   /** The worker call that builds one level (`collision`: also the solids, with the far level at start). */
   callWorker(model, lod, lv, collision, sculpts) {
-    const d = model.distance;
-    const priority = (lod === 'far' ? 2e5 : lod === 'mid' ? 1e5 : 0) - (Number.isFinite(d) ? d : 1e5);
     const args = { city: this.ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision, studio: !!this.studioId };
     if (Number.isFinite(this.day)) args.dayOfYear = this.day;
     if (sculpts) args.sculpts = sculpts;
-    return this.ctx.workers.call('landmark.build', args, { priority, signal: lv.abort.signal });
+    return this.ctx.workers.call('landmark.build', args, { priority: () => this.urgency(model, lod), signal: lv.abort.signal });
   }
 
   /** Ask a worker for one level. */
@@ -1469,6 +1522,25 @@ export function seasonKey(seasons, day) {
   return k % seasons.length;
 }
 
+/**
+ * The start table of a city (landmark/startFormat.js), read in a worker.
+ * @returns {Promise<Object[]|null>} its models; null when there is none (the development server), it cannot be had, or it was
+ *   made for another origin or other ground levels: then every model is loaded
+ */
+async function startTable(ctx, constants) {
+  const url = startFiles[ctx.city.id];
+  if (!url) return null;
+  try {
+    const t = await ctx.workers.call('landmarkStart.read', { url: String(url) }, { priority: 3e6, timeout: 120000 });
+    const a = t.constants, b = constants;
+    if (a.origin.lat !== b.origin.lat || a.origin.lon !== b.origin.lon || a.curbHeight !== b.curbHeight || a.waterLevel !== b.waterLevel) throw new Error('made for another manifest');
+    return t.models;
+  } catch (err) {
+    console.warn('[landmarks] the start table cannot be used, loading every model:', err && err.message ? err.message : err);
+    return null;
+  }
+}
+
 /* ------------------------------------------------------------------------------------------- system */
 
 /** @type {Landmarks|null} */
@@ -1488,8 +1560,7 @@ export default {
     sys.studioId = studioId;
     sys.studioLod = LODS.includes(raw.lmlod) ? raw.lmlod : 'near';
     const city = ctx.city;
-    let entries = await loadAll(city.id, { demo: !!studioId });
-    if (studioId) entries = entries.filter((e) => e.id === studioId);
+    const entries = (!studioId && (await startTable(ctx, sys.constants))) || (await loadAll(city.id, { demo: !!studioId, only: studioId }));
 
     for (const e of entries) {
       let frame;

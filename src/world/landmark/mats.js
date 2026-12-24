@@ -39,7 +39,7 @@ export const PATTERN = Object.freeze({
   none: 0,
   flutes: 1, // vertical flutes round a shaft; param = number of flutes; uv.x runs 0..1 round the shaft
   rustic: 2, // horizontal grooves; param = course height in centimetres; uv.y in metres
-  ashlar: 3, // stone blocks; param = course height in centimetres; blocks are 2.2 courses long
+  ashlar: 3, // stone blocks; param = course height in centimetres; blocks are 2.2 courses long; + 200: rough blocks with open joints
   brick: 4, // brick bond with mortar; param = course height in millimetres / 2 (38 = 76 mm)
   seams: 5, // standing seams up a metal roof; param = seam spacing in centimetres; uv.x in metres
   scales: 6, // fish-scale tiles or shingles; param = scale size in centimetres

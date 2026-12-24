@@ -37,12 +37,14 @@ export class Input {
    * @param {Object} [opts]
    * @param {HTMLElement} [opts.element] element that takes pointer lock and mouse events (the canvas)
    * @param {import('./events.js').Events} [opts.events] bus for `input:lock`
-   * @param {boolean} [opts.allowLock] false in screenshot mode: `requestLock` does nothing
+   * @param {boolean} [opts.allowLock] false in screenshot mode: `requestLock` does nothing. Always false in a browser
+   *   driven by a script: headless Chromium answers its own emulated pointer lock with an endless stream of mouse moves
+   *   (0, 0), which stops the page and fills 2-5 GB within a minute, on an empty page too. A person's browser does not.
    */
   constructor(opts = {}) {
     this.element = opts.element || null;
     this._events = opts.events || null;
-    this.allowLock = opts.allowLock !== false;
+    this.allowLock = opts.allowLock !== false && !(typeof navigator !== 'undefined' && navigator.webdriver);
     /** @type {Map<string, string[]>} action -> codes */
     this._bindings = new Map();
     /** @type {Map<string, string[]>} code -> actions */

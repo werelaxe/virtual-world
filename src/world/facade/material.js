@@ -14,7 +14,7 @@
  *   curtains, a shop with the interior of its trade (interior.js, trades.js). After dark the rooms are lit: each
  *   window has its own seeded state
  *   (warm, neutral or cold lamp, tinted curtains, the flicker of a television, never lit), stair windows burn
- *   all night, shop windows in the evening, offices in office hours. The share of lit windows follows `uWindowLight`;
+ *   all night, shop windows by the hours of their trade (hours.js), offices in office hours. The share of lit windows follows `uWindowLight`;
  * - at the flat and mid levels the dressing of a window (band, sandrik, pediment, sill) is painted where the
  *   relief level builds it;
  * - plaster ornament patterns (dentils, mouldings, balusters, flutes), granite, cast-iron railings and gates cut
@@ -31,6 +31,7 @@ import { MeshDepthMaterial, RGBADepthPacking } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { MODERN_HEADER, MODERN_SHEET } from './modern/glsl.js';
 import { INTERIOR_GLSL, PANE_GLSL } from './interior.js';
+import { SHOP_UNIFORMS } from './hours.js';
 import { WEAR_GLSL } from './wear.js';
 
 export const FACADE_EXT_ID = 'vw-facade';
@@ -141,13 +142,17 @@ float facTenant = 0.0;
 float facNth = 0.0;
 // a number of the building, for the houses its panes mirror (interior.js facStreet)
 float facSide = 0.0;
+// 1 on a first-class street (its fronts are floodlit): the shops keep open longer (hours.js)
+float facFirst = 0.0;
 #define FAC_FLOOD_GAIN 0.45
 // Lamp light inside a lit room: of a flat after dark, of a shop after dark and by day (a white thing in it, as a share
 // of the light of a white wall in the sun, about 1). In photographs of
 // the city at night a lit pane reads 120-190 of 255 beside a road of 80-115 under the lamps: a room keeps the colour of
 // its lamp (life.md 10.5), only the bulbs themselves burn. The night exposure is about 1.7.
 #define FAC_ROOM_NIGHT 0.36
-#define FAC_SHOP_NIGHT 0.36 // a closed shop keeps its standby lamp: 0.075 of this
+// A shop window is the brightest thing of the street after the lamps: in photographs three times the lamp-lit wall
+// beside it and seven times the road (Grivtsova Lane, winter evening). hours.js says when it burns.
+#define FAC_SHOP_NIGHT 1.05
 #define FAC_SHOP_DAY 0.24
 
 ${PANE_GLSL}float facDither(vec2 p) {
@@ -418,11 +423,10 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   vec4 front = vec4(0.0);
   vec3 inner = vec3(0.0);
   if (lit == 2) {
-    // lit until 22:00-23:00, a third all night (life.md 10.3): fewer as the windows of the flats go dark; the whole
-    // shop at once. By day the lamps are on in nine of ten.
+    // after dark by the opening hours of its trade (hours.js), the whole shop at once. By day the lamps are on in
+    // nine of ten.
     float th = fract(ten * 43.7 + 0.31);
-    float on = step(0.04, share) * step(th, clamp((share - 0.1) / 0.35, 0.33, 0.85));
-    float lampK = max(max(on, 0.075) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
+    float lampK = max(facShopOn(trade, ten, facFirst) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
     vec3 lamp = mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1)));
     if (trade == 6 || trade == 10 || trade == 11) lamp = vec3(1.0, 0.78, 0.5);
     if (trade == 5 || trade == 7) lamp = vec3(0.92, 0.96, 1.0);
@@ -642,6 +646,7 @@ if (facOn) {
   int fMat = int(vFacSurf.y + 0.5);
   int fFlags = int(vFacSurf.z + 0.5);
   int fFrame = (fFlags / 16) % 4;
+  facFirst = float((fFlags / 64) % 2);
   vec3 fCol = fBase;
   float fR = 0.92;
 
@@ -1057,9 +1062,7 @@ if (facOn) {
           float ten = vFacWin.x > 0.5 ? vFacWin.x / 255.0 : hsh;
           int trade = vFacWin.x > 0.5 ? tb % 16 : 7;
           float th = fract(ten * 43.7 + 0.31);
-          float share = clamp(uWindowLight, 0.0, 1.0);
-          on = step(0.04, share) * step(th, clamp((share - 0.1) / 0.35, 0.33, 0.85));
-          float lampK = max(max(on, 0.075) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
+          float lampK = max(facShopOn(trade, ten, facFirst) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
           vec3 lamp = trade == 6 || trade == 10 || trade == 11 ? vec3(1.0, 0.78, 0.5) : trade == 5 || trade == 7 ? vec3(0.92, 0.96, 1.0) : mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1)));
           vec3 T = normalize(vec3(fN.z, 0.0, -fN.x) + vec3(1e-5, 0.0, 0.0));
           vec2 kr = clamp(vec2(-dot(fV, T), -fV.y) / vn, -14.0, 14.0);
@@ -1212,6 +1215,7 @@ export function applyFacadeMaterial(material, ctx) {
       uFacNights: FACADE_UNIFORMS.uFacNights,
       uFacOffice: FACADE_UNIFORMS.uFacOffice,
       uFacCleaner: FACADE_UNIFORMS.uFacCleaner,
+      uShopHour: SHOP_UNIFORMS.uShopHour,
       uWetness: u.uWetness || { value: 0 },
       uTime: u.uTime || { value: 0 },
       uSkyZenith: u.uSkyZenith || { value: [0.25, 0.45, 0.8] },

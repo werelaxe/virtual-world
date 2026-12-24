@@ -721,13 +721,13 @@ export class Crowd {
     }
   }
 
-  /** Weight of a lane in the population budget by its distance from the player: 1 near, 0.3 at the rim. */
+  /** Weight of a lane in the population budget by its distance from the player: 1 within 70 m, a third half way, 0.12 at the rim. */
   _distW(id) {
     const e = (id / 3) | 0;
     this.g.sample(e * 2, this.g.edgeLen[e] * 0.5, 0, _sample, 0);
     const d = hyp(_sample.x - this.cx, _sample.z - this.cz);
     const t = Math.max(0, Math.min(1, (d - 70) / (this.radius - 70)));
-    return 1 - 0.7 * t;
+    return 0.12 + 0.88 * (1 - t) * (1 - t);
   }
 
   /* ------------------------------------------------------------------------------------------- camera */

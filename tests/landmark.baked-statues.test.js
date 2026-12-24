@@ -427,7 +427,7 @@ describe('the square of the Gerbovy fountain', () => {
       far = Math.max(far, Math.hypot(u, v));
       expect(Math.min(...meta.anchors.map((a) => Math.hypot(a.x - x, a.z - z)))).toBeLessThan(1e-3);
     }
-    expect(marble).toBeGreaterThan(1000);
+    expect(marble).toBeGreaterThan(300); // the figures still built by the kit: fewer with every baked statue
     expect(far).toBeLessThan(1.2);
     const mats = new LandmarkMaterials({ env: new Env() });
     expect(mats.forMesh({ floodAxes: true }).lm.uLmFloodAxes.value).toBe(1);

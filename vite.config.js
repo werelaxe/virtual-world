@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
+import { landmarkStart } from './scripts/landmark-start.mjs';
 
 // The site is hosted under a sub-path, so every URL in the build is relative (base './').
 export default defineConfig({
   base: './',
+  plugins: [landmarkStart()],
   server: {
     host: '127.0.0.1',
     // Scratch pictures, the Python environment and downloads: tens of thousands of files the site never reads. Watching

@@ -101,7 +101,8 @@ export class WorkerPool {
    * @param {any} [args] structured-cloneable
    * @param {Object} [opts]
    * @param {Transferable[]} [opts.transfer] buffers inside `args` to transfer to the worker instead of copying
-   * @param {number} [opts.priority] higher runs first (default 0); equal priorities run in call order
+   * @param {number|(() => number)} [opts.priority] higher runs first (default 0); equal priorities run in call order.
+   *   A function is asked whenever a worker is free, for tasks whose urgency changes while they wait
    * @param {AbortSignal} [opts.signal] abort: a queued task is dropped, a running one has its result ignored;
    *   the promise rejects with an `AbortError`
    * @param {number} [opts.timeout] milliseconds the worker may take to answer this task (default: the pool's
@@ -271,10 +272,14 @@ export class WorkerPool {
   _take() {
     const q = this._queue;
     let best = 0;
-    for (let i = 1; i < q.length; i++) {
+    let top = -Infinity;
+    for (let i = 0; i < q.length; i++) {
       const a = q[i];
-      const b = q[best];
-      if (a.priority > b.priority || (a.priority === b.priority && a.seq < b.seq)) best = i;
+      const p = typeof a.priority === 'function' ? a.priority() : a.priority;
+      if (p > top || (p === top && a.seq < q[best].seq)) {
+        best = i;
+        top = p;
+      }
     }
     return q.splice(best, 1)[0];
   }

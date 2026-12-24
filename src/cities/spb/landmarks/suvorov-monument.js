@@ -49,6 +49,8 @@ export const meta = {
   midTo: 450,
   clear: [{ r: 6.2, props: true, barriers: true }],
   flood: { color: '#FFE6C4', strength: 1.1 },
+  // the days the flower bed is planted and cleared
+  seasons: PLANTED,
   studio: { detail: [1.2, 6, 6.2, 11, 4, 0] },
 };
 

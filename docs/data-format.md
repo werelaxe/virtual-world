@@ -414,7 +414,8 @@ estimates):
 Values are made consistent (`mh` below `h`, `rh` within `h − mh`, a flat roof has `rh` 0, a pointed roof lower
 than 5 cm becomes flat). Added parts are clipped to the building's outline, carry the building's `id`, `k`,
 `era`, colours and materials, and have `nw` unless the entry says otherwise. An added part that starts at the
-top of the walls crowns the remainder; one that starts on the ground is cut out of it like any part. The bake
+top of the walls crowns the remainder; one that starts on the ground is cut out of it like any part (so never let
+one start between the two: the body gets a hole under it, `tools/tests/test_volumes_json.py`). The bake
 warns about ids it did not find.
 
 A `split` piece cuts the outline: what lies inside `poly` becomes a building of its own with the same `id` (the

@@ -127,7 +127,8 @@ if (sigFade(vSigWorld, sigClass(vSigInfo.w) > 0.5 ? uSigFadeClose : uSigFade) < 
   float lit = vSigInfo.y;
   float lamps = clamp(uLampsOn, 0.0, 1.0);
   vec3 c = diffuseColor.rgb;
-  if (lit > 0.5 && lit < 1.5) totalEmissiveRadiance += c * 1.6 * lamps;
+  // a white panel at the light of a dark one would burn out and swallow its own lettering
+  if (lit > 0.5 && lit < 1.5) totalEmissiveRadiance += c * 1.6 / (1.0 + 1.8 * dot(c, vec3(0.2126, 0.7152, 0.0722))) * lamps;
   else if (lit > 1.5 && lit < 2.5) totalEmissiveRadiance += c * (0.35 + 1.4 * lamps);
 }`,
     },

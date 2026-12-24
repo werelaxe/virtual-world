@@ -146,6 +146,8 @@ export default {
     this._dirty = true;
     this._ms = { worker: 0, resolve: 0, fill: 0 };
     this._binSpots = new Map();
+    /** Containers laid out so far: each keeps the seed of its number while others are forgotten. */
+    this._binCount = 0;
     this._bins = null;
     this._binT = 0;
 
@@ -418,9 +420,10 @@ export default {
   _updateBins(cam) {
     const animals = this._ctx.world.animals;
     if (!animals || typeof animals.bins !== 'function') return;
+    const range = Math.max(80, this.renderer.distance);
     let spots;
     try {
-      spots = animals.bins(cam.x, cam.z, Math.max(80, this.renderer.distance));
+      spots = animals.bins(cam.x, cam.z, range);
     } catch (err) {
       return;
     }
@@ -444,13 +447,23 @@ export default {
       if (this._binSpots.has(key)) continue;
       const out = [];
       layoutBins(s.x, s.z, s.yaw, free, (x, z) => this._groundAt(x, z), out);
-      this._binSpots.set(key, out);
+      this._binSpots.set(key, { x: s.x, z: s.z, out, first: this._binCount });
+      this._binCount += out.length / 5;
       added = true;
     }
     if (!added && this._bins) return;
-    // one record set for every container laid out so far (kept, so a spot never moves)
+    // one record set for the containers around (kept while they are, so a spot never moves); the yards far behind are
+    // forgotten, or the set would grow, and with it the work at every new yard, for as long as one walks
+    const keep = range * 2 + 100;
+    for (const [key, b] of this._binSpots) if (Math.hypot(b.x - cam.x, b.z - cam.z) > keep) this._binSpots.delete(key);
     const recs = [];
-    for (const out of this._binSpots.values()) for (let k = 0; k < out.length; k += 5) recs.push(out[k], out[k + 1], out[k + 2], out[k + 3], out[k + 4]);
+    const seeds = [];
+    for (const { out, first } of this._binSpots.values()) {
+      for (let k = 0; k < out.length; k += 5) {
+        recs.push(out[k], out[k + 1], out[k + 2], out[k + 3], out[k + 4]);
+        seeds.push(((first + k / 5) * 0.618) % 1);
+      }
+    }
     const n = recs.length / 5;
     const e = this._bins || { key: 'bins', cx: 0, cz: 0, byModel: [], heads: null, faces: new Float32Array(0), fmats: null };
     e.inst = new Float32Array(n * STRIDE);
@@ -461,7 +474,7 @@ export default {
       const [x, y, z, yaw, col] = recs.slice(k * 5, k * 5 + 5);
       const Y = Math.PI - yaw;
       e.inst[k * STRIDE + I.TINT] = BIN_TINTS[col | 0] || 0;
-      e.inst[k * STRIDE + I.SEED] = (k * 0.618) % 1;
+      e.inst[k * STRIDE + I.SEED] = seeds[k];
       composeMatrix(e.mats, k * 16, x, y, z, Y, 0, 1, 1, 1);
       // a closed box: corners in a ring with a negative signed area
       const c = Math.cos(Y);

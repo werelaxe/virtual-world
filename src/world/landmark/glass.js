@@ -196,7 +196,7 @@ void lmWindow(float px) {
       // a shop, as in the houses: lit by day in nine of ten
       int trade = uLmTrade > -0.5 ? int(uLmTrade + 0.5) : hall < 2.5 ? 2 : hall < 3.5 ? 12 : hall < 4.5 ? 0 : hall < 5.5 ? 9 : hall < 6.5 ? 6 : 3;
       vec3 lamp = mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1))) * (0.8 + 0.4 * fract(ten * 29.3));
-      float lampK = mix(0.36 * max(step(fract(ten * 43.7 + 0.31), clamp((uWindowLight - 0.1) / 0.35, 0.33, 0.85)), 0.075), 0.24, d);
+      float lampK = mix(1.05 * facShopOn(trade, ten, 1.0), 0.24, d); // facade/hours.js; FAC_SHOP_NIGHT of the houses
       float far = smoothstep(0.07, 0.14, px);
       vec3 mean = (trade == 6 || trade == 4 ? vec3(0.27, 0.19, 0.12) : vec3(0.36, 0.34, 0.31)) * (lamp * lampK * 0.85 + sky * 0.12);
       inner = mean * (0.75 + 0.5 * p.y / size.y);

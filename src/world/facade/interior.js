@@ -18,6 +18,8 @@
  * pixel at its depth, and things narrower than that give their average, so nothing shimmers as one walks.
  * Coordinates: metres in the opening, x to the right, y up from its lower edge, z into the house.
  */
+import { HOURS_GLSL } from './hours.js';
+
 /** Small helpers of `INTERIOR_GLSL`, to be spliced in before it (also by the landmark glass, landmark/glass.js). */
 export const PANE_GLSL = /* glsl */ `// Coverage of a line of half width hw at distance d from its axis, px = units per pixel: a line thinner than a
 // pixel keeps a pixel of width and loses strength instead of flickering.
@@ -40,7 +42,7 @@ export const INTERIOR_GLSL = /* glsl */ `
 #ifndef FAC_DETAIL
 #define FAC_DETAIL 2
 #endif
-// Radiance of a white wall of normal n in the light of the street (hemisphere light and the sun or moon).
+${HOURS_GLSL}// Radiance of a white wall of normal n in the light of the street (hemisphere light and the sun or moon).
 vec3 facLightOn(vec3 n, float sun) {
   return (mix(uAmbientGround, uAmbientSky, 0.5 + 0.5 * n.y) * uAmbientIntensity + uSunColor * uSunIntensity * max(dot(n, uLightDir), 0.0) * sun) * 0.3183;
 }

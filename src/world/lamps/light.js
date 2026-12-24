@@ -109,7 +109,7 @@ export const LAMP_CAP = 3;
  */
 export const SPOT_CAP = 2.2;
 /** How much more the street lamps count for an eye high over the roofs. */
-const AIR_GAIN = 1.9;
+const AIR_GAIN = 4;
 /** Intensity of a headlight of `intensity` 1. */
 const HEADLIGHT_I = 1750;
 /**
@@ -677,6 +677,7 @@ export class LampLight {
       for (const h of this._sources) {
         if (h.spot || !h.alive) continue;
         const p = h.p;
+        if (!(p.intensity > 0)) continue; // a shop that is closed now
         const R = p.radius || p.range || 15;
         if (p.x + R < x0 || p.x - R > x1 || p.z + R < z0 || p.z - R > z1) continue;
         linear(p.color, _c);

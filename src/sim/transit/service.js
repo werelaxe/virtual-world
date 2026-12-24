@@ -26,7 +26,8 @@ const sentence = (t) => (/[.!?…]$/.test(t) ? t : `${t}.`);
 /** Russian accusative names for "сесть в ...". */
 const INTO = { bus: 'автобус', trolleybus: 'троллейбус', tram: 'трамвай' };
 
-class Service {
+/** Exported for the tests; the game gets it from `createService`. */
+export class Service {
   constructor(ctx, sys, sim) {
     this.ctx = ctx;
     this.sys = sys;
@@ -475,6 +476,7 @@ class Service {
   /* ------------------------------------------------------------------------------------------- sound */
 
   _stopSound(v) {
+    this._ticks.delete(v); // or every trolleybus ever heard is kept for good
     const h = this._snd.get(v);
     if (h) {
       for (const k of ['main', 'squeal']) {

@@ -279,7 +279,7 @@ Default, p = 0.75: **separate volumetric letters without a backing panel** [V:P1
 | vertical position | centre line on the common axis of the building: midway between the top of the ground-floor openings and belt A; if that band is lower than cap height + 0.15, shrink the letters first, then move the sign into the top of the window opening (a transom sign) |
 | case | capitals 70 %, lower case with an initial capital 20 %, script logotype 10 % |
 | face colour by day | weights: white `#F2F0EA` 0.25, gold / brass `#B8923A` 0.20, black `#1D1D1D` 0.15, dark red `#8C1F24` 0.10, yellow `#F2C230` 0.08 [V:P2], blue `#2B5DAA` 0.07, green `#1F6B3A` 0.07, dark bronze `#5A4A36` 0.08. On a light wall drop white; on a dark wall drop black |
-| night | 65 % are lit: face-lit (the letter face glows its own colour, `emissive` = face colour × 2) or halo-lit (a soft glow on the wall behind dark letters, radius 0.15). Blue-white neon and warm white dominate [V:P10] |
+| night | 65 % are lit (85 % on tier A, 70 % on tier B, banks always): face-lit (the letter face glows its own colour, `emissive` = face colour × 2) or halo-lit (a soft glow on the wall behind dark letters, radius 0.15). Blue-white neon and warm white dominate [V:P10] |
 | logo | 30 % have a round or square logo 1.0–1.2 × cap height before the first letter [V:P10] |
 
 Other kinds:
@@ -354,7 +354,7 @@ Geometry of the opening is in architecture.md §2.4. At street level add [E]:
 |---|---|
 | sill | 0.45–0.90 above the pavement (the plinth); the glass never reaches the ground on a pre-1917 front |
 | interior | a parallax box 1.2–2.0 deep: back wall in a light neutral, floor, two or three display props or shelves; cafes: tables with lamps at the window |
-| night | 55 % of shop windows stay lit until 23:00, 20 % all night; closed shops pull down grey roller shutters (p = 0.2) or open-lattice grilles (p = 0.1) |
+| night | 55 % of shop windows stay lit until 23:00, 20 % all night; on a first-class street nine of ten until 21:00 and a third all night; by trade in `src/world/facade/hours.js` (cafes and bars until 22:30–03:00, clothes and shoes with the display on after closing, banks dark from 18:00–20:00 under their lit sign, a pharmacy or a flower shop in three round the clock); closed shops pull down grey roller shutters (p = 0.2) or open-lattice grilles (p = 0.1) |
 | stickers | opening hours on the door glass (white text block 0.20 × 0.25 at 1.4 m), `ОТКРЫТО`, payment-card and delivery-service stickers at 1.2 m; the door of 1 shop in 4 has an A4 paper notice taped inside |
 | door | half-glazed timber or aluminium, 0.9–1.0 × 2.1–2.4 with a transom; one granite step 0.15 high in front of 60 % of doors; cafés often two leaves |
 

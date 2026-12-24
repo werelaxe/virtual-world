@@ -519,16 +519,16 @@
   "props": 149391,
   "water": 1018,
   "pois": 28312,
-  "parts": 22976,
-  "chunkBytes": 19373068,
+  "parts": 23024,
+  "chunkBytes": 19375453,
   "tiles": 1665,
   "maxOverhang": 292.4,
   "maxOverhangId": -2154833,
-  "farBytes": 1512607,
+  "farBytes": 1514237,
   "navBytes": 2333240,
   "overviewBytes": 2922375,
-  "totalBytes": 26141290
+  "totalBytes": 26145305
  },
- "generated": "2026-12-24T11:21:19Z",
+ "generated": "2026-12-24T15:20:35Z",
  "attribution": "© OpenStreetMap contributors, ODbL"
 }

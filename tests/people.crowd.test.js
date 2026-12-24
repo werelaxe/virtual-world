@@ -198,7 +198,8 @@ describe.skipIf(!have)('the crowd on the real city', () => {
     expect(crowd.count).toBe(0);
     addTiles();
     crowd.update(1 / 30);
-    expect(crowd.count).toBeGreaterThan(crowd.stats().expected * 0.85);
+    // (full means the street's own number or the setting `pedestrians.max`, 500 here)
+    expect(crowd.count).toBeGreaterThan(Math.min(500, crowd.stats().expected) * 0.85);
     // without tiles for long (out of the data, say), it fills after 8 s anyway
     const late = makeCrowd(59.9356, 30.3255, 18, 172, {}, { noTiles: true }).crowd;
     for (let s = 0; s < 9 * 30; s++) late.update(1 / 30);

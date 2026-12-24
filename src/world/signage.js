@@ -34,8 +34,9 @@
  */
 import { buildAtlas, defaultMetrics, FACE, ICONS } from './signage/glyphs.js';
 import { layout, fitLine } from './signage/text.js';
-import { GlyphWriter, Frame, hex } from './signage/writer.js';
+import { GlyphWriter, Frame, hex, SPILL_STRIDE } from './signage/writer.js';
 import { makeUniforms, makeBodyMaterial, makeGlyphMaterial, makeAtlasTexture, bodyMesh, glyphMesh } from './signage/material.js';
+import { shopHour, shopLamp, shopOn } from './facade/hours.js';
 import { Group, Vector2 } from 'three';
 
 /** Holidays with flags on the facades (street.md 5.4): day of year ranges, non-leap year. */
@@ -48,11 +49,12 @@ function isHoliday(day) {
 }
 /**
  * Light of the lit shop windows on the pavement (life.md 10.3: 3-4 m in front): a point source of the lamp light
- * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`). `I` per 2.5 m of
- * glass at the share of shops that are lit (the facade shader picks which; the pavement gets the mean), `R` its
- * pool. The ground under a street lamp gets about 2.5; this gives about 1 at the foot of the glass, 0.3 at 3 m.
+ * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`), lit when the shop
+ * behind the glass is (facade/hours.js, the rule of the facade shader), in the colour of its lamps. `I` per 2.5 m of
+ * glass of an open shop, `R` its pool. The ground under a street lamp gets about 1.8; this gives about as much at the
+ * foot of the glass, a third of it at 3 m.
  */
-const SPILL = { I: 5, R: 5, color: 0xffd9a8 };
+const SPILL = { I: 8, R: 6 };
 
 const sys = {
   id: 'signage',
@@ -286,7 +288,7 @@ const sys = {
     this._spillUpdate(ctx);
   },
 
-  /** Shop spill lights of the shown tiles, at the share of shops lit now (SPILL). */
+  /** Shop spill lights of the shown tiles, each at the light of its shop now (SPILL). */
   _spillUpdate(ctx) {
     const LL = ctx.world.lampLight || null;
     if (LL !== this._spillLL) {
@@ -294,15 +296,14 @@ const sys = {
       for (const g of this._meshes) if (g.userData.spillH) g.userData.spillH = null;
       this._spillLL = LL;
     }
-    const share = ctx.env.windowLight || 0;
-    // as the facade shader: shops lit until 22-23 h, a third all night (material.js, LIT_SHOP)
-    const lit = share >= 0.04 ? Math.min(0.85, Math.max(0.33, (share - 0.1) / 0.35)) : 0;
-    const level = Math.round(lit * 20) / 20;
+    // the hour in steps of two minutes; none before the lamps have come on
+    const hour = Math.round(shopHour(ctx.env.time) * 30) / 30;
+    const on = (ctx.env.lampsOn || 0) > 0.01;
     let n = 0;
     for (const g of this._meshes) {
       const u = g.userData;
       if (!u.spill) continue;
-      const want = LL && level > 0 && g.visible;
+      const want = LL && on && g.visible;
       if (!want) {
         this._spillDrop(g);
         continue;
@@ -310,17 +311,19 @@ const sys = {
       const s = u.spill;
       if (!u.spillH) {
         u.spillH = [];
-        for (let k = 0; k < s.length; k += 4) {
-          u.spillH.push(LL.addSource({ x: u.ox + s[k], y: s[k + 1], z: u.oz + s[k + 2], color: SPILL.color, radius: SPILL.R, intensity: 0 }));
+        for (let k = 0; k < s.length; k += SPILL_STRIDE) {
+          u.spillH.push(LL.addSource({ x: u.ox + s[k], y: s[k + 1], z: u.oz + s[k + 2], color: shopLamp(s[k + 4] & 15, s[k + 5]), radius: SPILL.R, intensity: 0 }));
         }
-        u.spillLevel = -1;
+        u.spillHour = -1;
       }
-      if (u.spillLevel !== level) {
-        for (let k = 0; k < u.spillH.length; k++) {
-          const w = Math.min(Math.max(s[k * 4 + 3], 1), 4);
-          u.spillH[k].update({ intensity: SPILL.I * (w / 2.5) * level });
+      if (u.spillHour !== hour) {
+        for (let k = 0, o = 0; k < u.spillH.length; k++, o += SPILL_STRIDE) {
+          const w = Math.min(Math.max(s[o + 3], 1), 4);
+          const light = shopOn(s[o + 4] & 15, s[o + 5], hour, s[o + 4] & 16 ? 1 : 0);
+          const I = light > 0.1 ? SPILL.I * (w / 2.5) * light : 0;
+          if (u.spillH[k].p.intensity !== I) u.spillH[k].update({ intensity: I });
         }
-        u.spillLevel = level;
+        u.spillHour = hour;
       }
       n += u.spillH.length;
     }

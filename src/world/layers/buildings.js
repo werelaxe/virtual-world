@@ -31,6 +31,7 @@ import { Group, Mesh } from 'three';
 import { geometryFromMeshData } from '../meshdata.js';
 import { FACADE_ITEM_SIZES } from '../facade/writer.js';
 import { facadeDepthMaterial, setFacadeDetail, FACADE_UNIFORMS } from '../facade/material.js';
+import { SHOP_UNIFORMS, shopHour } from '../facade/hours.js';
 import { MidBatches } from '../facade/midBatch.js';
 import { needlessIn, trackCascades } from '../facade/shadowCull.js';
 
@@ -730,6 +731,7 @@ export function buildingsLayer(ctx, tiles) {
       FACADE_UNIFORMS.uFacNights.value = nightClock(ctx.env);
       FACADE_UNIFORMS.uFacOffice.value = officeLight(ctx.env);
       FACADE_UNIFORMS.uFacCleaner.value = cleanerAt(ctx.env);
+      SHOP_UNIFORMS.uShopHour.value = shopHour(ctx.env.time);
       trackCascades(ctx.scene);
       if (arrived.length) admit();
       if (!live.size) return;

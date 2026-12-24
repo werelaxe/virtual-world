@@ -415,7 +415,9 @@ void main() {
   if (d2 > 1.0) discard;
   float soft = exp(-d2 * 5.5) - exp(-5.5);
   float core = exp(-d2 * 28.0);
-  vec3 c = vHaloCol * uHaloGain * (soft * 0.55 + core * 1.2) * mix(1.0, 0.75, 1.0 - vHaloCore);
+  // a sprite kept at its least size on the screen is a light drawn too large: far down an avenue they overlap, and at
+  // full strength they would run together into two burning lines over a road that is only lit
+  vec3 c = vHaloCol * uHaloGain * (soft * 0.55 + core * 1.2) * mix(0.09, 1.0, vHaloCore * vHaloCore);
   gl_FragColor = vec4(c, 1.0);
   #include <fog_fragment>
   gl_FragColor.rgb *= gl_FragColor.a;

@@ -1180,7 +1180,7 @@ years old [S:LGT]. Per-object treatment [E]:
 |---|---|
 | bus, trolleybus and tram interiors | cold white 5 000 K strip lights: each vehicle is a moving lit showcase with its passengers visible |
 | traffic signals | red, amber and green smeared down the wet asphalt for 20–40 m |
-| shop windows | lit until 22:00–23:00, a third all night; they light the pavement in front for 3–4 m |
+| shop windows | lit until 22:00–23:00, a third all night (hours by trade: street.md §4.5); they light the pavement in front for 3–4 m; the glass reads three times as light as the lamp-lit wall beside it and seven times the road (photograph of Гривцова переулок on a winter evening) |
 | signs | street.md §4; green pharmacy crosses blink |
 | cafe terraces | strings of warm bulbs at 2.4 m |
 | boats | §8.1 |
@@ -1485,7 +1485,7 @@ document's real numbers) and a draw-distance setting, as `CLAUDE.md` requires.
 
 | population | simulated within | drawn in full within | drawn cheaply to | density default | hard cap |
 |---|---|---|---|---|---|
-| pedestrians | 250 m | 60 m: animated instanced figures | 250 m: two-pose impostors; from the air above 80 m: dots on squares and pavements to 600 m | 0.6 | 700 |
+| pedestrians | 250 m | 60 m: animated instanced figures | 250 m: two-pose impostors; from the air above 80 m: dots on squares and pavements to 600 m | 0.8 | 1200, thinned towards the rim when the street holds more |
 | moving cars | 500 m | 150 m | 500 m as boxes; at night headlight and tail-light sprites to 1 500 m along straight streets and embankments | 0.8 | 250 |
 | buses, trolleybuses, trams | 1 000 m along their routes (so that headways are right when they arrive) | 300 m | 800 m | 1.0 | 40 |
 | carriages | 600 m | 150 m | 400 m | 1.0 | 8 |

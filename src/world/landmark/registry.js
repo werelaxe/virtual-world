@@ -1,7 +1,8 @@
 /**
  * Where the landmark models live. One file per landmark, `src/cities/<city>/landmarks/<id>.js`, found here by
- * `import.meta.glob`, so adding a model never means editing a shared file. Used on the main thread (to read the
- * light `meta` of every model at start) and in the workers (to run `build`).
+ * `import.meta.glob`, so adding a model never means editing a shared file. Used in the workers (to run `build`) and on
+ * the main thread: in the development server to read the `meta` of every model at start (`loadAll`); the built site has
+ * the start table for that (startFormat.js) and loads the code of a model when its near or mid level is first wanted.
  *
  * A model module that fails to load or has no usable `meta` is reported and skipped: it never takes the others
  * down.
@@ -43,6 +44,8 @@ export function loadModule(city, id) {
           return m;
         },
         (err) => {
+          // not remembered: a line that dropped for a moment must not cost the model its near level for good
+          cache.delete(key);
           console.warn(`[landmarks] ${key} failed to load:`, err && err.message ? err.message : err);
           return null;
         },
@@ -66,13 +69,15 @@ export async function loadSidecar(city, id) {
 }
 
 /**
- * Meta of every model of a city, plus the studio-only demonstration models.
+ * Meta of every model of a city, plus the studio-only demonstration models. Loads the code of all of them (`only`: of
+ * that one alone, for the studio).
  * @returns {Promise<{id: string, meta: Object, sidecar: Object|null, sculpts: Function|null}[]>} `sculpts`: which baked
  *   files a level of the model needs (sculpt.js)
  */
-export async function loadAll(city, { demo = false } = {}) {
-  const ids = listIds(city);
+export async function loadAll(city, { demo = false, only = null } = {}) {
+  let ids = listIds(city);
   if (demo) ids.push(...Object.keys(demos));
+  if (only) ids = ids.filter((id) => id === only);
   const out = await Promise.all(
     ids.map(async (id) => {
       const [m, sidecar] = await Promise.all([loadModule(city, id), loadSidecar(city, id)]);

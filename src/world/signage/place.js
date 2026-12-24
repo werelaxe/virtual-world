@@ -16,7 +16,7 @@
 import { rng } from '../../core/rng.js';
 import { pointInRings } from '../geom/poly.js';
 import { tileWells } from '../roads/wells.js';
-import { BodyWriter, GlyphWriter, Frame, LIT, VIS, hex, shade, lum } from './writer.js';
+import { BodyWriter, GlyphWriter, Frame, LIT, VIS, SPILL_STRIDE, hex, shade, lum } from './writer.js';
 import { FACE } from './glyphs.js';
 import { layout, fitLine, wrap, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, SIGN_POI, INVENTED_TRADES } from './text.js';
 import {
@@ -28,7 +28,7 @@ import { TIER_A_NAMES, VOSSTANIYA_E } from '../facade/streets.js';
 const PAVE = 0.15;
 /** Shop spill lights: metres in front of the glass, and at most this many per tile. */
 const SPILL_OUT = 0.9;
-const SPILL_MAX = 240;
+const SPILL_MAX = 480;
 const DEG = Math.PI / 180;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -92,6 +92,8 @@ export function plateType(r, { tier, soviet, petro, historic }) {
 // ---------------------------------------------------------------------------------------------------------------
 // Sign look (street.md 4.2-4.4)
 
+/** Share of the shop signs that are lit after dark (street.md 4.2: 65 %, more on a first-class street). */
+const SIGN_LIT = { A: 0.85, B: 0.7 };
 const SIGN_COLORS = [
   ['#F2F0EA', 0.25], ['#B8923A', 0.2], ['#1D1D1D', 0.15], ['#8C1F24', 0.1], ['#F2C230', 0.08], ['#2B5DAA', 0.07], ['#1F6B3A', 0.07], ['#5A4A36', 0.08],
 ].map(([c, p]) => [hex(c), p]);
@@ -204,7 +206,7 @@ class Placer {
       return c;
     });
     this.items = [];
-    /** shop spill lights, 4 floats each (spillOf) */
+    /** shop spill lights, `SPILL_STRIDE` numbers each (spillOf) */
     this.spill = [];
     this.stats = { plates: 0, lanterns: 0, names: 0, signs: 0, invented: 0, brackets: 0, crosses: 0, awnings: 0, plaques: 0, heritage: 0, blockade: 0, metro: 0, flags: 0, hydrants: 0, stair: 0, intercoms: 0, panels: 0, skipped: 0 };
     /** @type {Map<Object, Array>} */
@@ -303,7 +305,7 @@ class Placer {
     this.stats.glyphs = farGlyphs;
     this.stats.closeTriangles = this.bw.triangles - farTris;
     this.stats.closeGlyphs = this.gw.count - farGlyphs;
-    this.stats.spill = this.spill.length / 4;
+    this.stats.spill = this.spill.length / SPILL_STRIDE;
     const out = { body, glyphs, items: this.items, stats: this.stats };
     if (this.spill.length) out.spill = Float32Array.from(this.spill);
     if (this.rects) out.rects = this.rects;
@@ -958,16 +960,18 @@ class Placer {
   }
 
   /**
-   * The light a lit shop window throws on the pavement (life.md 10.3: 3-4 m in front of it): one source per shop
-   * window of a street front, `SPILL_OUT` in front of the glass at the height of its sill, as `x, y, z, width` in
-   * tile-local three.js coordinates (`result().spill`).
+   * The light a lit shop window or glazed shop door throws on the pavement (life.md 10.3: 3-4 m in front of it): one
+   * source for each on a street front, `SPILL_OUT` in front of the glass at the height of its sill, `SPILL_STRIDE` numbers:
+   * `x, y, z, width` in tile-local three.js coordinates, then who trades there (facade/trades.js) for facade/hours.js:
+   * the trade, + 16 on a first-class street, and the number of the tenant 0..1 (`result().spill`).
    */
   spillOf(w) {
     for (const o of w.ground) {
-      if (o.type !== 'shop' || this.spill.length >= SPILL_MAX * 4) continue;
+      if ((o.type !== 'shop' && o.type !== 'shopdoor') || this.spill.length >= SPILL_MAX * SPILL_STRIDE) continue;
       const u = (o.u0 + o.u1) / 2;
       const f = this.frameAt(w, u, Math.max(w.base, o.y0) + 0.3, SPILL_OUT);
-      this.spill.push(f.o[0], f.o[1], f.o[2], o.u1 - o.u0);
+      const t = w.seg.open.find((q) => Math.abs(q.x0 - o.u0) < 1e-3 && q.trade !== undefined);
+      this.spill.push(f.o[0], f.o[1], f.o[2], o.u1 - o.u0, (t ? t.trade : 0) + (w.seg.flood ? 16 : 0), t ? t.tenant / 255 : 0.5);
     }
   }
 
@@ -1149,7 +1153,8 @@ class Placer {
           } else if (kind === 'fascia') col = r.chance(0.5) ? shade(wall, 0.42) : GOLD;
           else if (kind === 'neon') col = r.pick(NEON);
           else if (pharmacy && r.chance(0.5)) col = COLORS.pharmacy;
-          const lit = !vacant && kind !== 'fascia' && r.chance(0.65);
+          // the sign of a bank burns all night over its dark windows (facade/hours.js)
+          const lit = !vacant && kind !== 'fascia' && (r.chance(SIGN_LIT[tier] || 0.65) || k === 'amenity:bank');
           const halo = kind === 'letters' && lit && lum(col) < 90;
           const depth = r.range(0.04, 0.08);
           const standoff = r.chance(0.5) ? 0.03 : 0;
