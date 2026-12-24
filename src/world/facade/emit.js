@@ -20,6 +20,7 @@ import { crownCornice, courtCornice, beltCourse, sillBelt, plinthSlab, pilasters
 import { doorRelief, archRelief, shopRelief, flatOpening, passageDoor } from './elements/openings.js';
 import { hashFloat } from '../../core/rng.js';
 import { balcony, bayWindow } from './elements/balcony.js';
+import { passageFittings } from './elements/passage.js';
 import { todayDecorate } from './today.js';
 
 export const LEVEL_MID = 0;
@@ -77,8 +78,12 @@ export function emitSegment(E, seg) {
       const d = { x0: xc - 0.5, x1: xc + 0.5, y0: 0, y1: Math.min(2.15, vp.H - 0.45) };
       wallAround(0, seg.L, 0, vp.H, [d], (xa, xb, ya, yb) => passageFace(W, E.lin.court, seg.L, xa, xb, ya, yb));
       passageDoor(E, seg, d.x0, d.x1, d.y1);
+      if (level === LEVEL_RELIEF) passageFittings(E, seg, d, passageShade(seg.L));
       W.target(E.shell);
-    } else passageFace(W, E.lin.court, seg.L, 0, seg.L, 0, vp.H);
+    } else {
+      passageFace(W, E.lin.court, seg.L, 0, seg.L, 0, vp.H);
+      if (level === LEVEL_RELIEF) passageFittings(E, seg, null, passageShade(seg.L));
+    }
     return;
   }
   if (vp.passageOnly) return; // the outer walls of a carved building are drawn by the whole outline
@@ -86,7 +91,7 @@ export function emitSegment(E, seg) {
   // The programme of a modern class (modern/*.js) may draw the wall itself and add to it; then the present day.
   const mod = vp.mod;
   if (!(mod && mod.emit && mod.emit(E, seg))) {
-    if (vp.blank || (!seg.N && !seg.open.length)) blankWall(E, seg);
+    if (vp.blank || (!seg.N && !seg.open.length && (level === LEVEL_MID || !seg.under))) blankWall(E, seg);
     else if (level === LEVEL_MID) midWall(E, seg);
     else rows(E, seg);
   }
@@ -101,13 +106,18 @@ export function emitSegment(E, seg) {
  * a few metres in gets about 0.4 of it (architecture.md 2.4: the arch reads as a dark hole with
  * the bright yard at its end). The shade is a vertex colour ramp, split where the ramp bends.
  */
-function passageFace(W, c, L, xa, xb, ya, yb) {
-  if (xb - xa < 1e-4 || yb - ya < 1e-4) return;
+function passageShade(L) {
   const D = Math.min(4, L / 2);
-  const k = (x) => {
+  return (x) => {
     const t = Math.min(1, Math.max(0, Math.min(x, L - x) / D));
     return 0.75 - 0.45 * t * t * (3 - 2 * t);
   };
+}
+
+function passageFace(W, c, L, xa, xb, ya, yb) {
+  if (xb - xa < 1e-4 || yb - ya < 1e-4) return;
+  const D = Math.min(4, L / 2);
+  const k = passageShade(L);
   const cuts = [xa];
   for (const x of [D * 0.5, D, L - D, L - D * 0.5]) if (x > xa + 1e-3 && x < xb - 1e-3 && x > cuts[cuts.length - 1] + 1e-3) cuts.push(x);
   cuts.push(xb);
@@ -287,6 +297,13 @@ function rows(E, seg) {
       if (front && st.beltA && lv > 1) beltCourse(E, seg, sp, st.beltA.y0, st.beltA.y1, m0, m1);
       start = 1;
     }
+    if (seg.under && !vp.raised) {
+      // under an overhang only the ground floor shows; the rest of this wall is inside the house, but for a strip
+      // beside a narrow overhang, which is painted like the front
+      W.surf(SURF_PLAIN, vp.wallMat).col(lin.wall).cell().win();
+      W.face(sp.x0, fl[0].y1, sp.x1, vp.H, 0);
+      continue;
+    }
     for (let i = start; i < lv; i++) floorRow(E, seg, sp, i, fl[i].y0, i === lv - 1 ? wallTop : fl[i].y1);
     W.target(E.shell);
     W.cell().win();
@@ -331,6 +348,30 @@ function panelParams(E, seg, win, fi, ya) {
   W.win(fi, winBits(win.head, win.lit, win.treat, vp.office), glz | (flags << 3), seg.a / 0.02);
 }
 
+/**
+ * What stands over and beside a piece of wall, for the dirt the rain leaves there (material.js `facWear`), written
+ * into the parameters of `SURF_PLAIN`: `aCell` = start of the piece along the wall modulo 5.12 m in 2 cm, its width
+ * in 2 cm, its top modulo 10.24 m in 4 cm, and bits: 1 a window sill is its top edge, 2 a ledge (belt, cornice) is,
+ * 4 and 8 a window stands at its left and right side; `aWin.x` = the height of the sills of those windows like the
+ * top. All zero: nothing is known, no streaks.
+ */
+function wear(W, xa, xb, y1, wins, ledge) {
+  let bits = ledge ? 2 : 0;
+  let sill = 0;
+  for (const w of wins) {
+    if (Math.abs(w.y0 - y1) < 2e-3 && Math.abs(w.x0 - xa) < 0.02) bits |= 1;
+    if (xb - xa > 5) continue;
+    if (Math.abs(w.x1 - xa) < 0.02) {
+      bits |= 4;
+      sill = w.y0;
+    } else if (Math.abs(w.x0 - xb) < 0.02) {
+      bits |= 8;
+      sill = w.y0;
+    }
+  }
+  W.cell((xa % 5.12) / 0.02, Math.min(255, (xb - xa) / 0.02), (y1 % 10.24) / 0.04, bits).win((sill % 10.24) / 0.04);
+}
+
 function floorRow(E, seg, sp, fi, ya, yb) {
   const { W, vp, level } = E;
   const mat = wallMatOf(vp, seg, fi);
@@ -347,7 +388,12 @@ function floorRow(E, seg, sp, fi, ya, yb) {
       }
     }
     W.surf(SURF_PLAIN, mat).col(col).cell().win();
-    wallAround(sp.x0, sp.x1, ya, yb, wins, (xa, xb, y0, y1) => W.face(xa, y0, xb, y1, 0));
+    const ledge = fi === vp.stack.lv - 1;
+    wallAround(sp.x0, sp.x1, ya, yb, wins, (xa, xb, y0, y1) => {
+      wear(W, xa, xb, y1, wins, ledge && y1 > yb - 1e-3);
+      W.face(xa, y0, xb, y1, 0);
+    });
+    W.cell().win();
     for (const w of wins) windowRelief(E, seg, w, fi, ya, yb);
     if (seg.front && vp.B.beltSill && fi > 0 && wins.length) sillBelt(E, seg, sp, wins[0].door ? vp.rowsS[fi].y0 : wins[0].y0);
     W.target(E.shell);
@@ -423,8 +469,12 @@ function groundBand(E, seg, sp, gTop) {
       y0 = plinth;
     }
     W.surf(SURF_PLAIN, mat).col(col);
+    if (relief) wear(W, xa, xb, y1, sills, y1 > gTop - 1e-3);
     W.face(xa, y0, xb, y1, 0);
+    if (relief) W.cell().win();
   };
+  // openings with a sill that drips on the wall
+  const sills = wins.concat(opens.filter((o) => o.o.type === COL_SHOP));
   W.target(E.shell);
   W.cell().win();
   if (relief) {

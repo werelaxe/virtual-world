@@ -74,7 +74,7 @@ export function sheetLeaf(E, seg, op, w, leaf) {
   else if (leaf === LEAF_SECTIONAL) sheet(E, x0, y0, x1, y1, w, SHEET_SECTIONAL, o.marks || 0, o.leafCol || lin('#d9d8d2'), h);
   else if (leaf === LEAF_GLASS) {
     W.surf(SURF_DOOR, 0, 2).col(lin('#2b2d2f'));
-    W.cell(6, (x1 - x0) / 0.02, (y1 - y0) / 0.04, h).win(0, LIT_SHOP << 2, 0, 0);
+    W.cell(6, (x1 - x0) / 0.02, (y1 - y0) / 0.04, h).win((op.o && op.o.tenant) || 0, LIT_SHOP << 2, 0, op.o && op.o.tenant ? (op.o.trade & 15) | ((op.o.nth & 15) << 4) : 0);
     W.face(x0, y0, x1, y1, w, 0, 0, 1, 1);
   } else if (leaf !== LEAF_OPEN) return false;
   return true;

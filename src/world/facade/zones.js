@@ -83,7 +83,8 @@ const PAVEMENT = 0.15;
  *   their surrounds (plates, plaques, lamps, intercoms)
  * @property {Array<number[]>} upperPiers free stretches `[u0, u1]` of the wall above belt A: between the window
  *   columns, bay windows and balconies of every upper floor (drainpipes, span-wire anchors, wall lamps)
- * @property {Array<{u0: number, u1: number, y0: number, y1: number, proj: number}>} bays bay windows
+ * @property {Array<{u0: number, u1: number, y0: number, y1: number, proj: number, top: number}>} bays bay windows
+ *   (`top` 1: a balcony stands on it)
  * @property {Array<{u0: number, u1: number, y: number, depth: number}>} balconies `y` is the slab top
  * @property {Array<{u0: number, u1: number, depth: number}>} risalits stretches that stand forward at near
  * @property {(u: number) => number} depthAt how far the wall stands in front of the outline at `u` (near)
@@ -165,7 +166,7 @@ export function segmentZones(vp, seg) {
   for (const b of seg.bays || []) {
     const f1 = Math.min(b.f1, lv - 1);
     if (b.f0 > f1) continue;
-    bays.push({ u0: b.x0, u1: b.x1, y0: base + fl[b.f0].y0 - 0.45, y1: base + fl[f1].y1, proj: b.proj });
+    bays.push({ u0: b.x0, u1: b.x1, y0: base + fl[b.f0].y0 - 0.45, y1: base + fl[f1].y1, proj: b.proj, top: b.top || 0 });
     busyUp.push([b.x0 - 0.1, b.x1 + 0.1]);
   }
   const balconies = [];
@@ -239,7 +240,7 @@ export function segmentZones(vp, seg) {
       }
     }
   }
-  for (const b of bays) busyAll.push([b.u0 - 0.1, b.u1 + 0.1, b.y0, b.y1 + 0.6]);
+  for (const b of bays) busyAll.push([b.u0 - 0.1, b.u1 + 0.1, b.y0, b.y1 + (b.top ? 1.1 : 0.6)]);
   for (const b of balconies) busyAll.push([b.u0 - 0.1, b.u1 + 0.1, b.y - 0.75, b.y + 1.1]);
   const isFree = (u0, u1, y0, y1) => {
     if (u0 < 0 || u1 > seg.L) return false;

@@ -23,7 +23,9 @@ import { pointInRings, polygonArea } from '../geom/poly.js';
 import { FREE_STANDING } from '../palette.js';
 import { applyTypeOverrides } from './types.js';
 import { modernPrepare, modernDress, modernFinish } from './modern/index.js';
-import { floodKind } from './streets.js';
+import { floodKind, isTierA } from './streets.js';
+import { assignTrades } from './trades.js';
+import { SIGN_POI } from '../signage/text.js';
 
 /** Column types of a segment: what stands on the ground floor of an axis. */
 export const COL_WIN = 0;
@@ -377,7 +379,7 @@ function planFront(vp, seg, ctx, main) {
   }
 
   // 6. Balconies and bay windows.
-  if (stack.lv >= 2 && seg.kind === KIND_STREET) planBalconies(vp, seg, main, archK >= 0 ? archK : centre);
+  if (stack.lv >= 2 && seg.kind === KIND_STREET && !seg.under) planBalconies(vp, seg, main, archK >= 0 ? archK : centre);
 }
 
 function planBalconies(vp, seg, main, focus) {
@@ -399,9 +401,13 @@ function planBalconies(vp, seg, main, focus) {
       if (seg.ris[k] || k < 0 || k >= N) continue;
       const x0 = cellX(seg, k) + 0.12;
       const x1 = x0 + a - 0.24;
-      seg.bays.push({ k, x0, x1, f0: 1, f1: Math.max(1, f1), proj: clamp(0.6 + 0.5 * u('bayproj'), 0.6, 1.1), cham: B.bayVar >= 1 ? Math.min(0.45, (a - 0.24) * 0.2) : 0, glass: !!st.bay.glass });
+      const f1b = Math.max(1, f1);
+      // a third to a half of them end in a balcony with a door from the floor above, the rest in a metal roof
+      const top = f1b + 1 < lv && vp.rowsS[f1b + 1] && u('baytop') < 0.45 ? 1 : 0;
+      seg.bays.push({ k, x0, x1, f0: 1, f1: f1b, proj: clamp(0.6 + 0.5 * u('bayproj'), 0.6, 1.1), cham: B.bayVar >= 1 ? Math.min(0.45, (a - 0.24) * 0.2) : 0, glass: !!st.bay.glass, top });
     }
   }
+  if (seg.bays.some((b) => b.top)) seg.bayDoor = (fi, k) => seg.bays.some((b) => b.top && b.k === k && fi === b.f1 + 1);
   if (!B.balc || !bal.p) return;
   const hasBay = (k) => seg.bays.some((b) => b.k === k);
   const want = (fi, k0, k1) => {
@@ -521,19 +527,20 @@ function baseWindowAt(vp, seg, k, fi) {
   if (fi > 0 && seg.archTop > fl.y0 + 0.1) {
     for (const o of seg.open) if (o.type === COL_ARCH && o.y1 > row.y0 - 0.3 && o.x0 < xc + row.w / 2 && o.x1 > xc - row.w / 2) return null;
   }
-  let w = Math.min(row.w, a - 0.75, a * 0.56);
-  if (w < 0.5) return null;
+  // the faces of a bay window are nearly all glass between slim posts (architecture.md 2.3 `bay.*`)
+  let w = seg.bay ? Math.min(1.7, a - Math.max(0.24, Math.min(0.4, a * 0.2))) : Math.min(row.w, a - 0.75, a * 0.56);
+  if (w < (seg.bay ? 0.28 : 0.5)) return null;
   let y0 = row.y0;
-  let treat = row.treat;
+  let treat = seg.bay ? Math.min(row.treat, (a - w) / 2 > 0.15 ? T_BAND : T_NONE) : row.treat;
   let door = false;
   if (front && seg.ris[k] && treat > T_NONE && treat < T_PED && !vp.stack.poor) treat++;
-  if (seg.balcAt && seg.balcAt(fi, k)) {
+  if ((seg.balcAt && seg.balcAt(fi, k)) || (seg.bayDoor && seg.bayDoor(fi, k))) {
     y0 = fl.y0 + 0.14;
     door = true;
   }
   // the windows over a front door light the stair behind it all night (life.md 10.5: one lit column per stair)
   const lit = front && col === COL_DOOR ? LIT_STAIR : LIT_HOME;
-  return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: row.head, treat, key: row.key, lit, door, stair: false };
+  return { x0: xc - w / 2, x1: xc + w / 2, y0, y1: row.y1, head: seg.bay ? HEAD_FLAT : row.head, treat, key: row.key && !seg.bay, lit, door, stair: false };
 }
 
 /**
@@ -732,7 +739,7 @@ function composeVolume(vp, ctx) {
   let main = null;
   for (const s of segs) {
     if (s.kind === KIND_COURT && s.L >= 6) vp.hasCourt = true;
-    if (s.kind === KIND_STREET && (!main || s.L > main.L)) main = s;
+    if (s.kind === KIND_STREET && !s.under && (!main || s.L > main.L)) main = s;
     if (s.mouths && s.mouths.length) vp.hasMouths = true;
     if (s.kind === KIND_STREET && s.entrances && s.entrances.some((e) => FRONT_DOOR_TYPES.has(e.type))) vp.mappedDoors = true;
   }
@@ -755,6 +762,7 @@ function composeVolume(vp, ctx) {
     }
   }
   modernFinish(vp, ctx);
+  for (const s of segs) if (s.front && s.open.length) assignTrades(vp.bid, s);
 }
 
 /** Nearest street in front of a segment: 0 none, 1 ordinary street, 2 avenue, embankment drive or pedestrian street. */
@@ -767,6 +775,7 @@ function streetClass(seg, ways) {
   let cls = 0;
   seg.quay = false;
   seg.flood = 0;
+  seg.tierA = false;
   for (const w of ways) {
     const pl = w.pl;
     for (let k = 0; k + 3 < pl.length; k += 2) {
@@ -784,6 +793,7 @@ function streetClass(seg, ways) {
         cls = w.cls;
         seg.quay = w.quay;
         seg.flood = w.flood;
+        seg.tierA = w.tierA;
       }
     }
   }
@@ -860,6 +870,48 @@ function findMouths(vp, lowerParts) {
     }
   }
   return found;
+}
+
+/**
+ * Walls under an overhang. Where the upper storeys of a house stand out over the pavement as a raised part, the data
+ * flags the whole wall behind them as PARTY: its ground floor, open to the street under the overhang, would be drawn
+ * as a bare brick firewall. Such a wall becomes a street front up to the underside (`seg.under`, metres above the
+ * wall base); what is above stays a plain wall inside the house.
+ */
+function openUnderOverhangs(volumes) {
+  const raised = new Map();
+  for (const vp of volumes) {
+    if (vp.passageOnly || vp.vol.carved || vp.base < 2.4 || vp.base > 9) continue;
+    if (!raised.has(vp.bid)) raised.set(vp.bid, []);
+    raised.get(vp.bid).push(vp);
+  }
+  if (!raised.size) return;
+  for (const vp of volumes) {
+    if (vp.passageOnly || vp.blank || vp.base > 0.5 || !raised.has(vp.bid)) continue;
+    for (const s of vp.segs) {
+      if (s.kind !== KIND_PARTY || s.L < 0.6) continue;
+      const mx = (s.ax + s.bx) / 2;
+      const my = (s.ay + s.by) / 2;
+      for (const o of raised.get(vp.bid)) {
+        const under = o.base - vp.base;
+        if (o === vp || under < 2.4 || under > vp.H - 1) continue;
+        let touch = false;
+        let open = false;
+        for (const t of o.segs) {
+          const dot = t.tx * s.tx + t.ty * s.ty;
+          const along = (mx - t.ax) * t.tx + (my - t.ay) * t.ty;
+          const off = Math.abs((mx - t.ax) * t.ty - (my - t.ay) * t.tx);
+          if (dot < -0.97 && off < 0.4 && along > -0.2 && along < t.L + 0.2) touch = true;
+          if (dot > 0.7 && t.kind === KIND_STREET) open = true;
+        }
+        if (touch && open) {
+          s.kind = KIND_STREET;
+          s.under = under;
+          break;
+        }
+      }
+    }
+  }
 }
 
 const WAY_CLASS = {
@@ -942,14 +994,17 @@ export function planTile(tile, cityStyle) {
   }
   for (const vp of mainPart.values()) vp.vol.mainPart = true;
 
+  openUnderOverhangs(volumes);
+
   // 3. What the data says about the ground floor: passage mouths, entrances, shops, the street in front.
   const ways = [];
   for (const w of tile.ways || []) {
     const cls = w && WAY_CLASS[w.k];
     if (!cls || !Array.isArray(w.pl) || w.tn) continue;
     // fronts on the parade streets and the Neva embankments are floodlit at night (life.md 10.2): 1, 2 on the Neva
-    const flood = w.n ? floodKind(w.n, (tile.i || 0) * (tile.size || 250) + w.pl[0] / 100) : 0;
-    ways.push({ cls, quay: /набережн/i.test(w.n || ''), flood, pl: w.pl.map((c) => c / 100) });
+    const e = (tile.i || 0) * (tile.size || 250) + w.pl[0] / 100;
+    const flood = w.n ? floodKind(w.n, e) : 0;
+    ways.push({ cls, quay: /набережн/i.test(w.n || ''), flood, tierA: !!w.n && isTierA(w.n, e), pl: w.pl.map((c) => c / 100) });
   }
   const onSegment = (vp, x, y, tol, kinds) => {
     let best = null;
@@ -996,10 +1051,14 @@ export function planTile(tile, cityStyle) {
     }
   }
   for (const poi of tile.pois || []) {
-    if (!poi || !SHOP_POI.test(poi.k || '')) continue;
+    if (!poi) continue;
+    const shop = SHOP_POI.test(poi.k || '');
+    const sign = SIGN_POI.test(poi.k || '');
+    if (!shop && !sign) continue;
     const x = poi.x / 100;
     const y = poi.y / 100;
     let best = null;
+    let bu = 0;
     let bd = 14;
     for (const vp of volumes) {
       if (vp.blank || vp.raised || vp.passageOnly) continue;
@@ -1014,10 +1073,12 @@ export function planTile(tile, cityStyle) {
         if (d < bd) {
           bd = d;
           best = s;
+          bu = pr.s;
         }
       }
     }
-    if (best) best.pois++;
+    if (best && shop) best.pois++;
+    if (best && sign) (best.tenants || (best.tenants = [])).push({ u: bu, k: poi.k }); // who trades there (trades.js)
   }
 
   // 4. Composition.

@@ -32,12 +32,12 @@
  * | 2 `SURF_UNDERSIDE` | bottom of a raised volume | | | |
  * | 3 `SURF_GABLE` | wall above the eaves | metres | | |
  * | 16 `SURF_PANEL` | one floor of a wall, windows drawn by the shader | cell coordinate, metres above the panel bottom | window width / cell * 255, sill in 4 cm, head in 4 cm, segment hash | floor index, shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing + flags * 8, cell width in 2 cm |
- * | 17 `SURF_WINDOW` | glass and frame of one window | 0..1 | width in 2 cm, height in 4 cm, cell index, segment hash | floor index, shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing + flags * 8, arch rise in 2 cm |
+ * | 17 `SURF_WINDOW` | glass and frame of one window | 0..1 | width in 2 cm, height in 4 cm, cell index, segment hash | floor index (a shop: its tenant 1..255, 0 unknown), shape + lit * 4 + treatment * 16 (+ 128 office hours), glazing + flags * 8, arch rise in 2 cm (a shop: trade of trades.js + place in the tenant's row * 16) |
  * | 18 `SURF_TRIM` | plaster ornament | metres | pattern `TRIM_*` | |
  * | 19 `SURF_STONE` | plinth, steps, stone balconies | metres | stone kind | |
- * | 20 `SURF_PLAIN` | wall without windows | metres | | |
+ * | 20 `SURF_PLAIN` | wall without windows | metres | relief level, for the streaks of the rain (emit.js `wear`): start along the wall modulo 5.12 m in 2 cm, width in 2 cm, top modulo 10.24 m in 4 cm, bits | sill of the window beside it like the top |
  * | 21 `SURF_IRON` | railings, grilles, gates (cut out by the shader) | metres | pattern | |
- * | 22 `SURF_DOOR` | door or gate leaf | 0..1 | variant, width in 2 cm, height in 4 cm, hash | |
+ * | 22 `SURF_DOOR` | door or gate leaf | 0..1 | variant, width in 2 cm, height in 4 cm, hash | a shop door: tenant, lit * 4, 0, trade + place * 16 as code 17 |
  * | 23 `SURF_METAL` | sheet metal: flashings, canopies, bay roofs | metres | | |
  * | 24 `SURF_CUT` | wall piece with the arched head of an opening cut out | 0..1 over the head | shape, archivolt, width in 2 cm, rise in 2 cm | |
  * | 25 `SURF_SHEET` | sheet steel: doors, louvres, shutters, garage doors, glass blocks, nets, AC fronts (modern/consts.js) | 0..1 | pattern `SHEET_*`, marks `MARK_*`, width in 2 cm, height in 4 cm | hash |

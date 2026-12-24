@@ -35,9 +35,13 @@ function doorLeaf(E, seg, op, w, variant) {
   const { x0, x1, y0, y1 } = op;
   W.target(E.shell);
   W.surf(SURF_DOOR, 0, vp.colors.frame).col(variant === DOOR_BACK ? [40, 36, 33] : lin.door);
-  W.cell(variant, (x1 - x0) / 0.02, (y1 - y0) / 0.04, (segHash(seg) + Math.round(x0 * 7)) & 255).win(0, variant === DOOR_SHOP ? LIT_SHOP << 2 : 0, 0, 0);
+  W.cell(variant, (x1 - x0) / 0.02, (y1 - y0) / 0.04, (segHash(seg) + Math.round(x0 * 7)) & 255).win(tenantOf(op.o), variant === DOOR_SHOP ? LIT_SHOP << 2 : 0, 0, tradeByte(op.o));
   W.face(x0, y0, x1, y1, w, 0, 0, 1, 1);
 }
+
+/** `aWin.x` of a shop window or door: the tenant (0 unknown). `aWin.w`: the trade + the window's place in its row * 16. */
+const tenantOf = (o) => (o && o.tenant) || 0;
+const tradeByte = (o) => (o && o.tenant ? (o.trade & 15) | ((o.nth & 15) << 4) : 0);
 
 /**
  * A door to a back stair in a side wall of a carriage passage (architecture.md 2.4, "passage inside": doors to
@@ -156,7 +160,7 @@ function shopGlass(E, seg, op, w) {
   const { x0, x1, y0, y1 } = op;
   W.target(E.shell);
   W.surf(SURF_WINDOW, 0, vp.colors.frame).col(lin.wall);
-  W.cell((x1 - x0) / 0.02, (y1 - y0) / 0.04, Math.round(x0 * 3) & 255, segHash(seg)).win(0, LIT_SHOP << 2, GLZ_SHOP, 0);
+  W.cell((x1 - x0) / 0.02, (y1 - y0) / 0.04, Math.round(x0 * 3) & 255, segHash(seg)).win(tenantOf(op.o), LIT_SHOP << 2, GLZ_SHOP, tradeByte(op.o));
   W.face(x0, y0, x1, y1, w, 0, 0, 1, 1);
 }
 
