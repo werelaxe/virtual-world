@@ -8,7 +8,8 @@
  * the middle of their statues with their own radius: the landmark system makes near only those close by and in
  * view, within its budget of near triangles in view, and shows the others at their mid level. The fence stays in
  * `summer-garden.js`. A sculpted statue (`sculpt` in its spec: Ceres, Flora and others) is drawn from the files in `sculpts/`
- * (landmark/sculpt.js) and has a model of its own; its spec keeps the kit figure for when a file cannot be had.
+ * (landmark/sculpt.js) and has a model of its own; its spec keeps the kit figure for when a file cannot be had. A sculpted
+ * bust (Trajan, Camilla and others) is the same, on the socle measured on its photograph with the name cut into it (`socle`).
  *
  * Levels: near = the carved statue (kit figure detail 'high', the drapery of carving.js, every attribute, the
  * carved pedestal); mid = the same pose at the kit's low detail (about 700-900 triangles: the silhouette, which also
@@ -40,17 +41,15 @@ import { cascade, hangAxis } from '../../../../world/landmark/kit/figure/drapery
 import { POSES, wings, figure as kitFigure, bust as kitBust } from '../../../../world/landmark/kit/sculpture.js';
 import { frameOf, toWorld } from '../../../../world/landmark/frame.js';
 import { drawSculpt, sculptFiles } from '../../../../world/landmark/sculpt.js';
+import { socleMesh, SOCLE } from './socle.js';
 
 /** The anchor and facing of summer-garden.js (the frame the dossier's x, z are in). */
 const SG = { at: { e: 1031.27, n: 909.42 }, facing: 335.71, ground: 'curb' };
 export { STATUES };
 const YAW = STATUES.map((s) => s[4]);
 
-/**
- * The statue models: key, name, the dossier indices they draw. Neighbours along one alley stay together, so
- * the near level comes in for the stretch the player walks.
- */
-export const GROUPS = [
+/** The statues of the alleys: neighbours along one alley stay together, so the near level comes in for the stretch the player walks. */
+const ALLEYS = [
   { key: 'a', name: 'Главная аллея у Невской ограды', ids: [61, 62, 64, 65, 71, 72, 77, 78, 85, 88, 89] },
   { key: 'b', name: 'Главная аллея, северная часть', ids: [45, 50, 57, 59] },
   // a sculpted statue has a model of its own: its files, its distances (`nearTo`) and its cross-fade
@@ -63,16 +62,25 @@ export const GROUPS = [
   { key: 'architecture', name: 'Архитектура', ids: [54] },
   { key: 'navigation', name: 'Мореплавание', ids: [55] },
   { key: 'justice', name: 'Правосудие', ids: [31] },
-  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 32, 37, 38] },
+  { key: 'c', name: 'Главная аллея, середина', ids: [26, 27, 32, 38] },
   { key: 'd', name: 'Главная аллея, южный конец', ids: [0, 1, 2, 3] },
-  { key: 'e', name: 'Философы и «Похищение сабинянки»', ids: [39, 44, 46, 47, 52, 53, 56, 60] },
+  { key: 'e', name: 'Философы и «Похищение сабинянки»', ids: [39, 44, 46, 52, 53, 56, 60] },
   { key: 'f', name: 'Аллея у Лебяжьей канавки, север', ids: [63, 70, 79, 80, 86] },
   { key: 'g', name: 'Аллея у Лебяжьей канавки', ids: [40, 48, 51, 58] },
   { key: 'h', name: 'Аллея у Лебяжьей канавки, юг', ids: [15, 17, 18, 21, 22, 23, 28, 29, 30, 33, 34] },
-  { key: 'i', name: 'Восточная часть сада, юг', ids: [4, 5, 8, 9, 11, 12, 14, 16] },
+  { key: 'i', name: 'Восточная часть сада, юг', ids: [4, 5, 8, 9, 11, 12, 16] },
   { key: 'j', name: 'У Летнего дворца', ids: [68, 69, 73, 75, 83, 84, 90] },
-  { key: 'k', name: 'Аллея у ограды, к Летнему дворцу', ids: [66, 67, 74, 76, 81, 82, 87] },
+  { key: 'k', name: 'Аллея у ограды, к Летнему дворцу', ids: [66, 67, 74, 76, 81, 82] },
   { key: 'l', name: 'Главная аллея, южная часть', ids: [6, 7, 10, 13, 19, 20, 24, 25] },
+];
+
+/** A bust with `sculpt: '<name>'` in specs.js: that line is all it takes, the bust leaves its alley and gets a group of its own here (and wants its model file `summer-garden-statues-<name>.js`). */
+const ownModel = (i) => SPECS[i].k === 'b' && Boolean(SPECS[i].sculpt);
+
+/** The statue models: key, name, the dossier indices they draw; one file `summer-garden-statues-<key>.js` each. An alley whose last bust got a model of its own is gone from the list, and its file with it. */
+export const GROUPS = [
+  ...ALLEYS.map((g) => ({ ...g, ids: g.ids.filter((i) => !ownModel(i)) })).filter((g) => g.ids.length),
+  ...STATUE_INFO.map((r, i) => i).filter(ownModel).map((i) => ({ key: SPECS[i].sculpt, name: STATUE_INFO[i].name, ids: [i] })),
 ];
 
 /* -------------------------------------------------------------------------------------------- season */
@@ -107,6 +115,7 @@ export function mats(k) {
     graniteBrown: k.mat(K.stone, '#6E4E46'),
     granitePink: k.mat(K.polished, '#9A7A70'),
     graniteGrey: k.mat(K.polished, '#8E8B87'),
+    cut: k.mat(K.marble, '#B9B2A6'),
     iron: k.mat(K.iron, '#2A2C2B'),
     leaf: ['#4A6B34', '#5D8040', '#3A562C'].map((c) => k.mat(K.flat, c)),
     petal: k.mat(K.flat, '#D9628F'),
@@ -265,12 +274,80 @@ function ownPlinth(g, kind, w) {
   return h;
 }
 
+/** Height of the block a bust stands on, and of the socle between the two. */
+const BLOCK = { pillar: 1.6, granite: 1.4, block: 1.0 };
+const socleOf = (s) => (s.socle === false ? 0 : s.socle ? (s.socle.h ?? SOCLE.h) : 0.3);
+/** Height of the top of a pedestal of any kind. */
+const topOf = (s) => (s.k === 'b' ? BLOCK[s.ped] + socleOf(s) : s.ped[1]);
+
+/** The socle of a sculpted bust as measured on its photograph, the name cut into the plinth. */
+function socle(g, m, o) {
+  const S = { ...SOCLE, ...o }, { pos, nrm, idx } = socleMesh(S, g.near ? 5 : g.mid ? 2 : 0), first = g.nv;
+  g.push().at(0, S.h, 0);
+  for (let i = 0; i < pos.length; i += 3) g.vert(pos[i], pos[i + 1], pos[i + 2], nrm[i], nrm[i + 1], nrm[i + 2]);
+  for (let i = 0; i < idx.length; i += 3) g.tri(first + idx[i], first + idx[i + 1], first + idx[i + 2]);
+  g.pop();
+  // Roman capitals across the plinth: the dirt of the years stands in the cuts
+  if (g.near && S.text) g.text({ text: S.text, h: S.h * S.plinth * 0.6, w: S.w * 0.94, x: 0, y: S.h * S.plinth * 0.2, z: S.w / 2 - 0.0112, mat: m.cut, align: 'center', font: 'serif' });
+}
+
+/** One flute of a pillar in the plane z = 0: a half round channel `r` wide to each side of `x` from `y0` to `y1`, closed by a round end above and below; returns its outline for the hole in the face. */
+function flute(g, x, y0, y1, r, deep) {
+  const n = 6, P = Array.from({ length: n + 1 }, (_, i) => { const a = (i / n) * Math.PI, c = -Math.cos(a), s = Math.sin(a); return [x + c * r, s * r, -s * deep]; });
+  for (let i = 0; i < n; i++) {
+    const [a, u, p] = P[i], [b, v, q] = P[i + 1];
+    g.quad([a, y0, p], [b, y0, q], [b, y1, q], [a, y1, p]);
+    g.quad([a, y1, p], [b, y1, q], [b, y1 + v, 0], [a, y1 + u, 0]);
+    g.quad([a, y0 - u, 0], [b, y0 - v, 0], [b, y0, q], [a, y0, p]);
+  }
+  return [...P.map(([a, u]) => [a, y1 + u, 0]).reverse(), ...P.map(([a, u]) => [a, y0 - u, 0])];
+}
+
+/** The pillar of ЛС-17 as the museum photographs show it: a slender white shaft with two flutes at each corner of every face, a moulded capital, a grey-veined slab in two steps. */
+function flutedPillar(g, m, H) {
+  const a = 0.132, y1 = H - 0.17;
+  g.mat(m.die).flood(0.5);
+  if (g.far) {
+    g.box({ w: 2 * a, d: 2 * a, h: y1 });
+    g.box({ w: 0.34, d: 0.34, h: H - y1, y: y1 });
+    return;
+  }
+  if (!g.near) {
+    g.box({ w: 0.34, d: 0.34, h: 0.12 });
+    g.box({ w: 2 * a, d: 2 * a, h: y1 - 0.12, y: 0.12 });
+    g.box({ w: 0.34, d: 0.34, h: 0.12, y: y1 });
+    g.box({ w: 0.25, d: 0.25, h: 0.05, y: H - 0.05 });
+    return;
+  }
+  sq(g, [[0.17, 0], [0.17, 0.08], [0.16, 0.09], [0.155, 0.11], [a + 0.006, 0.125], [a, 0.14]]);
+  for (let f = 0; f < 4; f++) {
+    g.push().rotY(f * 90).at(0, 0, a);
+    const holes = [-0.104, -0.064, 0.064, 0.104].map((x) => flute(g, x, 0.23, y1 - 0.07, 0.0145, 0.012));
+    g.face([[-a, 0.14, 0], [a, 0.14, 0], [a, y1, 0], [-a, y1, 0]], { holes });
+    g.pop();
+  }
+  sq(g, [[a, y1], [a + 0.012, y1 + 0.004], [a + 0.012, y1 + 0.012], [a + 0.004, y1 + 0.018], [a + 0.01, y1 + 0.036], [a + 0.022, y1 + 0.046], [a + 0.026, y1 + 0.056], [0.168, y1 + 0.056], [0.168, H - 0.052], [0.165, H - 0.047], [0.126, H - 0.045], [0.124, H - 0.002], [0.121, H], [0, H]]);
+}
+
+/**
+ * The top of a granite block under a measured socle, in the kinds the museum photographs show (`cap` of the spec, else by turns): a cap with a round edge over a narrower die, the same with a step on it, a slab sloped off on all sides.
+ * The cap is 1.35 to 1.5 times as wide as the plinth on it: a wider block makes the bust a toy on a table.
+ */
+const CAPS = {
+  roll: (a, H) => [[a - 0.03, H - 0.17], [a - 0.018, H - 0.155], [a - 0.012, H - 0.125], [a - 0.002, H - 0.115], [a, H - 0.08], [a, H - 0.05], [a - 0.004, H - 0.03], [a - 0.014, H - 0.012], [a - 0.032, H], [0, H]],
+  step: (a, H) => [[a - 0.032, H - 0.2], [a - 0.022, H - 0.175], [a - 0.006, H - 0.16], [a, H - 0.15], [a, H - 0.115], [a - 0.005, H - 0.105], [a - 0.034, H - 0.09], [a - 0.034, H - 0.012], [a - 0.044, H], [0, H]],
+  slope: (a, H) => [[a - 0.012, H - 0.2], [a, H - 0.185], [a, H - 0.07], [a - 0.006, H - 0.058], [a - 0.045, H - 0.004], [a - 0.05, H], [0, H]],
+};
+
 /** A bust's pedestal: a granite block or a tall white pillar, then the white waisted socle; returns the top. */
-function bustPedestal(g, m, type, i) {
+function bustPedestal(g, m, type, i, s = {}) {
   let top;
-  if (type === 'pillar') {
+  if (type === 'pillar' && s.flutes) {
+    flutedPillar(g, m, BLOCK.pillar);
+    top = BLOCK.pillar;
+  } else if (type === 'pillar') {
     g.mat(m.die).flood(0.5);
-    const H = 1.6, w = 0.5;
+    const H = BLOCK.pillar, w = 0.5;
     if (g.near) {
       sq(g, [[w / 2 + 0.07, 0], [w / 2 + 0.07, 0.1], [w / 2 + 0.03, 0.16], [w / 2, 0.2], [w / 2, H - 0.18], [w / 2 + 0.04, H - 0.13], [w / 2 + 0.07, H - 0.05], [w / 2 + 0.07, H], [0, H]]);
       // the sunk panel on each face: a raised frame
@@ -287,16 +364,31 @@ function bustPedestal(g, m, type, i) {
     }
     top = H;
   } else {
-    const H = type === 'granite' ? 1.4 : 1.0;
+    const H = BLOCK[type];
     g.mat(type === 'granite' ? m.granitePink : i % 3 === 1 ? m.graniteGrey : m.granitePink).flood(0.5);
-    const w = type === 'granite' ? 0.58 : 0.52;
-    if (g.near) sq(g, [[w / 2 + 0.05, 0], [w / 2 + 0.05, 0.08], [w / 2, 0.11], [w / 2, H - 0.08], [w / 2 + 0.04, H - 0.04], [w / 2 + 0.04, H], [0, H]]);
+    // under a measured socle the block goes with its plinth
+    const w = type === 'granite' ? 0.58 : 0.52, kind = s.cap || Object.keys(CAPS)[i % 3], a = s.socle ? s.socle.w * (kind === 'slope' ? 0.675 : 0.74) : 0;
+    if (a && g.near) {
+      const cap = CAPS[kind](a, H), d = cap[0][0];
+      sq(g, [[a, 0], [a, 0.09], [a - 0.01, 0.105], [d, 0.125], ...cap]);
+    } else if (a) {
+      const d = CAPS[kind](a, H)[0][0];
+      if (g.mid) g.box({ w: 2 * a, d: 2 * a, h: 0.1 });
+      g.box({ w: 2 * d, d: 2 * d, h: H - (g.mid ? 0.25 : 0), y: g.mid ? 0.1 : 0 });
+      if (g.mid) g.box({ w: 2 * a, d: 2 * a, h: 0.15, y: H - 0.15 });
+    } else if (g.near) sq(g, [[w / 2 + 0.05, 0], [w / 2 + 0.05, 0.08], [w / 2, 0.11], [w / 2, H - 0.08], [w / 2 + 0.04, H - 0.04], [w / 2 + 0.04, H], [0, H]]);
     else g.box({ w: w + 0.06, d: w + 0.06, h: H });
     top = H;
   }
   // the white waisted socle (a copy of the original)
+  if (s.socle === false) return top;
   g.mat(m.marble).flood(0.6);
   g.push().at(0, top, 0);
+  if (s.socle) {
+    socle(g, m, s.socle);
+    g.pop();
+    return top + socleOf(s);
+  }
   if (g.near) sq(g, [[0.2, 0], [0.2, 0.06], [0.185, 0.08], [0.16, 0.1], [0.13, 0.15], [0.125, 0.2], [0.14, 0.23], [0.17, 0.25], [0.17, 0.3], [0, 0.3]]);
   else g.box({ w: 0.36, d: 0.36, h: 0.3 });
   g.pop();
@@ -415,12 +507,16 @@ function statue(g, m, s, i, env, far) {
   g.pop();
 }
 
-/** A bust on its pedestal (and two-faced Janus). */
-function bustOf(g, m, s, i) {
-  const top = bustPedestal(g, m, s.ped, i);
+/** A bust on its pedestal: the sculpt when it is there (`far`: its far level, in the code), else the kit's (and two-faced Janus). */
+function bustOf(g, m, s, i, env, far) {
+  const top = bustPedestal(g, m, s.ped, i, s);
   g.mat(m.marble).flood(0.75);
   const H = s.h / 0.36;
   g.push().at(0, top, 0);
+  if (s.sculpt && drawSculpt(g, env, s.sculpt, { far, height: s.h })) {
+    g.pop();
+    return;
+  }
   if (g.far) {
     kitBust(g, { h: s.h, socle: 0 });
     g.pop();
@@ -705,7 +801,7 @@ function caseOf(s, i) {
 
 /** Height of the case of a position. */
 function caseHeight(s) {
-  if (s.k === 'b') return (s.ped === 'pillar' ? 1.6 : s.ped === 'granite' ? 1.4 : 1.0) + 0.3 + s.h + 0.1;
+  if (s.k === 'b') return topOf(s) + s.h + 0.1;
   if (s.k === 'v') return VASE_BLOCK + 1.7;
   return s.ped[1] + (s.k === 'g' ? 2.1 : s.h) + 0.14;
 }
@@ -744,7 +840,7 @@ function position(g, m, i, winter, env, far) {
   const s = SPECS[i];
   if (!s) return;
   if (winter) return winterCase(g, m, s, i);
-  if (s.k === 'b') bustOf(g, m, s, i);
+  if (s.k === 'b') bustOf(g, m, s, i, env, s.sculpt && far ? far[s.sculpt] : undefined);
   else if (s.k === 'v') vaseOf(g, m, s, env);
   else if (s.k === 'g') group(g, m, s, i);
   else statue(g, m, s, i, env, s.sculpt && far ? far[s.sculpt] : undefined);
@@ -755,6 +851,8 @@ function position(g, m, i, winter, env, far) {
  * triangles to a pixel and the marble sparkles; at 45 m the figure is 30 pixels tall.
  */
 const SCULPT_RANGE = { nearTo: 11, midTo: 45 };
+/** The same for a bust: its 32 000 triangles lie on a third of the surface of a statue, and three quarters of a metre are 30 pixels at 20 m. */
+const BUST_RANGE = { nearTo: 8, midTo: 20 };
 
 /** Width and depth (m) of what stands on the ground at a position: the pedestal, or the winter case if wider. */
 function footprintOf(i) {
@@ -774,6 +872,7 @@ function footprintOf(i) {
  */
 export function statueModel(key, far) {
   const grp = GROUPS.find((q) => q.key === key);
+  if (!grp) throw new Error(`no statues in the group "${key}": sculpt: '${key}' is missing in specs.js, or all busts of this alley have models of their own and summer-garden-statues-${key}.js must go`);
   const sculpted = grp.ids.map((i) => SPECS[i].sculpt).filter(Boolean);
   const recs = grp.ids.map((i) => STATUE_INFO[i]);
   let cx = 0, cz = 0;
@@ -796,9 +895,9 @@ export function statueModel(key, far) {
     ground: 'curb',
     radius: Math.ceil(radius + 2),
     // with the winter case over it; the other groups hold some high ones
-    height: sculpted.length ? Math.max(...grp.ids.map((i) => SPECS[i].ped[1] + SPECS[i].h)) + 0.2 : 4.2,
+    height: sculpted.length ? Math.max(...grp.ids.map((i) => topOf(SPECS[i]) + SPECS[i].h)) + 0.2 : 4.2,
     // where a single marble needs its dense level and where it is a silhouette (src/world/landmarks.js, rule 4)
-    ...(sculpted.length ? SCULPT_RANGE : null),
+    ...(sculpted.length ? (grp.ids.every((i) => SPECS[i].k === 'b') ? BUST_RANGE : SCULPT_RANGE) : null),
     clear: recs.map((r) => ({ x: r.x - cx, z: r.z - cz, r: 1.2, props: true, barriers: false })),
     // where each statue stands and which way it looks: the trellis walls of the garden make a niche round its
     // pedestal (or its winter case), open to the alley (ctx.world.landmarks.anchors('statue'), vegetation)
@@ -838,7 +937,7 @@ export function statueModel(key, far) {
         const r = STATUE_INFO[i];
         const s = SPECS[i] || {};
         const x = r.x - cx, z = r.z - cz;
-        if (s.k === 'b') c.box({ x, z, w: 0.66, d: 0.66, y0: 0, y1: (s.ped === 'pillar' ? 1.9 : s.ped === 'granite' ? 1.7 : 1.3) + (s.h || 0.7) });
+        if (s.k === 'b') c.box({ x, z, w: 0.66, d: 0.66, y0: 0, y1: topOf(s) + (s.h || 0.7) });
         else if (s.k === 'v') c.box({ x, z, w: 0.92, d: 0.92, y0: 0, y1: 2 });
         else if (s.k === 'g') c.box({ x, z, w: 1.5, d: 1.1, deg: YAW[i], y0: 0, y1: (s.ped ? s.ped[1] : 0.6) + 2.0 });
         else {

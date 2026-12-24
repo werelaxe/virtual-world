@@ -11,6 +11,7 @@ import { QueryStore } from '../src/world/query.js';
 import { Collision } from '../src/world/collision.js';
 import { isReplaced } from '../src/world/landmark/replace.js';
 import system, { seasonKey } from '../src/world/landmarks.js';
+import { GROUPS } from '../src/cities/spb/landmarks/summer-garden/statuary.js';
 
 const CITY = { id: 'spb', origin: { lat: 59.93903, lon: 30.31577 }, curbHeight: 0.15, waterLevel: -2.6, tileSize: 250 };
 
@@ -361,7 +362,7 @@ describe('landmarks system', () => {
     expect(seasonKey(null, 180)).toBe(-1);
     const api = ctx.world.landmarks;
     const seasonal = api.ids.filter((id) => api.get(id).meta.seasons);
-    expect(seasonal.filter((id) => id.startsWith('summer-garden-statues-'))).toHaveLength(21);
+    expect(seasonal.filter((id) => id.startsWith('summer-garden-statues-')).sort()).toEqual(GROUPS.map((g) => `summer-garden-statues-${g.key}`).sort());
     expect(seasonal).toContain('summer-garden-statues-ceres');
     moveCamera(ctx, 0, 1.7, 5000); // far away: the far levels only
     await settle(ctx);

@@ -31,6 +31,8 @@
  *             surface turns and lie along an edge, not across it: with the same number of them an eyelid stays a line and a lap of
  *             cloth keeps its lip, while a plane gets few. Regions and blocks are then thinned each in a frame of its own (`cutLocal`). For a clean, dense source; the noise of a rough one would be kept too
  *   bounce    share of the light the stone throws back into its folds (0.75, white marble; bronze 0.3)
+ *   even      true: a corner of mid that looks away from the triangles it holds (the bottom of a cut beside a strap, the edge of a thin sheet) is turned towards them: without it one such
+ *             corner paints a black triangle over a bright breast (the busts of the Summer Garden)
  *   smooth    true: near and lite with even triangles and with normals fitted to the dense surface: for a group so large that
  *             its triangles are wider than its folds (a horse and rider), whose flanks would look like crumpled paper otherwise
  *
@@ -599,6 +601,20 @@ function average(m, idx) {
   return o;
 }
 
+/** `even` recipes, mid: normals that look away from the faces round their corner (weighted by area) are turned until they are within about 45 degrees of them. */
+function lean(o, idx) {
+  const n = o.pos.length / 3, face = new Float64Array(n * 3);
+  for (let i = 0; i < idx.length; i += 3) { const c = cross(o.pos, idx[i], idx[i + 1], idx[i + 2]); for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) face[idx[i + k] * 3 + j] += c[j]; }
+  const nrm = o.nrm.slice();
+  for (let v = 0; v < n; v++) {
+    const l = Math.hypot(face[v * 3], face[v * 3 + 1], face[v * 3 + 2]); if (l < 1e-12) continue;
+    const f = [0, 1, 2].map((k) => face[v * 3 + k] / l), dot = f[0] * nrm[v * 3] + f[1] * nrm[v * 3 + 1] + f[2] * nrm[v * 3 + 2]; if (dot > 0.7) continue;
+    const t = 0.7 - dot, q = f.map((c, k) => nrm[v * 3 + k] + c * t * 1.6), m = Math.hypot(...q); if (m < 1e-6) continue;
+    for (let k = 0; k < 3; k++) nrm[v * 3 + k] = q[k] / m;
+  }
+  return { ...o, nrm };
+}
+
 /**
  * Attributes of the thinned surface fitted to the dense one (`smooth` recipes, near and lite): the normals and the shade the
  * triangles interpolate shall come as near as they can to those of the dense vertices that lie on them (least squares). A mean
@@ -885,7 +901,7 @@ for (const level of only) {
   if (!(levels[level] > 0)) fail(`no such level: ${level}`);
   const from = level === 'far' ? whole : mesh;
   const { idx, note } = thin(from, level);
-  const src = level === 'mid' || level === 'far' ? average(from, idx) : recipe.smooth ? fitted(from, idx) : recipe.folds > 0 ? deepen(from, idx, recipe.folds) : from;
+  const src = level === 'mid' && recipe.even ? lean(average(from, idx), idx) : level === 'mid' || level === 'far' ? average(from, idx) : recipe.smooth ? fitted(from, idx) : recipe.folds > 0 ? deepen(from, idx, recipe.folds) : from;
   const small = arrange(src, idx);
   const plain = encodeSculpt({ ...small, step: level === 'far' ? 0.0005 : level === 'mid' ? 0.0002 : 0.0001 });
   const back = decodeSculpt(plain);

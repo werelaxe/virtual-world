@@ -13,7 +13,10 @@
  * `sculpts/`: they replace the figure, its dress, attributes and slab, but not the pedestal; the rest of the spec is
  * the kit figure drawn when a file cannot be had).
  * Bust (`k: 'b'`): `h`, `f`, `hair`, `beard`, `hd`, `head`, `chest` (carving.chestItem list), `drape` ('L' |
- * 'R'), `clothed` (true | 'coat'), `look`, `bow`, `sx` (breadth), `ped` ('block' | 'pillar' | 'granite').
+ * 'R'), `clothed` (true | 'coat'), `look`, `bow`, `sx` (breadth), `ped` ('block' | 'pillar' | 'granite'), `sculpt` as for a statue
+ * (the cut-off breast and the head, without the socle), `socle` (socle.js: the white waisted socle measured on the museum photograph,
+ * `text` the name cut into its plinth; false: the bust stands on the block itself; left out: the kit's socle), `cap` the top of the granite block under a measured
+ * socle ('roll' | 'step' | 'slope', statuary.js CAPS; left out: by turns), `flutes` the slender fluted pillar with a stepped slab.
  * Group (`k: 'g'`) and vase (`k: 'v'`): drawn by their own functions in statuary.js.
  *
  * The dossier's arm angles (`raise`, `fwd` 0 = out to the side .. 90 = forward .. more = across the body,
@@ -70,7 +73,7 @@ export const SPECS = {
   11: { k: 'v', ped: ['vase', 0.9] },
   12: { k: 'b', h: 0.63, hair: 'curls', head: ['wig'], chest: ['jabot'], clothed: true, drape: 'L', ped: 'block' },
   13: { k: 'b', h: 0.76, hair: 'long', hd: 'wreath', head: ['rays'], drape: 'L', ped: 'block' },
-  14: { k: 'b', h: 0.76, hair: 'curls', hd: 'wreath', drape: 'R', look: 40, bow: -15, ped: 'block' },
+  14: { k: 'b', sculpt: 'laurel', socle: { h: 0.2, w: 0.254, plinth: 0.27, cap: 0.77, waist: 0.55 }, cap: 'roll', h: 0.76, hair: 'curls', hd: 'wreath', drape: 'R', look: 40, bow: -15, ped: 'block' },
   15: { k: 'b', f: 1, h: 0.685, hair: 'curls', chest: ['necklace'], drape: 'L', look: -10, ped: 'block' },
   16: { k: 'b', f: 1, h: 0.72, hair: 'curls', head: ['topknot'], drape: 'L', clothed: true, ped: 'block' },
   // ----------------------------------------------------------------------------- the east alley, the south end
@@ -112,7 +115,7 @@ export const SPECS = {
     place: [['globe', -1]], support: { type: 'stump', at: [-0.1, -0.09], h: 0.34 }, ped: ['carved', 0.9], carve: 'rosette' },
   36: { k: 's', f: 1, h: 1.98, sculpt: 'sincerity', pl: 'sq', robe: 'none', mantle: { over: 'L', hem: 0.08 }, hair: 'curls',
     pose: { ...W('R'), armR: A(20, 60, 120), armL: A(10, 10, 5), ...head(20, 10) }, holdR: 'sceptre', place: [['lion', 1, { at: [0.115, -0.05], h: 0.36 }]], ped: ['carved', 0.9], carve: 'rosette' },
-  37: { k: 'b', f: 1, h: 0.74, hair: 'bun', head: ['topknot'], drape: 'L', look: -25, ped: 'block' },
+  37: { k: 'b', sculpt: 'camilla', socle: { h: 0.21, w: 0.224, plinth: 0.25, cap: 0.74, waist: 0.48, text: 'CAMILLA' }, cap: 'step', f: 1, h: 0.74, hair: 'bun', head: ['topknot'], drape: 'L', look: -25, ped: 'block' },
   38: { k: 'b', f: 1, h: 0.76, hair: 'curls', head: ['topknot'], chest: ['sun'], drape: 'R', look: 20, bow: 10, ped: 'block' },
   39: { k: 'g', ped: ['drum', 0.5] },
   40: { k: 'b', f: 1, h: 0.7, hair: 'bun', head: ['flower'], drape: 'R', clothed: true, look: 25, ped: 'block' },
@@ -129,8 +132,8 @@ export const SPECS = {
     pose: { ...W('L'), armR: { to: [-0.075, 0.55, 0.1], pole: [-0.45, -0.8, -0.3], hand: 'hold' }, armL: breast('L'), ...head(-25, 12) }, holdR: 'sickle', itemR: ['flowersUp'], ped: ['carved', 0.9], carve: 'garland', seed: 3 },
   44: { k: 'b', h: 0.72, hair: 'short', beard: 'long', head: ['beret'], clothed: 'coat', drape: 'L', ped: 'pillar' },
   45: { k: 'b', f: 1, h: 0.75, hair: 'bun', head: ['topknot'], drape: 'R', look: 20, ped: 'block' },
-  46: { k: 'b', h: 0.745, hair: 'curls', beard: 'short', head: ['beret'], drape: 'L', clothed: true, bow: 5, ped: 'pillar' },
-  47: { k: 'b', h: 0.715, hair: 'bald', drape: 'R', look: 15, bow: -20, sx: 0.94, ped: 'pillar' },
+  46: { k: 'b', h: 0.745, hair: 'curls', beard: 'short', head: ['beret'], drape: 'L', clothed: true, bow: 5, ped: 'pillar', sculpt: 'irony', socle: false, flutes: true },
+  47: { k: 'b', sculpt: 'suffering', socle: false, h: 0.715, hair: 'bald', drape: 'R', look: 15, bow: -20, sx: 0.94, ped: 'pillar', flutes: true },
   48: { k: 's', f: 1, h: 2.05, pl: 'sq', robe: 'none', mantle: sash('R', { top: 0.54, slant: -0.04, lo: 0.15, hi: 0.44, at: 1.4 }), fall: { side: 'R', x: 0.0, w: 0.16, from: 0.34 }, cloak: { style: 'shoulder', side: 'R', to: 0.45 }, hair: 'bun', sandals: true,
     pose: { ...W('L'), armR: A(20, 10, 20), armL: { to: [0.2, 0.8, 0.06], pole: [0.8, -0.8, -0.1], hand: 'hold' }, ...head(-30, 8) }, holdL: { type: 'garland', to: [0.13, 0.5, 0.08] }, place: [['post', -1]], ped: ['die', 1.2] },
   // Flora: the right hand lifts the skirt at the hip with the flowers heaped in its fold, the left holds a small
@@ -191,7 +194,7 @@ export const SPECS = {
   86: { k: 's', h: 1.97, pl: 'sq', robe: 'none', belt: { y: 0.5, leafy: true, r: 0.009 }, chlamys: true, hair: 'short',
     pose: { legR: [0, 0, 3], legL: [8, 22, 13], weight: 'R', armR: akimbo('R'), armL: A(10, 10, 20), ...head(20, 20) }, itemL: ['drape', { at: 0.35, drop: 0.3 }],
     place: [['trunk', -1, { at: [-0.15, -0.06], h: 0.36 }]], ped: ['low', 0.6] },
-  87: { k: 'b', h: 0.765, hair: 'short', drape: 'L', clothed: true, ped: 'block' },
+  87: { k: 'b', sculpt: 'trajan', socle: { h: 0.25, w: 0.262, plinth: 0.22, cap: 0.72, waist: 0.53, text: 'TRAIANO' }, cap: 'slope', h: 0.765, hair: 'short', drape: 'L', clothed: true, ped: 'block' },
   88: { k: 's', f: 1, h: 1.93, pl: 'sq', robe: 'none', mantle: sash('R', { top: 0.53, slant: 0.03, lo: 0.24, hi: 0.45, at: 1.4 }), fall: { side: 'R', x: 0.0 }, hair: 'bun',
     pose: { legL: [0, 0, 3], legR: [10, 22, -6], weight: 'L', armR: { to: [0.03, 0.675, 0.135], pole: [-0.8, -0.6, -0.1], hand: 'hold' }, armL: { to: [0.075, 0.742, 0.115], pole: [1, -0.2, -0.3], hand: 'open' }, ...head(35, 20) }, holdR: { type: 'wreath', r: 0.05 },
     place: [['obelisk', 1, { h: 0.53, at: [0.165, 0.02] }]], ped: ['die', 1.2] },

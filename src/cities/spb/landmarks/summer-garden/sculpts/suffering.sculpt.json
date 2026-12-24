@@ -1,0 +1,88 @@
+{
+  "name": "suffering",
+  "title": "«Старик» («Страдание», ЛС-17), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/suffering.js. node scripts/garden-statues/bust.mjs suffering --final=suffering.vws, then node scripts/pack-statue.mjs <this file> --source=suffering.vws",
+  "height": 0.712,
+  "floor": 0.25,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [0.0029, 0.5801, 0.1544, 0.0779, 0.6289, 0.1915],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0656, 0.5703, 0.1144, -0.0161, 0.6138, 0.1618],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [-0.0371, 0.4769, 0.1682, 0.0325, 0.5327, 0.2197],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [-0.0423, 0.5437, 0.1651, 0.0133, 0.6179, 0.2249],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.072, 0.5816, 0.1002, 0.0867, 0.6465, 0.1952],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.0466, 0.4508, 0.1493, 0.05, 0.5701, 0.2141],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0516, 0.4224, 0.1393, 0.0562, 0.5198, 0.2178],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.0784, 0.48, 0.085, 0.1046, 0.6124, 0.2179],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "left-ear",
+      "box": [0.0962, 0.5262, 0.0525, 0.1671, 0.6385, 0.1599],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.0872, 0.5127, -0.0295, -0.0163, 0.625, 0.078],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "ribs",
+      "box": [-0.13, 0.1, 0.05, 0.15, 0.4, 0.27],
+      "tris": { "near": 2600, "lite": 1100, "mid": 300 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.0816, 0.6246, 0.0285, 0.1147, 0.745, 0.1807],
+      "tris": { "near": 500, "lite": 210, "mid": 50 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.0526, 0.4866, -0.0864, 0.186, 0.7695, 0.0865],
+      "tris": { "near": 1500, "lite": 630, "mid": 173 }
+    }
+  ],
+  "levels": {
+    "near": 32000,
+    "lite": 14000,
+    "mid": 4500,
+    "far": 160
+  }
+}

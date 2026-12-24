@@ -1,0 +1,93 @@
+{
+  "name": "camilla",
+  "title": "Камилла (ЛС-33), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/camilla.js. node scripts/garden-statues/bust.mjs camilla --final=camilla.vws, then node scripts/pack-statue.mjs <this file> --source=camilla.vws",
+  "height": 0.738,
+  "floor": 0.083,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [-0.064, 0.53, 0.0441, -0.0119, 0.5633, 0.0629],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.1022, 0.5278, -0.0159, -0.0778, 0.5605, 0.0354],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [-0.0915, 0.4699, 0.0161, -0.0416, 0.497, 0.0618],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [-0.0941, 0.5029, 0.0285, -0.0558, 0.5593, 0.0684],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.1085, 0.5407, -0.0238, -0.0045, 0.5792, 0.0737],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.0968, 0.4615, 0.0048, -0.0304, 0.5138, 0.0659],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0993, 0.45, 0.0009, -0.0266, 0.4929, 0.0683],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.1075, 0.4763, -0.0389, 0.0105, 0.5506, 0.0698],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "left-ear",
+      "box": [0.0114, 0.5146, -0.0078, 0.0661, 0.589, 0.0536],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.0988, 0.5091, -0.1006, -0.0441, 0.5835, -0.0392],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "breast",
+      "box": [0.03, 0.18, 0.04, 0.19, 0.33, 0.2],
+      "tris": { "near": 1000, "lite": 420, "mid": 110 }
+    },
+    {
+      "name": "lace",
+      "box": [-0.11, 0.18, 0.04, 0.19, 0.3, 0.2],
+      "tris": { "near": 2200, "lite": 800, "mid": 160 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.1161, 0.5834, -0.0542, 0.021, 0.6546, 0.076],
+      "tris": { "near": 1900, "lite": 798, "mid": 190 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.0603, 0.5025, -0.1277, 0.0921, 0.681, 0.018],
+      "tris": { "near": 5000, "lite": 2100, "mid": 575 }
+    }
+  ],
+  "levels": {
+    "near": 32000,
+    "lite": 14000,
+    "mid": 4500,
+    "far": 160
+  }
+}

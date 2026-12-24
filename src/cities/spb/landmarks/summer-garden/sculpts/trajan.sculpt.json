@@ -1,0 +1,88 @@
+{
+  "name": "trajan",
+  "title": "Траян (ЛС-7), бюст",
+  "source": "Clay in code, made for this project: scripts/garden-statues/statues/trajan.js. node scripts/garden-statues/bust.mjs trajan --final=trajan.vws, then node scripts/pack-statue.mjs <this file> --source=trajan.vws",
+  "height": 0.773,
+  "floor": 0.094,
+  "folds": 1,
+  "even": true,
+  "fine": [
+    "left-eye",
+    "right-eye",
+    "lips"
+  ],
+  "crisp": 0.06,
+  "regions": [
+    {
+      "name": "left-eye",
+      "box": [-0.0377, 0.6141, -0.0199, 0.0267, 0.6533, 0.0068],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "right-eye",
+      "box": [-0.0982, 0.6108, -0.0685, -0.053, 0.6468, -0.0152],
+      "tris": { "near": 1500, "lite": 950, "mid": 120 }
+    },
+    {
+      "name": "lips",
+      "box": [-0.0724, 0.5451, -0.0377, -0.0079, 0.5732, 0.0144],
+      "tris": { "near": 1600, "lite": 900, "mid": 140 }
+    },
+    {
+      "name": "nose",
+      "box": [-0.0722, 0.5799, -0.0229, -0.0268, 0.644, 0.025],
+      "tris": { "near": 1700, "lite": 850, "mid": 170 }
+    },
+    {
+      "name": "brow",
+      "box": [-0.1055, 0.6248, -0.079, 0.0358, 0.672, 0.0176],
+      "tris": { "near": 1300, "lite": 600, "mid": 100 }
+    },
+    {
+      "name": "mouth",
+      "box": [-0.0817, 0.53, -0.0556, 0.0098, 0.6023, 0.0144],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "chin",
+      "box": [-0.0853, 0.5094, -0.0597, 0.0145, 0.5679, 0.0164],
+      "tris": { "near": 900, "lite": 400, "mid": 80 }
+    },
+    {
+      "name": "cheeks",
+      "box": [-0.1129, 0.5454, -0.0959, 0.053, 0.6375, 0.018],
+      "tris": { "near": 1100, "lite": 480, "mid": 90 }
+    },
+    {
+      "name": "left-ear",
+      "box": [0.0492, 0.5847, -0.0998, 0.1074, 0.6738, -0.0246],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "right-ear",
+      "box": [-0.1002, 0.5775, -0.185, -0.042, 0.6665, -0.1097],
+      "tris": { "near": 1200, "lite": 500, "mid": 80 }
+    },
+    {
+      "name": "tunic",
+      "box": [-0.1, 0.3, -0.03, 0.12, 0.42, 0.17],
+      "tris": { "near": 1900, "lite": 800, "mid": 160 }
+    },
+    {
+      "name": "fringe",
+      "box": [-0.1095, 0.6663, -0.1285, 0.058, 0.7518, 0.0128],
+      "tris": { "near": 2800, "lite": 1176, "mid": 280 }
+    },
+    {
+      "name": "hair",
+      "box": [-0.063, 0.5696, -0.2265, 0.1329, 0.7833, -0.0521],
+      "tris": { "near": 4600, "lite": 1932, "mid": 529 }
+    }
+  ],
+  "levels": {
+    "near": 32000,
+    "lite": 14000,
+    "mid": 4500,
+    "far": 160
+  }
+}
