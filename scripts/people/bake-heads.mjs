@@ -12,8 +12,8 @@ import { master } from './head/master.js';
 import { subdivide, through, triangles, normals } from './head/net.js';
 import { earNet, setEar } from './head/ear.js';
 import { PERSONS, bend } from './head/persons.js';
-import { picture } from '../garden-statues/trial/head-b/lib/look.js';
-import { view, strip, stack } from '../garden-statues/trial/head-b/lib/tools.js';
+import { picture } from './head/look.js';
+import { view, strip, stack } from './head/tools.js';
 import { writePNG } from '../horse-tamers/lib/png.js';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); return [m[1], m[2] ?? true]; }));
