@@ -1358,9 +1358,19 @@ function headShell(b, lod, o) {
     r: HR,
     ...(lod === 0 ? { su: SEGS[0].head, rows: SHELL_ROWS0, warp: 0.55 } : headGrid(lod)),
     deform: (p, n, u, v) => {
-      headDeform(p, n, u, v);
-      if (o.fit) o.fit(p);
-      const t = o.thick(u, v, lerpTab(o.line, front(u)) - v);
+      // (a hat of the close heads ends on its line, not at the steps of the net: corners past it are drawn up to it)
+      const line = lerpTab(o.line, front(u));
+      const past = !!o.fit && v > line;
+      if (past) {
+        const q = headAt(u, line, 0, o.fit);
+        p[0] = q[0];
+        p[1] = q[1];
+        p[2] = q[2];
+      } else {
+        headDeform(p, n, u, v);
+        if (o.fit) o.fit(p);
+      }
+      const t = o.thick(u, past ? line : v, past ? 0 : line - v);
       p[0] += n[0] * t;
       p[1] += n[1] * t;
       p[2] += n[2] * t;
@@ -1782,6 +1792,8 @@ export function hats(b, lod, G, fit) {
   };
   const hoodDeform = (s) => (p, n, u, v) => {
     const back = Math.max(0, Math.sin(u * TAU));
+    // (room for the chin)
+    p[2] -= 0.017 * Math.max(0, -Math.sin(u * TAU)) * gs((v - 0.7) / 0.13);
     // the peak: the crown-back stands up and out
     const pk = back * (1 - sstep(0.12, 0.45, v)) * (1 - sstep(0.0, 0.05, Math.abs(Math.cos(u * TAU)) - 0.75));
     p[1] += 0.012 * pk * s;
@@ -1814,9 +1826,9 @@ export function hats(b, lod, G, fit) {
     });
     // the rolled rim round the face (region ACC: the coat's colour, or fur): a torus along an ellipse in front
     // of the face, its section turned in the plane of the opening (no twisting frame)
-    const n = lod === 0 ? 12 : 8;
+    const n = lod === 0 ? 18 : 8;
     const segs = lod === 0 ? 5 : 3;
-    const rr = 0.0115;
+    const rr = 0.0125;
     b.begin();
     const base = b.count;
     for (let k = 0; k < n; k++) {
@@ -1827,7 +1839,9 @@ export function hats(b, lod, G, fit) {
       const y = faceE.y0 + faceE.ay * 1.03 * sa;
       const ny = (y - HO[1]) / HRr[1];
       const nx = x / HRr[0];
-      const z = HO[2] - HRr[2] * Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny)) + 0.006;
+      const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny));
+      // (it follows the shell out over the chin: hoodDeform)
+      const z = HO[2] - HRr[2] * nz + 0.006 - (0.017 * nz * gs((Math.acos(Math.max(-1, Math.min(1, ny))) / PI - 0.7) / 0.13)) / Math.hypot(nx, nz);
       // outward in the plane of the face, and forward (-z)
       const ox = ca / faceE.ax;
       const oy = sa / faceE.ay;

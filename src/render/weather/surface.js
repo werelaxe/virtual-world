@@ -22,6 +22,7 @@ import { extendMaterial, getExtensions, worldPosExt } from '../../core/shader.js
 import { MAX_LAMPS } from './particles.js';
 import { MAT } from '../../world/roads/surfaces.js';
 import './cover.js'; // registers the vw_weather_cover chunk
+import './snow.js'; // registers the vw_snow chunk
 
 /** Id of the extension on a material. */
 export const WX_EXT_ID = 'vw-weather';
@@ -558,6 +559,7 @@ uniform float uWetness;
 varying vec3 vVwWorldPos;
 varying vec3 vVwWorldNormal;
 #include <vw_noise>
+#include <vw_snow>
 float wxSnowAmt = 0.0;
 float wxWetAmt = 0.0;
 `;
@@ -581,10 +583,9 @@ function genericExtension(v) {
   if (v.snow) color += /* glsl */ `
   float wxCover = uWxState.z * ${f(v.keep)};
   if (wxCover > 0.003 && wxUp > 0.0) {
-    vec2 wxP = vVwWorldPos.xz;
-    float wxN = vwNoise2(wxP * 0.31 + 5.0) * 0.55 + vwNoise2(wxP * 2.7) * 0.3 + vwNoise2(wxP * 11.0) * 0.15;
-    wxSnowAmt = wxUp * smoothstep(0.0, 0.22, min(wxCover, 1.0) * 1.5 - wxN * (1.0 - 0.75 * min(wxCover, 1.0)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.83, 0.88) * (0.95 + 0.07 * wxN), wxSnowAmt);
+    vec2 wxSn = vwSnowOn(vVwWorldPos.xz, wxCover, wxUp); // the rule the landmark models share (snow.js)
+    wxSnowAmt = wxSn.x;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vwSnowColor(wxSn.y), wxSnowAmt);
   }`;
   if (v.wetUp || v.wetWall) {
     color += /* glsl */ `

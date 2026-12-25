@@ -189,22 +189,52 @@ const COLOR = /* glsl */ `
         float yb = vwFbm2(gPl * 0.11 + 5.0);
         float yEarth = smoothstep(0.6, 0.67, yb + (gGrain - 0.5) * 0.08 * gFine);
         vec3 yCol = ${cEarth} * (0.8 + 0.4 * gN2) * (1.0 + (gGrain - 0.5) * 0.5 * gFine);
-        vec2 cq = gPl / vec2(0.16, 0.13);
-        vec2 cfw = fwidth(cq);
-        cq.x += 0.5 * mod(floor(cq.y), 2.0);
-        float cVis = gndCells(cfw);
-        float cStone = smoothstep(0.5, 0.3, length(fract(cq) - 0.5)) * cVis + 0.6 * (1.0 - cVis);
-        float cTone = mix(0.5, vwHash12(floor(cq)), cVis);
-        float yCob = smoothstep(0.7, 0.75, vwNoise2(gPl * 0.09 + 23.0));
-        vec3 cCol = ${cCobble} * (0.75 + 0.5 * cTone);
-        if (yCob > 0.0 && gPk > 0.0) {
-          // close by the cobbles are granite, each its own piece, and round on top
-          cCol *= vwPhoto(${PHOTO.graniteGrey}, gPl, dFdx(gPl), dFdy(gPl), vec2(1.0, 0.0), vwHash22(floor(cq) + 3.0), gPk).col;
-          vec2 cDome = (fract(cq) - 0.5) * (0.9 * cVis * cStone * yCob * gPk);
-          gTl += vec2(dot(cDome, gDir), dot(cDome, gAcr));
+        gCol = mix(gCol, yCol, yEarth);
+        float yR = vwNoise2(gPl * 0.09 + 23.0);
+        if (yR > 0.66) {
+          // field stones set by hand: rows that wander, no two stones of one size or shape. The nearest centre (F1) and the
+          // way to the next one (F2) give the stone and its joint; every row has its own shift
+          vec2 cs = vec2(0.165, 0.13);
+          vec2 cq = (gPl + 0.09 * (vec2(vwNoise2(gPl * 0.8 + 2.0), vwNoise2(gPl * 0.8 + 31.0)) - 0.5)) / cs;
+          float cVis = 1.0 - smoothstep(0.3, 0.9, gFw / cs.y);
+          float cF1 = 9.0, cF2 = 9.0;
+          vec2 cId = vec2(0.0), cTo = vec2(0.0);
+          if (cVis > 0.0) for (int r = -1; r <= 1; r++) {
+            float cRow = floor(cq.y) + float(r);
+            float cSh = 0.5 * mod(cRow, 2.0) + 0.4 * vwHash12(vec2(cRow, 5.3));
+            for (int k = -1; k <= 1; k++) {
+              vec2 id = vec2(floor(cq.x - cSh) + float(k), cRow);
+              vec2 cj = vwHash22(id + 1.7);
+              vec2 to = (id + 0.5 + vec2(cSh, 0.0) + 0.42 * (cj - 0.5) - cq) * cs;
+              float d = length(to) * (0.84 + 0.32 * fract(cj.x * 7.7 + cj.y));
+              if (d < cF1) { cF2 = cF1; cF1 = d; cId = id; cTo = to; }
+              else if (d < cF2) cF2 = d;
+            }
+          }
+          vec2 cH = vwHash22(cId + 9.1);
+          float cB = min(0.5 * (cF2 - cF1), 0.094 - cF1);
+          // moss in the joints, thick in the damp stretches, and tufts of grass that hang over the stones
+          float cMoss = smoothstep(0.34, 0.6, vwNoise2(gPl * 0.7 + 60.0));
+          float cTuft = cMoss * smoothstep(0.52, 0.72, vwNoise2(gPl * 4.7 + 8.0));
+          float cLeaf = mix(0.5, vwNoise2(gPl * 95.0), 1.0 - smoothstep(0.004, 0.02, gFw));
+          float cStone = clamp((cB - 0.004 - 0.007 * cH.x - cTuft * (0.012 + 0.05 * cLeaf)) / (0.006 + gFw) + 0.5, 0.0, 1.0);
+          cStone = mix(0.62 - 0.3 * cTuft, cStone, cVis);
+          // granite of every colour the fields gave: grey, pinkish, brown, near black
+          vec3 cCol = ${cCobble} * mix(1.0, 0.66 + 0.68 * cH.y, cVis);
+          cCol *= mix(vec3(1.0), cH.x < 0.24 ? vec3(1.14, 0.95, 0.86) : cH.x > 0.86 ? vec3(0.66, 0.7, 0.76) : vec3(1.02, 1.0, 0.95), cVis);
+          cCol *= mix(1.0, 0.5 + 0.5 * smoothstep(0.0, 0.04, cB), cVis);
+          if (gPk > 0.0) cCol *= vwPhoto(${PHOTO.graniteGrey}, gPl, dFdx(gPl), dFdy(gPl), vec2(1.0, 0.0), cH, gPk).col;
+          vec3 cJnt = mix(${cEarth} * 0.5, vec3(0.05, 0.072, 0.022) * (0.55 + 0.95 * cLeaf), 0.2 + 0.8 * cMoss);
+          // the patch ends with whole stones: each asks the field at its own middle
+          float yOn = mix(smoothstep(0.7, 0.75, yR), step(0.715, vwNoise2((gPl + cTo) * 0.09 + 23.0) + 0.03 * (cH.y - 0.5)), cVis);
+          float yBed = smoothstep(0.69, 0.725, yR);
+          float yCob = max(yOn * cStone, yBed);
+          gCol = mix(gCol, mix(cJnt, cCol, cStone * mix(1.0, yOn, cVis)), yCob);
+          // round on top, every stone sunk to its own side
+          vec2 cDome = (-cTo * (3.0 + 40.0 * smoothstep(0.045, 0.0, cB)) * 0.16 + 0.1 * (cH - 0.5)) * cStone * yOn * cVis * (1.0 - smoothstep(0.02, 0.07, gFw));
+          gTl = mix(gTl, vec2(dot(cDome, gDir), dot(cDome, gAcr)), yCob);
+          gRough = mix(gRough, 0.78, cStone * yCob);
         }
-        yCol = mix(yCol, mix(${cEarth} * 0.6, cCol, cStone), yCob);
-        gCol = mix(gCol, yCol, max(yEarth, yCob * 0.9));
         gPud = 1.6;
       }
       if (gMat == ${MAT.RUBBER}) gRough = 0.97;

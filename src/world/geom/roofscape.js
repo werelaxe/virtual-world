@@ -1799,6 +1799,10 @@ function drainpipes(em, r, b, rings, flags, vp, P) {
       pts.push([a0, o0], [a1, o1], [b0, o1], [b1, o0]);
     }
     pts.push([yF0, o0]);
+    if (P.sink) {
+      P.sink(wx, wy, ox, oy, o0, street);
+      return;
+    }
     em.mat(ROOF_SURF.PIPE, street ? colFront : colCourt, street && paintedFront ? 1 : 0, 0);
     let v = 0;
     for (let k = 0; k + 1 < pts.length; k++) {
@@ -1832,6 +1836,9 @@ function drainpipes(em, r, b, rings, flags, vp, P) {
  * @param {number} [opts.seed] `aSeed` of the volume (default from the building id)
  * @param {number} [opts.surfW] `aSurf.w` of the volume
  * @param {number[]} [opts.color] wall colour of the street front, linear bytes (painted pipes)
+ * @param {(x: number, y: number, nx: number, ny: number, off: number, street: boolean) => void} [opts.sink] draw nothing
+ *   and tell where each pipe stands: plan point on the wall, outward normal, distance of its axis from the wall
+ *   (`drainpipeFeet`)
  * @param {Object} [opts.stats] counters are added to `stats.roofscape`
  * @returns {number} triangles added
  */
@@ -1858,7 +1865,7 @@ export function addDrainpipes(mb, vp, opts = {}) {
   const old = PRE_1917.has(b.ar) || (!b.ar && era === 'historic') || b.ar === 'stalinist' || b.ar === 'constructivism';
   try {
     const n = drainpipes(em, rnd.fork('pipes'), b, vp.rings, vp.flags, vp, {
-      top: vp.top, base, own, old, sovietBlock, cStreet: opts.color || lin(C_CEMENT), st, cell: opts.cell,
+      top: vp.top, base, own, old, sovietBlock, cStreet: opts.color || lin(C_CEMENT), st, cell: opts.cell, sink: opts.sink,
     });
     if (st) {
       st.pipe = (st.pipe || 0) + em.tris;
@@ -1871,4 +1878,17 @@ export function addDrainpipes(mb, vp, opts = {}) {
     }
   }
   return em.tris;
+}
+
+/**
+ * Where the drainpipes of a tile end over the pavement and the yards: the same pipes `addDrainpipes` draws.
+ * @param {Object} tile decoded Tile
+ * @param {Iterable<Object>} volumes the planned volumes (`vp` of the walls of facade/zones.js)
+ * @returns {{x: number, y: number, nx: number, ny: number, off: number, street: boolean, vp: Object}[]} plan points on the walls
+ */
+export function drainpipeFeet(tile, volumes) {
+  const feet = [];
+  roofscapeTile(tile);
+  for (const vp of volumes) addDrainpipes({ a: {} }, vp, { sink: (x, y, nx, ny, off, street) => feet.push({ x, y, nx, ny, off, street, vp }) });
+  return feet;
 }

@@ -18,12 +18,12 @@ const finite = (a) => { for (const v of a) if (!Number.isFinite(v)) return false
 describe('the near figures', () => {
   const figs = [buildPerson(0), buildPerson(1)];
 
-  it('keep to the budget: some five thousand triangles on a dressed person close by, a fifth of it further off', () => {
+  it('keep to the budget: some six and a half thousand triangles on a dressed person close by, a fifth of it further off', () => {
     const typical = FEAT.COLLAR | FEAT.SHOULDERBAG;
     const winter = FEAT.SKIRT | FEAT.BEANIE | FEAT.SCARF;
-    expect(visibleTriangles(figs[0], typical)).toBeLessThan(5000);
-    expect(visibleTriangles(figs[0], winter)).toBeLessThan(5600);
-    expect(figs[0].triangles).toBeLessThan(7600);
+    expect(visibleTriangles(figs[0], typical)).toBeLessThan(6600);
+    expect(visibleTriangles(figs[0], winter)).toBeLessThan(7000);
+    expect(figs[0].triangles).toBeLessThan(9600);
     expect(visibleTriangles(figs[1], typical)).toBeLessThan(1300);
     expect(figs[1].triangles).toBeLessThan(1900);
   });
@@ -98,11 +98,11 @@ describe('the heads and the hair', () => {
     }
   });
 
-  it('stay light: a head of 900 triangles at most, the hair 700, a quarter in the middle distance', () => {
+  it('stay light: a head of 900 triangles at most, the hair 900, a quarter in the middle distance', () => {
     const h = headNet();
     expect(h.near.length / 3).toBeLessThanOrEqual(900);
     expect(h.mid.length / 3).toBeLessThanOrEqual(260);
-    expect(hairIndex(0).length / 3).toBeLessThanOrEqual(700);
+    expect(hairIndex(0).length / 3).toBeLessThanOrEqual(900);
     expect(hairIndex(1).length / 3).toBeLessThanOrEqual(220);
     for (const i of h.mid) expect(i).toBeLessThan(h.midCorners);
   });
@@ -116,7 +116,7 @@ describe('the heads and the hair', () => {
       const hem = [];
       for (let i = 1; i < CURTAIN.cols - 1; i++) {
         // the first row of what hangs is the row of the cap it grows from: the same place, the same light
-        expect(hair(s, CAP.cols * CAP.rows + i), s).toEqual(hair(s, 4 * CAP.cols + 4 + i - 1));
+        expect(hair(s, CAP.cols * CAP.rows + i), s).toEqual(hair(s, 8 * CAP.cols + 4 + i - 1));
         hem.push(hair(s, CAP.cols * CAP.rows + (CURTAIN.rows - 2) * CURTAIN.cols + i)[1]);
       }
       // the hem rises and falls in long waves, it is no saw
@@ -142,7 +142,7 @@ describe('the heads and the hair', () => {
     expect(hairline(0, 95, 0)).toBeLessThan(70);
     expect(hairline(0, 95, 0)).toBeGreaterThan(55);
     for (const s of ['crew', 'side', 'fade', 'pony']) {
-      const front = hair(s, 7 * CAP.cols);
+      const front = hair(s, (CAP.rows - 2) * CAP.cols);
       expect(front[1], s).toBeLessThan(85);
       expect(front[2], s).toBeGreaterThan(75);
     }

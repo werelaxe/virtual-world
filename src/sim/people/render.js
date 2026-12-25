@@ -150,8 +150,8 @@ vec4 pedFootPath(float p, float S, float D, float lift, float toe, float push) {
 // sw: the walking swing of this arm (-1 back .. 1 forward), amp: its amplitude, t: time.
 // swl: the swing a moment earlier (the forearm lags the upper arm), eb: this person's resting elbow bend.
 vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float bulk, float eb) {
-  float abd0 = 0.05 + 0.075 * bulk;
-  vec4 swing = vec4(amp * sw + 0.03, eb + amp * (0.35 + 0.75 * max(0.0, swl)) + run * 1.25, abd0 + 0.04 * amp * max(0.0, -sw), 0.1);
+  float abd0 = 0.028 + 0.075 * bulk;
+  vec4 swing = vec4(amp * sw + 0.01, eb + amp * (0.3 + 1.25 * max(0.0, swl) * max(0.0, swl) + 0.25 * swl) + run * 1.25, abd0 + 0.05 * amp * max(0.0, -sw), 0.1 - 0.35 * amp * (sw - swl));
   if (code == 1) return vec4(0.15, 2.1, 0.05, 0.25);             // phone in front of the chest
   if (code == 2) return vec4(1.39, 2.62, 0.19, -0.15);           // phone at the ear (solved for the ear of the close head)
   if (code == 3) return vec4(0.55, 1.05, -0.06, 0.0);            // umbrella
@@ -177,6 +177,7 @@ float pedFin(int code) {
   if (code == 8) return -1.25;
   if (code == 9) return -1.4;
   if (code == 12) return -0.6;
+  if (code == 0) return -0.13;
   return 0.0;
 }
 
@@ -230,7 +231,12 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float kH = H / 1.75;
   float headS = mix(pow(kH, 0.5), pow(kH, 0.3), child);
   float ankle = ${SKEL.ankle} * kH;
-  float hipY0 = H * mix(${(SKEL.hip / SKEL.height).toFixed(4)}, 0.47, child);
+  // no two bodies alike: long and short legs, broad shoulders on narrow hips and the other way round, a straight back or a round one
+  float grown = 1.0 - child;
+  float shW = 1.0 + 0.12 * (fract(seed * 17.9) - 0.5) * grown;
+  float hpW = 1.0 + 0.12 * (fract(seed * 31.3) - 0.5) * grown;
+  float slouch = (0.1 * fract(seed * 41.7) * fract(seed * 41.7) - 0.02) * grown;
+  float hipY0 = H * (mix(${(SKEL.hip / SKEL.height).toFixed(4)}, 0.47, child) + 0.02 * (fract(seed * 37.1) - 0.5) * grown);
   float legS = (hipY0 - ankle) / ${(SKEL.thigh + SKEL.shin).toFixed(3)};
   float Lt = ${SKEL.thigh} * legS;
   float Ls = ${SKEL.shin} * legS;
@@ -323,23 +329,43 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     pdL = mix(pdL, vec2(0.1, hipY - ankle), put);
   }
 
-  float sway = walk * (1.0 - run) * 0.022 * kH * (1.0 + 0.45 * fem) * sin(6.2831853 * ph) + (1.0 - walk) * (1.0 - sitW) * (1.0 - ride) * 0.018 * shift * kH;
-  float pelYaw = -walk * (0.07 + 0.04 * run) * cos(6.2831853 * ph);
-  float pelRoll = walk * (1.0 - run) * 0.035 * (1.0 + 0.6 * fem) * sin(6.2831853 * ph);
-  float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08 - low * 0.3 - 2.0 * sitW * (1.0 - sitW); // (rising from a seat: the chest over the feet)
+  float idle = (1.0 - walk) * (1.0 - sitW) * (1.0 - ride);
+  float sway = walk * (1.0 - run) * 0.022 * kH * (1.0 + 0.45 * fem) * sin(6.2831853 * ph) + idle * 0.026 * shift * kH;
+  float pelYaw = -walk * (0.07 + 0.04 * run) * cos(6.2831853 * ph) + idle * 0.1 * (fract(seed * 13.9) - 0.5);
+  // (standing on one leg more than on the other, the hip over it stands higher)
+  float pelRoll = walk * (1.0 - run) * 0.035 * (1.0 + 0.6 * fem) * sin(6.2831853 * ph) + idle * 0.05 * shift;
+  float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08 - low * 0.3 - 2.0 * sitW * (1.0 - sitW) - slouch * (1.0 - ride); // (rising from a seat: the chest over the feet)
   vec3 pelvisPos = vec3(sway, hipY, pelZ);
   mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
   // (the shoulders turn against the hips, some people's more than others')
   float gTurn = 1.5 + 0.8 * fract(seed * 5.77);
-  mat3 Rt = Rp * pedRy(-pelYaw * gTurn) * pedRz(-pelRoll * 1.4) * pedRx(lean);
+  // (one shoulder a little lower: from a bag, from a desk)
+  mat3 Rt = Rp * pedRy(-pelYaw * gTurn) * pedRz(-pelRoll * 1.4 + 0.05 * (fract(seed * 8.1) - 0.5) * grown * (1.0 - ride)) * pedRx(lean);
   vec3 waist = pelvisPos + Rp * vec3(0.0, ${SKEL.waist} * trunkS, 0.0);
   skirtA = vec3(0.0);
   sc = vec3(1.0);
 
-  // thigh angles of both legs (the skirt follows them)
+  // thigh angles of both legs (the skirt follows them). A foot on the ground stays there: the pelvis turns, rolls and sways over it, so the ankle's
+  // place (its track beside the line of walking, narrower than the hips) is what the leg is bent to, from wherever the hip joint is now
   float thL; float knL; float thR; float knR;
-  pedIK(fl.x, hipY - ankle - fl.y, Lt, Ls, thL, knL);
-  pedIK(fr.x, hipY - ankle - fr.y, Lt, Ls, thR, knR);
+  float free = (1.0 - ride) * (low > 0.0 ? 0.0 : 1.0);
+  float hipX = ${SKEL.hipHalf} * wid * hpW * mix(1.0, 1.12, fem);
+  vec3 hipR3 = Rp * vec3(hipX, 0.0, 0.0);
+  float track = kH * mix((0.078 + 0.05 * fract(seed * 29.1)) * mix(1.0, 0.8, fem), mix(0.05, 0.036, fem) * (1.0 - 0.5 * run) + 0.025 * smoothstep(0.1, 0.35, old + max(build - 1.1, 0.0)), walk);
+  float latL = -track - (sway - hipR3.x);
+  float latR = track - (sway + hipR3.x);
+  float dyL = hipY - ankle - fl.y;
+  float dyR = hipY - ankle - fr.y;
+  float fxL = fl.x;
+  float fxR = fr.x;
+  if (free > 0.5) {
+    dyL = length(vec2(latL, dyL - hipR3.y));
+    dyR = length(vec2(latR, dyR + hipR3.y));
+    fxL -= hipR3.z;
+    fxR += hipR3.z;
+  }
+  pedIK(fxL, dyL, Lt, Ls, thL, knL);
+  pedIK(fxR, dyR, Lt, Ls, thR, knR);
   thL = mix(thL, sitTh, sitW);
   thR = mix(thR, sitTh, sitW);
   knL = mix(knL, sitKn, sitW);
@@ -358,13 +384,13 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   if (bone == ${BONE.PELVIS}) {
     R = Rp * pedRx(lean * 0.3);
     T = pelvisPos;
-    sc = vec3(wid * thin, p0.y > 0.0 ? trunkS : legS, wid * thin);
+    sc = vec3(wid * thin * hpW, p0.y > 0.0 ? trunkS : legS, wid * thin);
     return;
   }
   if (bone == ${BONE.TORSO}) {
     R = Rt;
     T = waist;
-    sc = vec3(wid * thin, trunkS, wid * thin);
+    sc = vec3(wid * thin * mix(hpW, shW, smoothstep(-0.02, 0.28, p0.y)), trunkS, wid * thin);
     if (p0.y < 0.0) {
       // the hem below the waist hangs with the hips, not with the leaning and twisting chest
       float w = clamp(-p0.y / 0.07, 0.0, 1.0);
@@ -396,7 +422,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     }
     // (the head stays steady over the turning, rolling chest)
     R = Rt * pedRz(roll + 0.35 * pelRoll) * pedRy(look + pelYaw * (gTurn - 1.0) * 0.8) * pedRx(pitch - lean * 0.6);
-    T = waist + Rt * vec3(0.0, ${SKEL.torso} * trunkS, 0.0);
+    // (a round back carries the head forward)
+    T = waist + Rt * vec3(0.0, ${SKEL.torso} * trunkS, -0.14 * max(slouch, 0.0) * kH);
     sc = vec3(headS * 1.055);
     // (a little larger than measured and sunk into the collar by as much: a wide lens makes heads small and necks long)
     T -= Rt * vec3(0.0, 0.016 * headS, 0.0);
@@ -410,7 +437,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     // thighs, or bare skin comes through the cloth at the hips; a coat is thick enough by itself)
     float slim = clamp((0.08 - p0.y) / 0.08, 0.0, 1.0) * (1.0 - sitW) * (1.0 - smoothstep(0.2, 0.6, bulk));
     float half0 = mix(1.0, build, 0.5);
-    sc = vec3(wid * mix(thin, max(thin, min(1.05 * half0, 1.0)), slim), p0.y < 0.0 ? len * kH : trunkS, wid * mix(thin, max(thin, min(half0, 1.0)), slim));
+    sc = vec3(wid * hpW * mix(thin, max(thin, min(1.05 * half0, 1.0)), slim), p0.y < 0.0 ? len * kH : trunkS, wid * mix(thin, max(thin, min(half0, 1.0)), slim));
     float wr = clamp(0.5 + p0.x / 0.3, 0.0, 1.0);
     // turns with the legs fully from a hand below the hip joints (a ramp down to the hem left mid-thigh
     // behind the thigh, which came through)
@@ -439,8 +466,10 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     vec4 fp = left ? fl : fr;
     float pitch = mix(fp.z, 0.0, sitW);
     float splay = side * (0.02 + 0.03 * sitW + 0.07 * low + (left ? 0.2 * put : 0.0) + 0.04 * scoot);
-    vec3 hip = pelvisPos + Rp * vec3(side * ${SKEL.hipHalf} * wid * mix(1.0, 1.12, fem), 0.0, 0.0);
-    mat3 Rth = Rp * pedRz(splay) * pedRx(th);
+    vec3 hip = pelvisPos + side * hipR3;
+    // (the plane of a free leg goes from the hip joint to the foot's track, whatever the pelvis does)
+    mat3 Rl = free > 0.5 ? pedRz(mix(left ? atan(latL, max(hipY - ankle - fl.y - hipR3.y, 0.1)) : atan(latR, max(hipY - ankle - fr.y + hipR3.y, 0.1)), splay, sitW)) : Rp * pedRz(splay);
+    mat3 Rth = Rl * pedRx(th);
     if (bone == ${BONE.THIGH_L} || bone == ${BONE.THIGH_R}) {
       R = Rth;
       T = hip;
@@ -455,7 +484,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
       sc = vec3(limb * 0.95, legS, limb * 0.95);
       return;
     }
-    R = Rp * pedRz(splay) * pedRy(-side * (0.03 + 0.1 * fract(seed * 2.37))) * pedRx(pitch);
+    R = (free > 0.5 ? mat3(1.0) : Rp * pedRz(splay)) * pedRy(-side * (0.05 + 0.12 * fract(seed * 2.37) + 0.16 * idle * fract(seed * 6.3))) * pedRx(pitch);
     T = knee + Rsh * vec3(0.0, -Ls, 0.0);
     sc = vec3(kH * (1.0 - 0.08 * child) * (1.0 - 0.06 * fem));
     // how far the toes bend: they stay on the ground while the heel rises, and straighten in the air (poseCode)
@@ -475,7 +504,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float sw = cos(swa + 0.22 * sin(swa) + gLag);
   float swl = cos(swa - 0.5 + 0.22 * sin(swa - 0.5) + gLag);
   float amp = walk * mix((0.14 + 0.12 * min(spd, 2.0)) * gArm * (1.0 + side * 0.5 * (fract(seed * 41.3) - 0.5)), 0.55, run);
-  vec4 a = pedArm(code, sw, swl, amp, run, t, bulk, 0.1 + 0.16 * fract(seed * 11.3));
+  vec4 a = pedArm(code, sw, swl, amp, run, t, bulk, 0.14 + 0.2 * fract(seed * 11.3));
   // sitting: hands on the lap unless the pose says otherwise
   // (the upper arm a little forward, the forearm along the thigh: the hands rest on the lap, over the knees' half)
   // (a bag held in the hand is put on the seat: render the hand on the lap too)
@@ -483,9 +512,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   // standing still: let the swinging arms hang
   // (each a little differently: a straight, stiff, identical hang reads as a row of dolls)
   float pedEb = fract(seed * 11.3);
-  float abd0s = 0.045 + 0.075 * bulk;
+  float abd0s = 0.026 + 0.075 * bulk;
   if (code == 0) a = mix(vec4(0.02 + 0.06 * fract(seed * 5.71), 0.14 + 0.2 * pedEb, abd0s, 0.08 + 0.1 * pedEb), a, max(walk, sitW));
-  float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin;
+  float shX = (${SKEL.shoulderHalf} - 0.024 * fem + 0.025 * hv) * wid * thin * shW;
   vec3 sh = waist + Rt * vec3(side * shX, ${SKEL.shoulderY} * trunkS, 0.0);
   // a hand that has somewhere to be: on the handlebars, on the knee of a low seat, on an instrument, a rod, a lead
   bool rest = code == 0 || code == 13 || code == 5;
@@ -667,6 +696,9 @@ function poseCode(lod, depth = false) {
       if (iG.w >= 0.0) {
         vec4 pedSt = texelFetch(uPedShape, ivec2(${LINE_COL}, int(iG.w + 0.5)), 0);
         pedLn = vec2(pedSt.x, 1.0);
+        // (the forehead and the scalp keep a little below the hair that lies on them)
+        vec3 pedO = pedP - vec3(0.0, 0.183, -0.008);
+        pedP -= pedO * 0.035 * smoothstep(0.05, 0.07, pedO.y) * (1.0 - smoothstep(-0.05, -0.01, pedO.z)) * (1.0 - smoothstep(4.0, 10.0, pedSt.x)); // (a bald one has nothing on it)
         if ((pedSt.y > 0.5 || (pedFlags & ${FEAT.BEANIE}) != 0) && pedP.y > 0.12 && pedP.y < 0.225 && pedP.z > -0.022) pedP.x = clamp(pedP.x, -0.071 + 0.004 * pedSt.y, 0.071 - 0.004 * pedSt.y);
       } else pedLn = vec2(0.0, 0.34);
       // a full beard stands off the jaw
@@ -680,6 +712,15 @@ function poseCode(lod, depth = false) {
   // (a hat sits on the skull of the master head: as wide, high and deep as this one's)
   if (pedBone == ${BONE.HEAD} && (pedMask == ${FEAT.BEANIE} || pedMask == ${FEAT.CAP} || pedMask == ${FEAT.PEAKED}))
     pedP = vec3(0.0, 0.183, -0.008) + (pedP - vec3(0.0, 0.183, -0.008)) * texelFetch(uPedShape, ivec2(${SIZE_COL}, int(iG.z + 0.5)), 0).xyz;
+  // (and the straps that lie on it)
+  if (pedBone == ${BONE.TORSO} && (pedMask == 0 && pedRegion == ${REGION.TOP} || pedRegion == ${REGION.STRAP})) {
+    float pedFr = clamp(-pedP.z / 0.09, 0.0, 1.0);
+    // some men's belly, from forty on most often; a jacket hangs straight past the waist of a woman, a blouse does not
+    float pedBy = smoothstep(0.62 - 0.4 * smoothstep(0.02, 0.3, iE.x), 1.0, fract(iE.y * 71.3)) * (1.0 - iC.z) * (1.0 - iC.w) * (1.0 - 0.6 * pedHv);
+    float pedWy = (position.y - 0.045) / 0.085;
+    pedP.z -= 0.034 * pedBy * pedFr * pedFr * exp(-pedWy * pedWy);
+    if (pedCut == ${CUT.JACKET} || pedCut == ${CUT.COAT} || pedCut == ${CUT.HOODIE} || pedCut == ${CUT.SWEATER} || pedCut == ${CUT.DENIM} || pedCut == ${CUT.PUFFER}) pedP.x *= 1.0 + 0.085 * iC.z * exp(-pedWy * pedWy);
+  }
   if (pedMask == ${FEAT.COLLAR} && (pedCut == ${CUT.SHIRT} || pedCut == ${CUT.COAT} || pedCut == ${CUT.BLAZER} || pedCut == ${CUT.DENIM})) pedP += pedExt.xyz;
   // the cloth over an arm or a leg: gone where the skin is bare, close on tights and narrow trousers, wide on wide ones
   if (pedMask == 0 && pedBone >= ${BONE.THIGH_L} && pedBone <= ${BONE.FARM_R}) {
@@ -699,11 +740,21 @@ function poseCode(lod, depth = false) {
   // a jacket that covers the hips (the hips slot carries the top's colour and there is no coat tail): its hem
   // drops over the tops of the thighs, and the pelvis under it shows the trousers
   bool pedLong = ${lod < 3 ? 'true' : 'false'} && (pedFlags & ${FEAT.SKIRT}) == 0 && pedSlot(${REGION.HIPS}) == pedSlot(${REGION.TOP});
-  if (pedLong && pedBone == ${BONE.TORSO} && pedRegion == ${REGION.TOP} && pedMask == 0 && position.y < -0.05) {
-    pedP.y -= 0.11;
-    pedP.x *= 1.1;
-    pedP.z = 0.006 + (pedP.z - 0.006) * 1.14;
+  if (pedLong && pedBone == ${BONE.TORSO} && pedRegion == ${REGION.TOP} && pedMask == 0 && position.y < -0.02) {
+    ${near ? `float pedHm = smoothstep(-0.02, -0.12, position.y);
+    pedP.y -= 0.065 * pedHm;
+    pedP.x *= 1.0 + 0.045 * pedHm;
+    pedP.z = 0.006 + (pedP.z - 0.006) * (1.0 + 0.07 * pedHm);` : `if (position.y < -0.05) {
+      pedP.y -= 0.11;
+      pedP.x *= 1.1;
+      pedP.z = 0.006 + (pedP.z - 0.006) * 1.14;
+    }`}
   }
+  ${near ? `if (pedLong && pedRegion == ${REGION.STRAP} && pedBone == ${BONE.TORSO} && position.y < -0.02) {
+    float pedHm = smoothstep(-0.02, -0.12, position.y);
+    pedP.x *= 1.0 + 0.045 * pedHm;
+    pedP.z = 0.006 + (pedP.z - 0.006) * (1.0 + 0.07 * pedHm);
+  }` : ''}
   if (pedLong && pedBone == ${BONE.PELVIS} && pedRegion == ${REGION.HIPS}) {
     // the hips under the jacket give a little, so they stay inside its hem as they swing
     float pedK = 1.0 - 0.14 * smoothstep(-0.085, -0.03, position.y);
@@ -761,7 +812,7 @@ function poseCode(lod, depth = false) {
     // straps, bags and the scarf's end lie on the clothes: they move out with them, along the body's normal
     // (a strap is a single face whose normal is the body's: over the shoulder it rises with the cloth)
     float pedLay = (0.028 * iD.w + 0.011 * pedQuilt) * iC.x / 1.75;
-    if (pedRegion == ${REGION.STRAP}) pedLocal += pedNor * (pedLay + ${near ? '0.009' : '0.002'});
+    if (pedRegion == ${REGION.STRAP}) pedLocal += pedNor * (pedLay${near ? ' * (1.0 - 0.8 * smoothstep(0.36, 0.42, position.y)) + mix(0.017, 0.006, smoothstep(0.26, 0.38, position.y))' : ' + 0.002'});
     else {
       vec2 pedOut = vec2(pedP.x * 34.6, pedP.z * 69.4);
       pedOut /= max(length(pedOut), 1e-4);
@@ -861,7 +912,7 @@ function poseCode(lod, depth = false) {
   objectNormal = pedYaw * pedN;
   // colour
   vec3 pedSkin = pedUnpack(iF0.x);
-  pedSkin = mix(vec3(dot(pedSkin, vec3(0.3, 0.55, 0.15))), pedSkin, 0.8) * vec3(1.0, 0.985, 0.985);
+  pedSkin = mix(vec3(dot(pedSkin, vec3(0.3, 0.55, 0.15))), pedSkin, 0.74) * vec3(1.0, 0.972, 0.985);
   vec3 pedHair = pedUnpack(iF0.y);
   vec3 pedBag = pedUnpack(iF2.w);
   int pedSlotR = (pedLong && pedRegion == ${REGION.HIPS}) ? ${REGION.THIGH} : pedRegion;
@@ -901,7 +952,10 @@ function poseCode(lod, depth = false) {
   vPedLu.w = pedMask == ${FEAT.COLLAR} ? 0.0 : pedExt.w;
   if (pedHead && !pedStrand) { vPedCu.w = pedLn.x; vPedLu.w = pedLn.y; }
   vPedSk.w = float(pedCut);
-  vPedHa = vec4(pedHair, floor(mod(iG.x, 256.0) / 16.0));
+  vPedHa = vec4(pedHair, pedStrand ? float(int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}) : floor(mod(iG.x, 256.0) / 16.0));
+  // (the head has no pattern: dark glasses there; the trunk no hair: the colour of the bag, for its straps)
+  if (pedHead && !pedStrand) vPedHa.w = (pedMarks & ${MARK.SUN}) != 0 ? 1.0 : 0.0;
+  if (pedBone == ${BONE.TORSO}) vPedHa.rgb = pedBag * 0.55;
   float pedTr = pedLong || pedSlot(${REGION.HIPS}) == pedSlot(${REGION.THIGH}) ? 2.0 : 0.0;
   vPedMF = vec4(float(pedMask), float(pedFlags), (pedLong ? 1.0 : 0.0) + pedTr, float(pedMarks & 63));
   vPedIn = vec4(pedUnpack(iF0.w), floor(iG.x / 256.0) / 15.0 + ((pedMarks & ${MARK.LIPS}) != 0 ? 2.0 : 0.0));
@@ -1099,15 +1153,17 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
   }
 ` + FIGURE_FRAG_LIFT;
 
-/** Skin catches light softly: warmer, lighter shade (light scattered under the skin). After the lights. */
+/** The light from all round: less of it where the body itself is in the way, from below, and at the turn of a black sleeve a little of the sky. After the lights. */
 const FIGURE_FRAG_SKIN = /* glsl */ `
 #if PED_DETAIL > 0
   {
-    int ps = int(vPedTag.y + 0.5);
-    if (ps == ${REGION.SKIN} || (ps == ${REGION.HANDS} && length(vPedCol - vPedSkin) < 0.06)) {
-      reflectedLight.indirectDiffuse *= vec3(1.17, 1.07, 0.99);
-      reflectedLight.directDiffuse *= vec3(1.02, 0.99, 0.97);
-    } else {
+    // (a street is open above and closed below: the undersides of a face, an arm and a jacket are what gives them their form in the shade)
+    float up = (vec4(geometryNormal, 0.0) * viewMatrix).y;
+    reflectedLight.indirectDiffuse *= pedOcc * mix(0.7, 1.12, 0.5 + 0.5 * up);
+    if (pedKind == 1) {
+      // blood shines in the shade of the skin
+      reflectedLight.indirectDiffuse *= mix(vec3(1.22, 0.96, 0.88), vec3(1.1, 1.04, 1.0), clamp(pedOcc, 0.0, 1.0));
+    } else if (pedKind == 0) {
       // the nap of dark cloth catches the sky at the turn of a sleeve: its outline and folds stand off the black
       float dk = exp(-max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0) / 0.06);
       float rim = 1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
@@ -1126,7 +1182,7 @@ const FIGURE_FRAG_BUMP = /* glsl */ `
     vec2 pslope = vec2(dFdx(pedBumpH) * inversesqrt(max(dot(pdx, pdx), 1e-16)), dFdy(pedBumpH) * inversesqrt(max(dot(pdy, pdy), 1e-16)));
     pslope = clamp(pslope, vec2(-1.5), vec2(1.5));
     normal = pedPerturb(pdx, pdy, normal, pslope, faceDirection);
-    normal = pedBend(normal, -vViewPosition, vPedUv, clamp(pedSlope, vec2(-1.6), vec2(1.6)), faceDirection);
+    normal = pedBend(normal, -vViewPosition, vPedUv, clamp(pedSlope, vec2(-1.9), vec2(1.9)), faceDirection);
   }
 #endif
 `;

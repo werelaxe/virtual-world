@@ -7,6 +7,7 @@ import { loadModule, loadSidecar } from './registry.js';
 import { frameOf, outlineOf, toWorld, kitRing, toLocal } from './frame.js';
 import { triangulate2, setModelGlass } from './kit/geo.js';
 import { glazingOf } from './glazing.js';
+import { shopPanes } from './shopLight.js';
 import { buildItemGrid } from '../geom/grid.js';
 import { openSculpt } from './sculptFormat.js';
 import { readSculpt } from './sculptFiles.js';
@@ -164,8 +165,9 @@ async function loadSculpts(mod, q, given = {}, read = readSculpt) {
  * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, sculpts?: Object<string, Uint8Array|null>, module?: Object, sidecar?: Object, read?: Function}} args
  *   `sculpts`: files of sculpted statues the caller has fetched (`loadSculpts`); `module` / `sidecar` bypass the
  *   registry and `read` the reader of the files (tests)
- * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, missing, collision? }`; `main` and `text`
- *   are MeshData (or null), `missing` lists the files of sculpted statues it had to do without, `collision` is
+ * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, missing, panes?, collision? }`; `main` and `text`
+ *   are MeshData (or null), `missing` lists the files of sculpted statues it had to do without,
+ *   `panes` (near and mid) the windows and doors that light the pavement (shopLight.js), `collision` is
  *   `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the anchor in world axes, y absolute, and their item
  *   grids) ready for `tiles.query.addSolids`
  */
@@ -192,7 +194,8 @@ export async function buildLandmark(args) {
   if (Number.isFinite(args.dayOfYear)) env.dayOfYear = args.dayOfYear;
   const sculpts = await loadSculpts(mod, { lod: env.lod, quality: env.quality, dayOfYear: env.dayOfYear }, args.sculpts, args.read);
   env.sculpt = sculpts.of;
-  setModelGlass(glazingOf(args.id, meta).use);
+  const glazing = glazingOf(args.id, meta);
+  setModelGlass(glazing.use);
   const g = mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);
@@ -209,6 +212,7 @@ export async function buildLandmark(args) {
     ms: 0,
     missing: sculpts.missing,
   };
+  if (main && env.lod !== 'far') out.panes = shopPanes(main, frame, glazing);
   if (args.collision) {
     const c = new Solids(frame);
     c.osm = () => defaultCollision(c, env);

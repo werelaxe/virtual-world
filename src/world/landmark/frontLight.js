@@ -183,7 +183,7 @@ export class FrontLight {
     if (!step && !this.lit.size) return;
     for (const m of models) {
       let set = this.lit.get(m);
-      const far = m.distance; // to the bounding sphere
+      const far = m.distance; // to its bounding box
       if (!step || !(far < (set ? FRONT_RANGE * 1.15 : FRONT_RANGE))) {
         if (set) this.drop(m);
         continue;

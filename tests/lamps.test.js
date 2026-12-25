@@ -4,9 +4,9 @@ import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, MeshLambertMaterial, MeshBasicMaterial, ShaderLib } from 'three';
 import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometry.js';
 import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT, LIGHT_RGB, LIGHT_SURFACE_RGB } from '../src/world/lamps/catalog.js';
-import { placeTile, historicPost, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
+import { placeTile, SQUARE_LIGHTS, historicPost, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
-import { LampLight, MAX_SPOTS, lampIrradiance, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
+import { LampLight, MAX_SPOTS, lampIrradiance, highLight, HIGH_LIGHT, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { cityGardens } from '../src/world/vegetation/gardens.js';
 import { WIRE } from '../src/world/wires/kinds.js';
@@ -296,6 +296,43 @@ describe('lamps: light distribution', () => {
       const { H, I } = post(t);
       expect(lampIrradiance(I, 0, H)).toBeGreaterThan(1.0);
       expect(lampIrradiance(I, 0, H)).toBeLessThan(2.0);
+    }
+  });
+
+  it('draws a light hung high as a lower one near its foot, with the same light on the ground', () => {
+    const H = HIGH_LIGHT;
+    for (const Y of [20, 45]) {
+      for (const r of [0, 1, 5, 9, 14, 20, 30, 80]) {
+        const l = highLight(100, r, Y);
+        expect(l.y).toBeGreaterThanOrEqual(H.y);
+        expect(l.y).toBeLessThanOrEqual(Y);
+        if (r <= H.r1) expect(l.y).toBe(H.y);
+        if (r >= H.r2) expect(l).toEqual({ I: 100, y: Y });
+        // small intensities: under the soft cap the two are the same number
+        expect(lampIrradiance(l.I * 0.01, r, l.y)).toBeCloseTo(lampIrradiance(1, r, Y), 5);
+      }
+    }
+    // the posts of the streets are lower: nothing changes for them
+    expect(highLight(200, 3, 8.6)).toEqual({ I: 200, y: 8.6 });
+  });
+
+  it('lights the middle of St Isaac\'s Square, where the map has no lamp', () => {
+    const T = 250;
+    const { h, I } = SQUARE_LIGHTS[0];
+    expect(lampIrradiance(I, 0, h)).toBeLessThan(0.5 * 1.8); // well under what is under a post
+    for (const [i, j] of [[-2, -4], [0, 0]]) {
+      const out = placeTile({ i, j, ways: [], land: [], buildings: [], props: [] }, null, { tileSize: T });
+      const here = SQUARE_LIGHTS.filter((l) => Math.floor(l.e / T) === i && Math.floor(l.n / T) === j);
+      expect(out.lights.length / LIGHT_STRIDE).toBe(here.length);
+    }
+    expect(SQUARE_LIGHTS.every((l) => Math.floor(l.e / T) === -2 && Math.floor(l.n / T) === -4)).toBe(true);
+    // a walker on the deck of the Blue Bridge and on the roadway north of it stands in light
+    for (const [e, n] of [[-385, -826], [-396, -780], [-420, -845], [-375, -812]]) {
+      const sum = SQUARE_LIGHTS.reduce((t, l) => {
+        const r = Math.hypot(l.e - e, l.n - n);
+        return r < l.R ? t + lampIrradiance(l.I, r, l.h) * (1 - (r / l.R) ** 2) ** 2 : t;
+      }, 0);
+      expect(sum).toBeGreaterThan(0.4);
     }
   });
 

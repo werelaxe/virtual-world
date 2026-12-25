@@ -353,3 +353,38 @@ vec3 facWear(vec3 c, vec2 uv, vec4 cell, float sill, float cond, float px) {
   return c;
 }
 `;
+
+const F32 = Math.fround;
+const fract32 = (x) => F32(x - Math.floor(x));
+/** `vwHash22` of core/shader.js on the CPU, in single precision. */
+function hash22(x, y) {
+  let a = fract32(F32(F32(x) * F32(0.1031)));
+  let b = fract32(F32(F32(y) * F32(0.103)));
+  let c = fract32(F32(F32(x) * F32(0.0973)));
+  const d = F32(a * F32(b + F32(33.33)) + b * F32(c + F32(33.33)) + c * F32(a + F32(33.33)));
+  a = F32(a + d);
+  b = F32(b + d);
+  c = F32(c + d);
+  return [fract32(F32(F32(a + b) * c)), fract32(F32(F32(a + c) * b))];
+}
+
+/**
+ * The box that `facFittings` draws on a pier of the ground floor of a courtyard wall, for whatever is hung there as geometry
+ * (src/world/yards/place.js): keep in step with the GLSL above.
+ * @param {number} seed `vp.seed` of the volume
+ * @param {number} xa where the pier starts along the wall @param {number} xb where it ends
+ * @returns {{x0: number, x1: number, y0: number, y1: number}|null} metres along the wall and above the foot of the volume
+ */
+export function cableBoxOn(seed, xa, xb) {
+  const w = Math.round(Math.min(255, (xb - xa) / 0.02)) * 0.02;
+  if (w < 1) return null;
+  const start = Math.floor(xa / 5.12) * 5.12 + Math.round((xa % 5.12) / 0.02) * 0.02;
+  const [hx, hy] = hash22(Math.floor(start * 4 + 0.5) + 0.5, Math.floor(seed * 1024) + 6.5);
+  if (hx > 0.26) return null;
+  const hs = (hx * 63.7) % 1;
+  const x = start + 0.3 + (w - 0.6) * hy;
+  const y = 1.25 + 0.35 * hs;
+  const rx = 0.13 + 0.1 * hs;
+  const ry = 0.2 + 0.1 * ((hy * 9.1) % 1);
+  return { x0: x - rx, x1: x + rx, y0: y - ry, y1: y + ry };
+}

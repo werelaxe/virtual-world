@@ -12,6 +12,10 @@ uniform sampler2D uPedCloth;
 float pedSpec = 0.0;
 float pedGloss = 16.0;
 vec2 pedSlope = vec2(0.0);
+/** What the light falls on (0 cloth, 1 skin, 2 hair), how open the point is to the light around it, the way of the strands. */
+int pedKind = 0;
+float pedOcc = 1.0;
+vec3 pedStrands = vec3(0.0);
 
 float pedHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float pedNoise(vec2 p) {
@@ -36,6 +40,27 @@ float pedHairline(float ax, float z, float rec) {
   y = mix(-40.0, y, smoothstep(-37.0, -27.0, z));
   return mix(y, -63.0, (1.0 - smoothstep(-54.0, -42.0, z)) * (1.0 - smoothstep(38.0, 62.0, ax)));
 }
+/**
+ * How a person takes the light of the sun or a lamp, in place of the plain cosine: skin lets some of it in and gives it back red and soft at the edge of the
+ * shade; cloth has a nap; hair shines in a band across the strands, once in the light's colour and once, wider, in its own (after Kajiya and Kay).
+ */
+void RE_Direct_Person(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
+  float nl = dot(geometryNormal, directLight.direction);
+  vec3 w = pedKind == 1 ? vec3(0.42, 0.17, 0.1) : pedKind == 2 ? vec3(0.4) : vec3(0.1);
+  // (gone before the light grazes: from there on the steps of the shadow map show as a row of dashes)
+  vec3 d = clamp((vec3(nl) + w) / (1.0 + w), 0.0, 1.0) * smoothstep(-0.04, 0.3, nl);
+  reflectedLight.directDiffuse += d * mix(1.0, pedOcc, 0.45) * directLight.color * BRDF_Lambert(material.diffuseColor);
+  if (pedKind == 2) {
+    vec3 hv = directLight.direction + geometryViewDir; float hl = dot(hv, hv);
+    if (hl > 1e-6) {
+      float th = dot(pedStrands, hv * inversesqrt(hl)); float c1 = clamp(1.0 - (th - 0.06) * (th - 0.06), 0.0, 1.0); float c2 = clamp(1.0 - (th + 0.12) * (th + 0.12), 0.0, 1.0);
+      float gate = smoothstep(-0.05, 0.35, nl) * pedOcc;
+      reflectedLight.directDiffuse += directLight.color * gate * pedSpec * (vec3(0.026) * exp2(-(1.0 - c1) * 110.0) + (material.diffuseColor * mix(0.55, 0.16, smoothstep(0.08, 0.5, material.diffuseColor.g)) + 0.004) * exp2(-(1.0 - c2) * 22.0));
+    }
+  }
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Person
 /** Bend a normal by slopes along the two directions of the cloth's sheet. */
 vec3 pedBend(vec3 n, vec3 eye, vec2 uv, vec2 slope, float fd) {
   vec3 q0 = dFdx(eye); vec3 q1 = dFdy(eye); vec2 s0 = dFdx(uv); vec2 s1 = dFdy(uv);
@@ -43,6 +68,7 @@ vec3 pedBend(vec3 n, vec3 eye, vec2 uv, vec2 slope, float fd) {
   vec3 t = a * s0.x + b * s1.x; vec3 u = a * s0.y + b * s1.y;
   float lt = dot(t, t); float lu = dot(u, u);
   if (lt < 1e-20 || lu < 1e-20) return n;
+  pedStrands = u * inversesqrt(lu);
   vec3 r = n - fd * (t * inversesqrt(lt) * slope.x + u * inversesqrt(lu) * slope.y);
   float l = dot(r, r);
   return l > 1e-8 ? r * inversesqrt(l) : n;
@@ -63,7 +89,7 @@ const FACE = /* glsl */ `
       float ch = exp(-dot(vec2((mx - 45.0) / 17.0, (m.y + 31.0) / 15.0), vec2((mx - 45.0) / 17.0, (m.y + 31.0) / 15.0))) * fr;
       float no = exp(-dot(vec2(mx / 13.0, (m.y + 41.0) / 14.0), vec2(mx / 13.0, (m.y + 41.0) / 14.0))) * fr;
       float ea = smoothstep(68.0, 78.0, mx) * smoothstep(-40.0, -20.0, m.y) * (1.0 - smoothstep(26.0, 40.0, m.y));
-      col *= mix(vec3(1.0), vec3(1.05, 0.8, 0.76), clamp((0.5 + 0.35 * s1) * ch + 0.5 * no + 0.55 * ea, 0.0, 1.0));
+      col *= mix(vec3(1.0), vec3(1.04, 0.85, 0.83), clamp((0.4 + 0.4 * s1) * ch + 0.5 * no + 0.6 * ea, 0.0, 1.0));
       col *= mix(vec3(1.0), vec3(1.03, 1.02, 0.97), smoothstep(24.0, 48.0, m.y) * fr);
       vec2 so = vec2((mx - 27.0) / 19.0, (m.y + 6.0) / 11.0);
       col *= mix(vec3(1.0), vec3(0.86, 0.78, 0.8), exp(-dot(so, so)) * fr * (0.35 + 0.45 * old + 0.2 * s2));
@@ -71,7 +97,12 @@ const FACE = /* glsl */ `
 ${near}
       col *= 1.0 + 0.06 * (pedNoise(m.xy * 0.9) - 0.5) * nearK;
 #endif
-      col *= 1.0 - 0.16 * (1.0 - smoothstep(-132.0, -112.0, m.y));
+      // under the jaw, and down in the collar
+      pedKind = 1;
+      pedOcc *= 1.0 - 0.5 * smoothstep(-84.0, -116.0, m.y - 0.16 * max(m.z - 20.0, 0.0)) * (1.0 - 0.35 * smoothstep(-128.0, -150.0, m.y)) - 0.22 * smoothstep(-150.0, -186.0, m.y);
+      pedOcc *= 1.0 - 0.3 * exp(-dot(vec2((mx - 18.0) / 9.0, (m.y + 2.0) / 10.0), vec2((mx - 18.0) / 9.0, (m.y + 2.0) / 10.0))) * fr;
+      // (under a hood the throat is wrapped up)
+      if ((pflags & ${FEAT.HOOD}) != 0 && m.y < -100.0 - 0.3 * (60.0 - m.z)) { col = vPedInner * 0.7; pedKind = 0; }
       // the beard: stubble on many men, a full one on some (the corners stand out there: render.js)
       if (fem < 0.5 && kid < 0.05) {
         float side = smoothstep(-6.0, 4.0, m.z);
@@ -81,9 +112,11 @@ ${near}
         bm = max(bm, (full ? 1.0 : 0.6) * fr * (1.0 - smoothstep(20.0, 33.0, mx)) * smoothstep(-67.0, -62.0, m.y) * (1.0 - smoothstep(-59.0, -51.0, m.y))); // the moustache
         vec2 lq = vec2(mx / 24.0, (m.y + 72.5) / 9.5);
         bm *= smoothstep(0.8, 1.15, dot(lq, lq));
-        float hairy = full ? 0.94 : 0.1 + 0.24 * step(0.45, s3) * s1;
+        float hairy = full ? 0.94 : 0.16 + 0.4 * step(0.45, s3) * s1;
         float hs = 0.8 + 0.4 * pedNoise(vec2(m.x * 0.9, m.y * 0.22));
-        col = mix(col, full ? vPedHair * hs * 0.85 : col * vec3(0.5, 0.52, 0.56), clamp(bm * hairy, 0.0, 1.0));
+        // (a shaven jaw is a little greyer than the cheek; only close by, single hairs)
+        float gr = mix(1.0, 0.55 + 0.9 * pedNoise(m.xy * 1.9), nearK * (1.0 - smoothstep(0.5, 1.3, mpx)));
+        col = mix(col, full ? vPedHair * hs * 0.85 : mix(vec3(dot(col, vec3(0.33))), col, 0.7) * 0.74, clamp(bm * hairy * (full ? 1.0 : gr), 0.0, 1.0));
         if (full) pedSpec = 0.0;
       }
       // lips: a bow above, fuller below, a dark line between, soft at the corners
@@ -99,13 +132,11 @@ ${near}
         col = mix(col, lc, lip * mix(0.62, 0.9, step(1.5, vPedIn.w)) * (0.4 + 0.6 * nearK));
         float ln = pedLine(ly, 0.75, mpx) * (1.0 - smoothstep(0.86, 1.02, u2)) * fr;
         col *= 1.0 - 0.6 * ln;
-        float cn = exp(-dot(vec2((mx - 26.0) / 2.6, (m.y + 72.5) / 2.6), vec2((mx - 26.0) / 2.6, (m.y + 72.5) / 2.6))) * fr;
-        col *= 1.0 - 0.16 * cn;
         pedSpec += 0.1 * lip * (1.0 - step(0.0, ly));
         // the furrow from the nose to the mouth, the shade under the lip, the nostrils
         float fx = 17.0 + (m.y + 44.0) * -0.42; float fs = smoothstep(-80.0, -66.0, m.y) * (1.0 - smoothstep(-48.0, -38.0, m.y));
         col *= 1.0 - (0.05 + 0.24 * old + 0.05 * s2) * (1.0 - kid) * exp(-pow(abs(mx - fx) / 2.6, 2.0)) * fs * fr;
-        col *= 1.0 - 0.12 * exp(-dot(vec2(mx / 13.0, (m.y + 86.0) / 4.0), vec2(mx / 13.0, (m.y + 86.0) / 4.0))) * fr;
+        pedOcc *= 1.0 - 0.25 * exp(-dot(vec2(mx / 14.0, (m.y + 86.0) / 5.0), vec2(mx / 14.0, (m.y + 86.0) / 5.0))) * fr;
         vec2 ns = vec2((mx - 6.8) / 3.4, (m.y + 51.5) / 2.3);
         col *= 1.0 - 0.5 * exp(-dot(ns, ns)) * fr;
       }
@@ -142,6 +173,16 @@ ${near}
         float cf = smoothstep(47.0, 51.0, mx) * (1.0 - smoothstep(58.0, 64.0, mx)) * (1.0 - smoothstep(4.0, 11.0, abs(m.y + 1.0)));
         col *= 1.0 - 0.3 * old * cf * (0.5 + 0.5 * sin(m.y * 1.7 + (mx - 47.0) * 0.25 * sign(m.y))) * nearK;
       }
+#if PED_DETAIL == 1
+      // spectacles, painted from the middle level on: a rim, a bridge and the sides, never thinner than they can be seen
+      if ((pflags & ${FEAT.GLASSES}) != 0) {
+        float gr = length(vec2((mx - 31.5) / 23.5, (m.y + 2.0) / 18.5));
+        float rim = max(pedLine((gr - 1.0) * 20.0, 1.3, mpx) * step(m.z, 200.0), max(pedLine(m.y - 1.0, 1.3, mpx) * (1.0 - smoothstep(7.0, 9.0, mx)), pedLine(m.y - 3.0, 1.7, mpx) * smoothstep(53.0, 56.0, mx) * smoothstep(0.0, 8.0, m.z)));
+        rim *= max(fr, smoothstep(53.0, 56.0, mx));
+        if (vPedHa.w > 0.5) rim = max(rim, (1.0 - smoothstep(1.0, 1.0 + mpx / 20.0, gr)) * fr);
+        col = mix(col, vec3(0.013, 0.012, 0.012), rim * (vPedHa.w > 0.5 ? 0.95 : 0.8));
+      }
+#endif
       // brows: a soft band of hairs, straighter and heavier on men; grey goes with grey hair
       {
         float bu = (mx - 32.0) / 20.0; float by = 16.8 + 3.6 * fem * s1 - (2.4 + 1.8 * fem) * (bu - 0.25) * (bu - 0.25) - 0.8 * step(0.6, bu);
@@ -166,10 +207,21 @@ ${near}
         pedSpec *= 1.0 - 0.8 * in1;
       }
     }
-    if (pr == ${REGION.HANDS} && distance(vPedCol, vPedSkin) < 0.12) {
-      // knuckles and finger tips are redder, the backs paler
-      col *= mix(vec3(1.0), vec3(1.03, 0.84, 0.8), 0.5 * (1.0 - smoothstep(-0.165, -0.1, q.y)) + 0.35 * exp(-(q.y + 0.088) * (q.y + 0.088) / 0.000144));
-      pedSpec += 0.03;
+    if ((pr == ${REGION.UARM} || pr == ${REGION.FARM} || pr == ${REGION.THIGH} || pr == ${REGION.SHIN}) && distance(vPedCol, vPedSkin) < 0.0015) pedKind = 1;
+    if (pr == ${REGION.HANDS}) {
+      // between the fingers and up the sleeve it is dark
+      float fz = q.z / 0.0186 + 0.02; float gp = (1.0 - smoothstep(0.1, 0.24 + px * 60.0, abs(fract(fz) - 0.5) < 0.5 ? min(fract(fz), 1.0 - fract(fz)) : 0.5)) * step(abs(q.z), 0.024) * (1.0 - smoothstep(-0.1, -0.082, q.y));
+      pedOcc *= 1.0 - 0.5 * gp * midK;
+      pedOcc *= 1.0 - 0.5 * smoothstep(-0.034, -0.004, q.y) * step(0.5, vPedSk.w);
+      if (distance(vPedCol, vPedSkin) < 0.12) {
+        // knuckles and finger tips are redder, the backs paler, the tendons and the nails just seen
+        pedKind = 1;
+        col *= mix(vec3(1.0), vec3(1.03, 0.84, 0.8), 0.5 * (1.0 - smoothstep(-0.165, -0.1, q.y)) + 0.35 * exp(-(q.y + 0.088) * (q.y + 0.088) / 0.000144));
+        col *= 1.0 - 0.2 * gp * midK;
+        col *= 1.0 + 0.1 * (pedNoise(q.yz * 300.0) - 0.5) * nearK;
+        pedBumpH += 0.0007 * cos(q.z * 338.0) * smoothstep(-0.1, -0.075, q.y) * (1.0 - smoothstep(-0.05, -0.03, q.y)) * nearK;
+        pedSpec += 0.03;
+      }
     }
 `;
 
@@ -182,11 +234,21 @@ const HAIR = /* glsl */ `
       float lock = mix(0.5, 0.55 * pedNoise(vec2((u + wv) * 85.0, v * 4.0 + seed * 7.0)) + 0.45 * pedNoise(vec2((u - 0.6 * wv) * 210.0, v * 7.0 + seed * 11.0)), smoothstep(0.03, 0.22, v));
       float hr = pedNoise(vec2((u + wv) * 520.0, v * 9.0));
       float hk = nearK * (1.0 - smoothstep(0.0012, 0.0035, px));
+      pedKind = 2;
+#if PED_DETAIL > 1
+      {
+        // the ends are not cut with a ruler: locks and single hairs, longer and shorter
+        float en = 0.5 * pedNoise(vec2(u * 62.0 + 3.0, seed * 77.0)) + 0.3 * pedNoise(vec2(u * 190.0, seed * 31.0)) + 0.2 * pedNoise(vec2(u * 700.0, seed * 55.0));
+        float lim = vPedHa.w > 0.5 ? 1.03 - 0.2 * en : 0.565 - 0.1 * en;
+        if (v > mix(2.0, lim, step(px, 0.004)) && dist < 15.0) discard;
+      }
+#endif
       col *= 0.62 + 0.62 * lock + 0.45 * (hr - 0.5) * hk;
       col = mix(col, col * vec3(1.16, 1.06, 0.92), smoothstep(0.45, 1.0, v));
       col *= 0.78 + 0.22 * smoothstep(0.0, 0.18, v);
-      pedSlope = vec2((lock - 0.5) * 0.9 + (hr - 0.5) * 0.5 * hk, 0.0);
-      pedSpec = 0.22 * (0.4 + 0.9 * lock); pedGloss = 14.0;
+      pedSlope = vec2((lock - 0.5) * 0.8 + (hr - 0.5) * 0.7 * hk, 0.0);
+      pedOcc *= 0.65 + 0.45 * lock;
+      pedSpec = 0.45 + 0.4 * lock + 0.9 * (hr - 0.5) * hk;
     }
 `;
 
@@ -260,22 +322,23 @@ const CLOTH = /* glsl */ `
       if (cut != ${CUT.SWEATER} && cut != ${CUT.TEE} && tr) sm = max(sm, pedLine(hy - 0.275, 0.0011, px) * step(0.25, abs(uu - 0.5)) * step(1.5, float(cut)));
       col *= 1.0 - 0.38 * sm * midK; pedBumpH -= 0.0012 * sm * midK;
       if (tr && (pflags & ${FEAT.SKIRT}) == 0) {
-        float hem = longTop ? -0.166 : -0.052; // the edge of the jacket or the shirt
+        float hem = longTop ? -0.166 : -0.1; // the edge of the jacket or the shirt
         float band = 1.0 - smoothstep(hem, hem + 0.002 + px, q.y);
         bool rib = cut == ${CUT.HOODIE} || cut == ${CUT.SWEATER} || (cut == ${CUT.JACKET} && fract(seed * 31.0) < 0.4);
         col *= 1.0 - 0.12 * band * midK - 0.3 * pedLine(q.y - hem - 0.001, 0.001, px) * midK;
-        if (rib) { float r = sin(uu * 900.0); col *= 1.0 + 0.1 * r * band * nearK; pedBumpH += 0.0009 * r * band * nearK; }
+        if (rib) { float rk = band * nearK * (1.0 - smoothstep(0.0012, 0.0028, px)); col *= 1.0 + 0.09 * sin(uu * 754.0) * rk; pedSlope.x += 0.55 * cos(uu * 754.0) * rk; cl *= 1.0 - 0.7 * band; }
       }
       if (arm && q.y < -0.4) {
         float fy = q.y + 0.3; // down the forearm
         float c1 = 1.0 - smoothstep(-0.196, -0.193, fy); bool rib = cut == ${CUT.HOODIE} || cut == ${CUT.SWEATER} || cut == ${CUT.JACKET};
-        if (cut != ${CUT.COAT} && cut != ${CUT.TEE}) { col *= 1.0 - 0.3 * pedLine(fy + 0.195, 0.0011, px) * midK; if (rib) { float r = sin(uu * 290.0); col *= 1.0 + 0.12 * r * c1 * nearK; pedBumpH += 0.001 * (r + 1.0) * c1 * nearK; } }
+        if (cut != ${CUT.COAT} && cut != ${CUT.TEE}) { col *= 1.0 - 0.3 * pedLine(fy + 0.195, 0.0011, px) * midK; if (rib) { float rk = c1 * nearK * (1.0 - smoothstep(0.0012, 0.0028, px)); col *= 1.0 + 0.09 * sin(uu * 232.48) * rk; pedSlope.x += 0.55 * cos(uu * 232.48) * rk; cl *= 1.0 - 0.7 * c1; } }
         else col *= 1.0 - 0.2 * pedLine(fy + 0.222, 0.0009, px) * nearK;
       }
       // the front: how the garment closes
       if (front > 0.0 && (tr || (tail && (cut == ${CUT.COAT} || cut == ${CUT.JACKET} || cut == ${CUT.PUFFER})))) {
         bool lap = cut == ${CUT.COAT} || cut == ${CUT.BLAZER};
         float vee = lap ? max(0.0, (hy - 0.15) * 0.36) : cut == ${CUT.SHIRT} ? max(0.0, (hy - 0.33) * 0.4) : cut == ${CUT.JACKET} || cut == ${CUT.PUFFER} || cut == ${CUT.DENIM} ? max(0.0, (hy - 0.3) * (0.15 + 0.35 * fract(seed * 23.0))) : 0.0;
+        if ((pflags & ${FEAT.HOOD}) != 0) { vee = lap ? max(0.0, (hy - 0.32) * 0.3) : 0.0; open = 0.0; } // (whoever has the hood up has buttoned up)
         float gap = vee + open * (0.026 + 0.03 * (1.0 - smoothstep(-0.2, 0.35, hy)) + 0.006 * sin(hy * 17.0 + seed * 30.0));
         bool closes = lap || cut == ${CUT.SHIRT} || cut == ${CUT.JACKET} || cut == ${CUT.DENIM} || cut == ${CUT.PUFFER} || cut == ${CUT.VEST};
         if (cut == ${CUT.VEST}) gap = vee;
@@ -283,11 +346,13 @@ const CLOTH = /* glsl */ `
           float in1 = gap > 0.002 ? 1.0 - smoothstep(gap, gap + 0.0015 + px, ax) : 0.0;
           vec3 un = vPedInner * (0.62 + 0.3 * (1.0 - smoothstep(0.0, max(gap, 0.001), ax)));
           // under it a T-shirt with its neck, or a jumper, and the throat above
-          float nk = hy - (0.375 + 0.5 * ax);
-          un = mix(un, vPedSkin * 0.8, smoothstep(0.0, 0.002 + px, nk) * (cut == ${CUT.SHIRT} || fract(seed * 61.0) < 0.6 ? 1.0 : 0.0));
-          un *= 1.0 - 0.25 * pedLine(nk, 0.003, px);
+          float nk = cut == ${CUT.SHIRT} ? hy - (0.36 + 0.7 * ax) : hy - (0.43 - (0.02 + 0.03 * fract(seed * 61.0)) * exp(-q.x * q.x / 0.0032) - 1.1 * ax * ax);
+          // (a hood up: a jumper to the chin)
+          float sk = (pflags & ${FEAT.HOOD}) != 0 ? 0.0 : smoothstep(0.0, 0.001 + px, nk);
+          un *= 1.0 - (0.3 * pedLine(nk, 0.0012, px) + 0.16 * pedLine(nk + 0.015, 0.0009, px)) * (1.0 - sk);
+          un = mix(un, vPedSkin, sk);
           col = mix(col, un, in1 * midK);
-          if (in1 > 0.5) { cl = 0.5; pedSpec = 0.0; }
+          if (in1 > 0.5) { cl = 0.5 * (1.0 - sk); pedSpec = 0.0; if (sk > 0.5) pedKind = 1; pedOcc *= 1.0 - 0.45 * smoothstep(0.018, 0.0, gap - ax) * step(0.002, gap); }
           float ed = ax - gap;
           col *= 1.0 - 0.45 * pedLine(ed, 0.0016, px) * midK;
           pedBumpH += 0.003 * smoothstep(-0.003, 0.004, ed) * (1.0 - smoothstep(0.012, 0.05, ed)) * midK;
@@ -313,9 +378,9 @@ const CLOTH = /* glsl */ `
           float dip = cut == ${CUT.DRESS} ? 0.075 : cut == ${CUT.HOODIE} ? 0.012 : 0.03;
           float ny = 0.43 - dip * exp(-q.x * q.x / 0.0032) - 1.1 * ax * ax;
           float ab = q.y - ny;
-          col = mix(col, vPedSkin * 0.94, smoothstep(0.0, 0.001 + px, ab) * midK);
+          col = mix(col, vPedSkin, smoothstep(0.0, 0.001 + px, ab) * midK);
           col *= 1.0 - 0.35 * pedLine(ab, 0.0012, px) * midK - 0.18 * pedLine(ab + 0.016, 0.0009, px) * nearK;
-          if (ab > 0.0) cl = 0.0;
+          if (ab > 0.0) { cl = 0.0; pedKind = 1; }
         }
         // pockets
         if (cut == ${CUT.JACKET} || cut == ${CUT.PUFFER}) { vec2 a = vec2(ax - 0.1, hy); float al = clamp(dot(a, vec2(0.32, -0.947)) / 0.075, -1.0, 1.0); float d = length(a - vec2(0.32, -0.947) * al * 0.075); float pk = pedLine(d, 0.0032, px); col *= 1.0 - 0.5 * pk * midK; pedBumpH -= 0.002 * pk * midK; }
@@ -329,6 +394,15 @@ const CLOTH = /* glsl */ `
         } else if (cut == ${CUT.SHIRT}) { vec2 c = vec2(q.x + 0.075, hy - 0.215); float d = max(abs(c.x) - 0.036, max(c.y - 0.02, -c.y - 0.055)); col *= 1.0 - 0.18 * pedLine(d, 0.0008, px) * nearK; }
       }
       if (tail && cut != ${CUT.NONE}) { col *= 1.0 - 0.25 * pedLine(q.y + 0.378, 0.0009, px) * nearK; if (cut == ${CUT.COAT}) col *= 1.0 - 0.35 * pedLine(uu > 0.5 ? uu - 1.0 : uu, 0.0012, px) * step(q.y, -0.12) * midK; }
+#if PED_DETAIL == 1
+      // the straps of a backpack and of a shoulder bag, painted from the middle level on
+      if (tr && (pflags & ${FEAT.BACKPACK | FEAT.CHILD_BAG | FEAT.CUBE | FEAT.SHOULDERBAG}) != 0) {
+        float sb = 0.0;
+        if ((pflags & ${FEAT.BACKPACK | FEAT.CHILD_BAG | FEAT.CUBE}) != 0) sb = pedLine(ax - 0.1 - 0.05 * smoothstep(0.22, 0.1, q.y), 0.018, px) * smoothstep(0.07, 0.09, q.y) * step(q.z, 0.0);
+        if ((pflags & ${FEAT.SHOULDERBAG}) != 0) { vec2 a = vec2(q.x + 0.17, q.y - 0.03); sb = max(sb, pedLine(a.x * 0.797 - a.y * 0.603, 0.015, px) * step(0.0, a.y)); }
+        col = mix(col, vPedHa.rgb, sb * midK);
+      }
+#endif
       // sailcloth and leather shine a little
       if (cut == ${CUT.JACKET} && quilt < 0.5) { pedSpec = max(pedSpec, fract(seed * 91.0) < 0.35 ? 0.2 : 0.04); pedGloss = 14.0; }
     }
@@ -389,9 +463,17 @@ const CLOTH = /* glsl */ `
       col *= 1.0 + 0.12 * (pedNoise(q.xy * 160.0 + q.z * 90.0) - 0.5) * nearK;
     }
     if (cl > 0.0) {
-      pedSlope += (pedFold.rg - 0.50196) * vec2(pedFlip, 1.0) * ${(2 * SLOPE).toFixed(2)} * cl * midK;
-      col *= mix(1.0, 0.5 + 0.56 * pedFold.b, min(cl, 1.0) * midK);
+      pedSlope += (pedFold.rg - 0.50196) * vec2(pedFlip, 1.0) * ${(2 * SLOPE).toFixed(2)} * 1.3 * cl * midK;
+      float fs = mix(1.0, 0.36 + 0.7 * pedFold.b, min(cl, 1.0) * midK);
+      pedOcc *= fs;
+      col *= sqrt(fs);
     }
+    // where the body stands in its own light: round the neck, under the hem of the jacket, in the shoe
+    if (pb == ${BONE.TORSO} && pr == ${REGION.TOP}) pedOcc *= 1.0 - 0.42 * (1.0 - smoothstep(0.06, 0.135, length(q.xz - vec2(0.0, 0.012)))) * smoothstep(0.3, 0.41, q.y);
+    if (legP && (pflags & ${FEAT.SKIRT}) == 0) pedOcc *= 1.0 - 0.5 * (pb == ${BONE.PELVIS} ? 1.0 : smoothstep(-0.13, 0.0, q.y + (longTop ? 0.1 : 0.03))); // (a soft edge: a hard one reads as a stripe on the trousers)
+    if (legP && (pflags & ${FEAT.SKIRT}) != 0) pedOcc *= 1.0 - 0.55 * smoothstep(-0.52, -0.36, q.y);
+    if (pr == ${REGION.SHOES}) pedOcc *= 1.0 - 0.45 * smoothstep(0.05, 0.082, q.y + 0.075);
+    pedOcc = clamp(pedOcc, 0.0, 1.0);
 `;
 
 /** `col` in, `col` out; `q px dist nearK midK pb pr pmask pflags bulk quilt cloth seed pedFold` are set. */
@@ -400,7 +482,7 @@ export const PERSON_PAINT = FACE + HAIR + CLOTH;
 /** After the lights: the gloss of hair, leather and wet eyes from the sun, in proportion to the light that reached the point (its shadow included). */
 export const PERSON_GLOSS = /* glsl */ `
 #if PED_DETAIL > 0 && NUM_DIR_LIGHTS > 0
-  if (pedSpec > 0.0) {
+  if (pedSpec > 0.0 && pedKind != 2) {
     vec3 hv = directionalLights[0].direction + geometryViewDir;
     float hl = dot(hv, hv);
     if (hl > 1e-6) {

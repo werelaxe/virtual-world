@@ -9,7 +9,8 @@
  *   the far level and the collision of every model. The far level is kept for good: it is the skyline.
  *   In the built site all this comes in one file, the start table (landmark/startFormat.js), and the code of a model is
  *   loaded when its near or mid level is first wanted.
- * - Every frame it picks a level per model by the distance from the camera to the model's bounding sphere:
+ * - Every frame it picks a level per model by the distance from the camera to the model's bounding box as it stands in
+ *   the city (landmark/screenSize.js `boxDistance`; not to its sphere, which reaches far past the walls of a long building):
  *   near within `landmarks.detail`, mid within `landmarks.mid`, far within `landmarks.far`. Near and mid are
  *   built in a worker on demand and freed when the camera is far again. A model always shows the best level it
  *   has; a change of level is a short screen-door cross-fade (complementary pixel sets), so nothing pops and
@@ -40,7 +41,7 @@
  *   `meta.midTo`: near and mid end there, metres to its centre on a screen of 1080 lines with a field of view of 70°
  *   (further on a finer screen: what counts is the size of its triangles in pixels; past a few to the pixel a marble
  *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`. A model that names no `midTo` ends
- *   its mid level at 50 of its heights: a garden statue a kilometre away is not worth thousands of triangles.
+ *   its mid level at 50 of its heights from its box: a garden statue a kilometre away is not worth thousands of triangles.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -67,6 +68,8 @@
  *   round every 'statue').
  * - Pools: with `meta.flood.pool` the floodlights of the pieces at `meta.anchors` light the ground round them too
  *   (landmark/pools.js: one point source of the lamp light each, while the model is on screen after dark).
+ * - Shops: the lit shop windows and doors of the ground floor light the pavement like those of the houses
+ *   (landmark/shopLight.js: found in the geometry by the worker, sources within `signage.distance`).
  * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
  *   on a neutral ground under the real sky; `ctx.world.landmarks.studio` takes the pictures.
  */
@@ -94,10 +97,11 @@ import { basinsOf } from './landmark/basin.js';
 import { LandmarkMaterials } from './landmark/material.js';
 import { glazingOf } from './landmark/glazing.js';
 import { TextAtlas } from './landmark/atlas.js';
-import { projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
+import { boxDistance, projectedBoxRadius, boxHidden } from './landmark/screenSize.js';
 import { SculptStore } from './landmark/sculptFiles.js';
 import { FrontLight } from './landmark/frontLight.js';
 import { FloodPools } from './landmark/pools.js';
+import { ShopLights } from './landmark/shopLight.js';
 
 const LODS = ['near', 'mid', 'far'];
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
@@ -116,6 +120,7 @@ const _frustum = new Frustum();
 const _sphere = new Sphere();
 const _size = new Vector2();
 const _fwd = new Vector3();
+const _shopsNow = { time: 0, on: false, win: 0, range: 0 };
 const _mvp = new Matrix4();
 
 /*
@@ -412,7 +417,7 @@ class Model {
     this.frame = frame;
     this.radius = entry.meta.radius > 0 ? entry.meta.radius : 30;
     this.height = entry.meta.height > 0 ? entry.meta.height : 30;
-    /** Metres to its centre up to which it shows its mid level: `meta.midTo`, or by its size (`MID_HEIGHTS`). */
+    /** Metres up to which it shows its mid level, against `reach`: `meta.midTo`, or by its size (`MID_HEIGHTS`). */
     this.midTo = entry.meta.midTo > 0 ? entry.meta.midTo : this.height * MID_HEIGHTS + this.radius;
     this.object = new Group();
     this.object.name = `landmark:${entry.id}`;
@@ -436,7 +441,12 @@ class Model {
     /** Level fading out, @type {string|null} */
     this.leaving = null;
     this.fadeT = 1;
+    /** Metres from the camera to the bounding box (to the sphere until the box is known): the level goes by it. */
     this.distance = Infinity;
+    /** Metres to the bounding sphere, 0 inside it: "the camera stands beside it". */
+    this.sphereDistance = Infinity;
+    /** What `midTo` is compared with: metres to the centre for a `meta.midTo`, else to the box, plus the radius. */
+    this.reach = Infinity;
     /** Distance to the centre of the sphere. */
     this.centreDistance = Infinity;
     /** Radius of the bounding sphere on screen, pixels, times the share of it ahead of the camera. */
@@ -454,6 +464,8 @@ class Model {
     this.holdUntil = 0;
     /** Triangles of the near level once built at the current quality (0 = not known yet). */
     this.nearTris = 0;
+    /** Its shop windows and lit doors (landmark/shopLight.js `shopPanes`), from the first near or mid level on. */
+    this.panes = null;
     this.collision = null;
     /** Bounds in the model's frame once the far level is built (see `updateCentre`). */
     this.box = null;
@@ -552,6 +564,8 @@ class Landmarks {
     this.seasonal = [];
     /** The light of the statues' floodlights on the ground (`meta.flood.pool`). */
     this.pools = new FloodPools();
+    /** The light of the shop windows and lit doors on the pavement. */
+    this.shops = new ShopLights();
     /** The light the floodlit fronts throw back on the ground before them. */
     this.fronts = new FrontLight();
     /** Pixels of a metre at one metre against the reference screen (`REF_K`). */
@@ -854,6 +868,8 @@ class Landmarks {
       model.object.add(mesh);
     }
     if (near) model.nearTris = lv.tris;
+    // the panes of the ground floor (landmark/shopLight.js); the near level has those over the doors too
+    if (res.panes && (near || !model.panes)) model.panes = res.panes;
     model.object.updateMatrixWorld(true);
     lv.state = 'ready';
     model.fails[lv.lod] = 0;
@@ -894,7 +910,7 @@ class Landmarks {
   }
 
   /**
-   * Where every model is on screen: distance to its bounding sphere, the sphere's radius in pixels (against the
+   * Where every model is on screen: distance to its bounding box and sphere, the sphere's radius in pixels (against the
    * camera's vertical field of view and the viewport height, capped by the projected bounding box: BOX_GAIN) and
    * whether it touches the view frustum.
    */
@@ -917,10 +933,17 @@ class Landmarks {
     const focus = ctx.world ? ctx.world.viewFocus : null;
     for (const m of this.models) {
       const dc = _cam.distanceTo(m.centre);
-      m.distance = Math.max(0, dc - m.radius);
-      // the camera is on its way to a street (opening.js): the models there are wanted as if it had arrived
-      if (focus) m.distance = Math.min(m.distance, Math.max(0, focus.position.distanceTo(m.centre) - m.radius));
+      const box = this.studioId ? null : m.box, M = m.object.matrixWorld.elements;
+      m.sphereDistance = Math.max(0, dc - m.radius);
+      m.distance = box ? boxDistance(box, M, _cam.x, _cam.y, _cam.z) : m.sphereDistance;
       m.centreDistance = dc;
+      m.reach = m.meta.midTo > 0 ? dc : m.distance + m.radius;
+      if (focus) {
+        // the camera is on its way to a street (opening.js): the models there are wanted as if it had arrived
+        const p = focus.position, s = Math.max(0, p.distanceTo(m.centre) - m.radius);
+        m.sphereDistance = Math.min(m.sphereDistance, s);
+        m.distance = Math.min(m.distance, box ? boxDistance(box, M, p.x, p.y, p.z) : s);
+      }
       // the share of the sphere's depth that lies ahead of the camera: 1 in front, 0 behind; a big sphere round
       // the camera (the General Staff arc seen from the square) counts by its part ahead, not as the whole screen
       const depth = (m.centre.x - _cam.x) * _fwd.x + (m.centre.y - _cam.y) * _fwd.y + (m.centre.z - _cam.z) * _fwd.z;
@@ -961,7 +984,7 @@ class Landmarks {
       // a statue is a silhouette long before a cathedral is
       if ((base === 'near' || base === 'mid') && !this.studioId) {
         const to = m.midTo * this.density * (m.shown === 'far' ? 1 : RANGE_KEEP);
-        if (m.centreDistance > to) base = 'far';
+        if (m.reach > to) base = 'far';
       }
       m.want = base;
       m.demoted = false;
@@ -1004,7 +1027,7 @@ class Landmarks {
       const room = isNear ? budget : budget * FIT_PROMOTE;
       // the biggest, and what fills the view, are always near; so is a statue the walker stands beside: of a pair (the lions
       // of a pier) the middle can lie behind him, and by its sphere it ranks under a palace across the square
-      if (i === 0 || m.px >= this.mustPx || (m.meta.nearTo > 0 && m.distance <= 0 && m.boxPx >= minPx)) sum += t;
+      if (i === 0 || m.px >= this.mustPx || (m.meta.nearTo > 0 && m.sphereDistance <= 0 && m.boxPx >= minPx)) sum += t;
       else if (!isNear && this.time < m.holdUntil) this.demote(m); // just demoted: wait (takes nothing)
       else if (!full && sum + t <= room) sum += t;
       else {
@@ -1026,7 +1049,7 @@ class Landmarks {
     const on = !!store && !this.studioId && !!this.ctx.settings.get('landmarks.occlusion');
     let pick = null;
     for (const m of this.models) {
-      if (!on || !m.box || !m.nearView || m.distance <= 0 || this.wanted(m.distance, m.shown) !== 'near') {
+      if (!on || !m.box || !m.nearView || m.sphereDistance <= 0 || this.wanted(m.distance, m.shown) !== 'near') {
         m.occluded = false;
         m.occHits = 0;
         continue;
@@ -1144,6 +1167,12 @@ class Landmarks {
       this.pools.update(ctx.world.lampLight, this.models, this.mats.flood);
       this.fronts.update(ctx.world.lampLight, this.models, this.mats.flood, ctx.world);
       if (this.fronts.casting) fading = true;
+      const lamps = ctx.env.lampsOn;
+      _shopsNow.time = hours;
+      _shopsNow.on = (lamps === undefined ? this.mats.flood : lamps) > 0.01;
+      _shopsNow.win = this.mats.shared.uLmWin.value;
+      _shopsNow.range = ctx.settings.get('signage.distance');
+      this.shops.update(dt, ctx.world.lampLight, this.models, _cam, _shopsNow);
     }
     // screenshots wait for fades to end
     if (fading && this.fadeToken === null) this.fadeToken = ctx.engine.busy.begin('landmark fade');
@@ -1335,6 +1364,7 @@ class Landmarks {
       if (this.ctx.world.tiles && this.ctx.world.tiles.query) this.ctx.world.tiles.query.removeSolids(`lm:${m.id}`);
     }
     this.pools.dispose();
+    this.shops.dispose();
     this.fronts.dispose();
     this.store.dispose();
     this.root.removeFromParent();

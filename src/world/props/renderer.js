@@ -96,7 +96,7 @@ export class PropRenderer {
       mesh.castShadow = !!pool.def.shadow && this.shadows;
       mesh.receiveShadow = true;
       if (!pool.farShadow) nearShadowsOnly(mesh);
-      if (pool.def.water) mesh.renderOrder = 2;
+      if (pool.def.water) mesh.renderOrder = pool.def.order || 2;
     }
     const U = this.U;
     const reach = pool.reach;

@@ -116,7 +116,8 @@ function inRings(rings, x, y) {
 
 /**
  * @param {Object} tile decoded tile (docs/data-format.md)
- * @param {{tileSize?: number, zones?: Object|null}} [opts] `zones`: the result of `facadeZones(tile, style)` for
+ * @param {{tileSize?: number, zones?: Object|null, onYards?: Function}} [opts] `onYards({ yards, cells, yardAt, N })` gets the
+ *   yards as found (cell lists of the 1 m raster, tile metres) for src/world/yards/place.js; `zones`: the result of `facadeZones(tile, style)` for
  *   sills, belt heights and the depth of risalits (optional: without it there are no sills)
  * @returns {Object<string, Float32Array>} records, see `S`
  */
@@ -343,7 +344,11 @@ export function extractSites(tile, opts = {}) {
         const ur = (x - z.a[0]) * z.dir[0] + (y - z.a[1]) * z.dir[1];
         depth = Math.max(0, z.depthAt(ur) || 0);
       }
-      holeRec.push(wx(x + ed.nx * (depth + 0.012)), 0.26, wz(y + ed.ny * (depth + 0.012)), ed.nx, -ed.ny, HOLE.VENT, wi, 0.24 + hr.next() * 0.08);
+      const size = 0.24 + hr.next() * 0.08;
+      // on the face of the plinth and under its top, not half behind it
+      const plinth = z && z.plinthTop > 0.32 ? z.plinthTop : 0;
+      const out = depth + (plinth ? 0.04 : 0.012);
+      holeRec.push(wx(x + ed.nx * out), plinth ? Math.min(0.26, plinth - 0.03 - size * 0.275) : 0.26, wz(y + ed.ny * out), ed.nx, -ed.ny, HOLE.VENT, wi, size);
     }
     // a bin enclosure near the start of the wall, 1.2 m from the corner and 0.9 m out
     if (yard >= 0 && ed.L > 4) {
@@ -534,6 +539,7 @@ export function extractSites(tile, opts = {}) {
     }
   }
 
+  if (opts.onYards) opts.onYards({ yards, cells: yardCells, yardAt, N });
   return {
     yards: Float32Array.from(yardRec),
     pts: Float32Array.from(pts),

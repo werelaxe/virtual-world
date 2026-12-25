@@ -550,6 +550,9 @@ Your `build` runs three times, `env.lod` = `'near'`, `'mid'`, `'far'`. The kit l
 All landmarks together with Palace Square in view: about 900 000 triangles and 40 draw calls. Smaller monuments
 far less (the column: 125 000 / 10 000 / 900).
 
+Distances run from the camera to the model's bounding box as it stands in the city (`boxDistance`), 0 inside it; its
+sphere reaches far past the walls of a long building. `meta.nearTo` and `meta.midTo` (11) stay distances to the centre.
+
 The near level is not given by distance alone. A model within `landmarks.detail` is near only when it is in
 the camera's view (with a margin; one out of view keeps what it has but is not made near), when its bounding
 sphere is at least `landmarks.minSize` pixels in radius on screen (setting «Порог подробных памятников»: low
@@ -602,6 +605,9 @@ at close range: give it the right silhouette and colours.
 - The floodlit walls light the street before them by themselves: every outside wall of the outline sidecar over 6 m is a row
   of lamp-map sources (`src/world/landmark/frontLight.js`), as strong as `flood.strength`, cut at the houses around. A model
   without `meta.flood` or without a sidecar lights nothing. In the dusk all floodlight counts for less (`env.lampAdapt`).
+- Shop windows (`glass: 'shop'`) whose sill is within 2.4 m of the foot of the model, and lit doors glazed to the floor or
+  under a lit transom, throw their light on the pavement by themselves, with the strength, colour and hours of the shops of
+  the houses (`src/world/landmark/shopLight.js`; the worker finds them in the finished near and mid mesh). Nothing to declare.
 - Window glass of `window`, `door` transoms, `oculus` and `lantern` lights up by itself. `M.lamp` glows.
 
 ### Windows by day
@@ -627,6 +633,14 @@ hangs behind it, with the functions of the ordinary houses (`src/world/facade/in
 - The number of a window, and with it its blind, comes from where the window stands, so near and middle agree as long as both
   put it in the same place. The far level paints the mean of it all (`PATTERN.windows`). The arches of an open
   gallery have no glass: `window: { ..., open: true }` of a `facade` storey paints them there as wall in shade.
+
+## 5a. Snow
+
+Snow is laid by the material on whatever faces up, with the rule and the colour of the ordinary houses
+(`src/render/weather/snow.js`): ledges, cornices, sills, steps and flat tops turn white in patches and then closed; marble,
+bronze, patina, gilding and stone with param 1 hold a little on the head, the shoulders and the arms. So **what lies flat must
+have its normal up**: a ledge drawn as a slanted strip or a step as a texture stays bare. It has no thickness: from the
+street a cornice shows it only where its top can be seen. The material does not know a roof overhead: a covered porch gets it too.
 
 ## 6. Replacing the generic building
 

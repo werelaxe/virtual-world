@@ -167,6 +167,37 @@ export function lampIrradiance(I, r, v) {
   return e / Math.sqrt(1 + (e / LAMP_CAP) ** 2);
 }
 
+/**
+ * The map keeps one mean height per place, so a light hung high (the floodlit fronts, landmark/frontLight.js: 1.8 times
+ * the height of the wall) and a low one (a shop window) at the same place gave neither the pool of the one nor that of
+ * the other, but a bright patch half way up the wall. Closer than `r1` metres a light above `y` metres is therefore
+ * drawn as one at `y` that gives the ground exactly the same (`highLight`); beyond `r2`, on the houses across the
+ * street, it hangs where it is.
+ */
+export const HIGH_LIGHT = Object.freeze({ y: 12, r1: 10, r2: 24 });
+
+/**
+ * What the splat shader makes of a high light, on the CPU (tests).
+ * @param {number} I intensity @param {number} r horizontal distance @param {number} Y height of the light
+ * @returns {{I: number, y: number}} the light drawn at this distance
+ */
+export function highLight(I, r, Y) {
+  const H = HIGH_LIGHT;
+  if (Y <= H.y) return { I, y: Y };
+  const t = Math.max(0, Math.min(1, (r - H.r1) / (H.r2 - H.r1)));
+  const y = H.y + (Y - H.y) * t * t * (3 - 2 * t);
+  const G = (v) => {
+    const c = v / Math.sqrt(r * r + v * v + 1e-4);
+    const s = (a, b) => {
+      const q = Math.max(0, Math.min(1, (c - a) / (b - a)));
+      return q * q * (3 - 2 * q);
+    };
+    const P = LAMP_PROFILE;
+    return ((P.side + (1 - P.side) * s(P.c0, P.c1)) * (1 - (1 - P.nadir) * s(P.c1, 1))) / (r * r + v * v + D0SQ);
+  };
+  return { I: (I * G(Y)) / G(y), y };
+}
+
 const SPLAT_VERT = /* glsl */ `
 in vec4 aL0;   // world x, y, z of the light, pool radius R
 in vec4 aL1;   // linear colour x on, intensity I
@@ -214,6 +245,11 @@ in float vR;
 uniform float uScale;
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
+// what a light v metres up gives the ground at the horizontal distance sqrt(r2) (the formula of llSample)
+float ground(float r2, float v) {
+  float c = v * inversesqrt(r2 + v * v + 1e-4);
+  return mix(${LAMP_PROFILE.side.toFixed(3)}, 1.0, smoothstep(${LAMP_PROFILE.c0.toFixed(3)}, ${LAMP_PROFILE.c1.toFixed(3)}, c)) * (1.0 - ${(1 - LAMP_PROFILE.nadir).toFixed(3)} * smoothstep(${LAMP_PROFILE.c1.toFixed(3)}, 1.0, c)) / (r2 + v * v + ${D0SQ.toFixed(1)});
+}
 void main() {
   float r2 = dot(vOff, vOff);
   float q = r2 / (vR * vR);
@@ -221,8 +257,13 @@ void main() {
   float win = 1.0 - q;
   win *= win;
   float w = vL.w * win / (r2 + ${H0SQ.toFixed(1)}) * uScale;
+  float y = vY;
+  if (y > ${HIGH_LIGHT.y.toFixed(1)}) { // highLight
+    y = mix(${HIGH_LIGHT.y.toFixed(1)}, y, smoothstep(${HIGH_LIGHT.r1.toFixed(1)}, ${HIGH_LIGHT.r2.toFixed(1)}, sqrt(r2)));
+    w *= ground(r2, vY) / ground(r2, y);
+  }
   o0 = vec4(vL.rgb * w, w);
-  o1 = vec4(-vOff * w, vY * w, r2 * w);
+  o1 = vec4(-vOff * w, y * w, r2 * w);
 }
 `;
 

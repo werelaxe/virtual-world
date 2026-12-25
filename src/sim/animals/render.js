@@ -567,7 +567,7 @@ export class AnimalRenderer {
             // a basement vent: a dark slot in the plinth behind a few iron bars
             float inside = (1.0 - smoothstep(0.86, 0.96, abs(dq.x))) * (1.0 - smoothstep(0.78, 0.92, abs(dq.y)));
             float bar = step(0.62, abs(fract(dq.x * 2.5 + 0.5) - 0.5) * 2.0) * step(abs(dq.y), 0.8);
-            vec3 c = mix(vec3(0.012, 0.011, 0.01), vec3(0.09, 0.075, 0.06) * uDecalLight, bar * 0.85);
+            vec3 c = mix(vec3(0.012, 0.011, 0.01), vec3(0.04, 0.035, 0.03) * uDecalLight, bar * 0.85);
             float rim = (1.0 - inside) * (1.0 - smoothstep(0.96, 1.0, max(abs(dq.x), abs(dq.y))));
             diffuseColor = vec4(mix(c, vec3(0.05) * uDecalLight, rim), vDecOp * max(inside, rim * 0.45));
           } else {

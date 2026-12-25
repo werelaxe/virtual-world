@@ -1,7 +1,7 @@
 /**
- * The people on the boats and the landings: the figures of the street (src/sim/people/model.js) posed once on the
- * CPU and written into the vessel models, so that a passenger is the same kind of person as a walker on the
- * embankment. DOM-free; runs in the models worker.
+ * The people on the boats and the landings: the figures of the street (close ones the net of src/sim/people/near.js with
+ * its heads and hair, coarse ones model.js) posed once on the CPU and written into the vessel models, so that a passenger
+ * is the same kind of person as a walker on the embankment. DOM-free; runs in the models worker.
  *
  * A passenger is part of the model of the boat: `seat` numbers him, and the shader (batch.js) shows only as many as
  * are aboard. What he wears is coloured per boat by the shader too (codes TOP, LEGS, HAIR), so two boats of one type
@@ -10,6 +10,8 @@
  * Frame: x to the right, y up, -z forward (as the figures and the boats).
  */
 import { buildFigure, pieceShown, BONE, REGION, FEAT, SKEL } from '../people/model.js';
+import { plainPerson } from '../people/near.js';
+import { facesOf, HAIR_OF } from '../people/shapes.js';
 import { CODE, FACE_U, FACE_V } from './kit.js';
 
 /* 3x3 matrices as nine numbers by rows */
@@ -27,6 +29,18 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 const FIG = [];
 const figure = (lod) => FIG[lod] || (FIG[lod] = buildFigure(lod));
+
+/** The face and the hair of a passenger: rows of people/shapes.js, from his own size so that the generator's order of questions stays as it is. */
+function headOf(o, flags) {
+  const q = Math.floor((o.height ?? 1.7) * 99991), woman = (o.female ?? 0) > 0.5, child = (o.height ?? 1.7) < 1.5;
+  const faces = facesOf(woman ? 1 : 0, child ? 'c' : ['y', 'm', 'y', 'm', 'o'][q % 5]);
+  const H = HAIR_OF;
+  const list = flags & FEAT.PONYTAIL ? H.pony : flags & FEAT.HAIR_BUN ? H.bun : flags & FEAT.HAIR_LONG ? H.long : woman ? H.short : child ? H.boy : H.man;
+  return { face: faces[(q >> 3) % faces.length], style: list[(q >> 6) % list.length], hat: !!(flags & (FEAT.CAP | FEAT.BEANIE | FEAT.TRICORN)) };
+}
+/** Heights over the eyes on the head of people/heads.js, metres, and where the paint of batch.js has the same place of the face. */
+const PAINT = [[-0.2, -0.2], [-0.0714, -0.0522], [-0.051, -0.0285], [0, 0.0115], [0.0168, 0.0305], [0.09, 0.09]];
+const painted = (y) => { let i = 0; while (i < PAINT.length - 2 && y > PAINT[i + 1][0]) i++; const [a, b] = PAINT[i], [c, d] = PAINT[i + 1]; return b + ((d - b) * (y - a)) / (c - a); };
 
 /**
  * @typedef {Object} FigureOptions
@@ -133,36 +147,58 @@ function skeleton(o) {
 export function putFigure(g, lod, x, y, z, seat, o) {
   const { R, T, k } = skeleton(o);
   let flags = o.flags ?? FEAT.HAIR_SHORT;
-  // the coarser figures have no cap of their own: the middle one borrows the close one's, on the far one the mass of
-  // the hair takes its colour
-  const cap = lod > 0 && !!(flags & FEAT.CAP) && (flags & FEAT.PEAKED) !== FEAT.PEAKED;
+  // the far figure has no cap of its own: the mass of the hair takes its colour
+  const cap = lod > 1 && !!(flags & FEAT.CAP) && (flags & FEAT.PEAKED) !== FEAT.PEAKED;
   const colors = cap && lod > 1 ? { ...o.colors, [REGION.HAIR]: o.colors[REGION.HAT] } : o.colors;
   if (cap && lod > 1) flags |= FEAT.HAIR_SHORT;
   const fem = o.female ?? 0;
   const hv = o.heavy ?? 0;
   const yaw = ry(o.yaw ?? 0);
   const isHand = (b) => b === BONE.HAND_L || b === BONE.HAND_R;
-  /** `want` 0 all of the figure, 1 without the hands, 2 the hands alone, 3 the cap alone */
+  // the bones on either side of a joint and the way from one frame to the other (as people/render.js blends them)
+  const shoulder = SKEL.shoulderHalf - 0.024 * fem + 0.025 * hv;
+  const other = (b, up, s) => {
+    if (b === BONE.UARM_L || b === BONE.UARM_R) return up ? [BONE.TORSO, s * shoulder, SKEL.shoulderY] : [b === BONE.UARM_L ? BONE.FARM_L : BONE.FARM_R, 0, SKEL.uarm];
+    if (b === BONE.FARM_L || b === BONE.FARM_R) return [b === BONE.FARM_L ? BONE.UARM_L : BONE.UARM_R, 0, -SKEL.uarm];
+    if (b === BONE.THIGH_L || b === BONE.THIGH_R) return up ? [BONE.PELVIS, s * SKEL.hipHalf, 0] : [b === BONE.THIGH_L ? BONE.SHIN_L : BONE.SHIN_R, 0, SKEL.thigh];
+    if (b === BONE.SHIN_L || b === BONE.SHIN_R) return [b === BONE.SHIN_L ? BONE.THIGH_L : BONE.THIGH_R, 0, -SKEL.thigh];
+    return null;
+  };
+  /** `want` 0 all of the figure, 1 without the hands, 2 the hands alone, 3 the spectacles alone */
   const put = (f, faces, want) => {
     const map = new Map();
-    const P = f.position, N = f.normal, I = f.info, M = f.morph, V = f.heavy;
+    const P = f.position, N = f.normal, I = f.info, M = f.morph, V = f.heavy, E = f.ext;
     const vert = (i) => {
       let q = map.get(i);
       if (q !== undefined) return q;
       const b = Math.round(I[i * 4]);
-      const lx = P[i * 3] + M[i * 3] * fem + V[i * 3] * hv, ly = P[i * 3 + 1] + M[i * 3 + 1] * fem + V[i * 3 + 1] * hv, lz = P[i * 3 + 2] + M[i * 3 + 2] * fem + V[i * 3 + 2] * hv;
-      const p = add(T[b], app(R[b], lx * k, ly * k, lz * k));
-      const w = app(yaw, p[0], p[1], p[2]);
-      const n = app(yaw, ...app(R[b], N[i * 3], N[i * 3 + 1], N[i * 3 + 2]));
       const r = Math.round(I[i * 4 + 1]);
       const c = colors[r] || colors[REGION.TOP];
+      const nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
+      let lx = P[i * 3] + M[i * 3] * fem + V[i * 3] * hv, ly = P[i * 3 + 1] + M[i * 3 + 1] * fem + V[i * 3 + 1] * hv, lz = P[i * 3 + 2] + M[i * 3 + 2] * fem + V[i * 3 + 2] * hv;
+      const joint = E && I[i * 4 + 2] === 0 ? E[i * 4] : 0;
+      // (a bare arm has no slack of cloth round it)
+      if (E && I[i * 4 + 2] === 0 && c[1] === CODE.SKIN && b !== BONE.HEAD) { const s = E[i * 4 + 1]; lx -= nx * s; ly -= ny * s; lz -= nz * s; }
+      let p = add(T[b], app(R[b], lx * k, ly * k, lz * k));
+      let m = app(R[b], nx, ny, nz);
+      const j = joint ? other(b, joint > 0, b === BONE.UARM_L || b === BONE.THIGH_L ? -1 : 1) : null;
+      if (j) {
+        const h = Math.abs(joint), p2 = add(T[j[0]], app(R[j[0]], (lx + j[1]) * k, (ly + j[2]) * k, lz * k)), m2 = app(R[j[0]], nx, ny, nz);
+        p = [0, 1, 2].map((q2) => p[q2] + (p2[q2] - p[q2]) * h);
+        m = [0, 1, 2].map((q2) => m[q2] + (m2[q2] - m[q2]) * h);
+        const l = Math.hypot(...m) || 1;
+        m = m.map((q2) => q2 / l);
+      }
+      const w = app(yaw, p[0], p[1], p[2]);
+      const n = app(yaw, m[0], m[1], m[2]);
       // the shade baked into the figure (creases, the inside of a hood, the sockets of the eyes)
       const ao = Math.min(1, Math.max(0.25, I[i * 4 + 3]));
       const face = faces && b === BONE.HEAD && r === REGION.SKIN;
       q = g.vertex(x + w[0], y + w[1], z + w[2], n[0], n[1], n[2], c[0], face ? CODE.FACE : c[1], seat, ao);
       if (face) {
+        const fy = E ? painted(ly - 0.183) : ly - HEAD_Y;
         g.u[q * 2] = Math.min(0.98, Math.max(0.02, 0.5 + lx * FACE_U));
-        g.u[q * 2 + 1] = lz > -0.03 ? 0 : Math.min(0.98, Math.max(0, 0.5 + (ly - HEAD_Y) * FACE_V));
+        g.u[q * 2 + 1] = lz > -0.03 ? 0 : Math.min(0.98, Math.max(0, 0.5 + fy * FACE_V));
       }
       map.set(i, q);
       return q;
@@ -170,8 +206,9 @@ export function putFigure(g, lod, x, y, z, seat, o) {
     const idx = f.index;
     for (let t = 0; t < idx.length; t += 3) {
       if (!pieceShown(I[idx[t] * 4 + 2], flags)) continue;
+      if (E && I[idx[t] * 4 + 2] === FEAT.GLASSES && I[idx[t] * 4 + 1] === REGION.EYE) continue; // (clear glasses)
       if (want === 3) {
-        if (I[idx[t] * 4 + 2] !== FEAT.CAP) continue;
+        if (I[idx[t] * 4 + 2] !== FEAT.GLASSES) continue;
       } else if (want && isHand(Math.round(I[idx[t] * 4])) !== (want === 2)) continue;
       const r = Math.round(I[idx[t] * 4 + 1]);
       if (r === REGION.SKIRT && !(flags & FEAT.SKIRT)) continue;
@@ -179,9 +216,11 @@ export function putFigure(g, lod, x, y, z, seat, o) {
     }
   };
   const fine = o.hands && lod === 1;
-  put(figure(lod), lod < 2, fine ? 1 : 0);
-  if (fine) put(figure(0), false, 2);
-  if (cap && lod === 1) put(figure(0), false, 3);
+  const hd = lod < 2 ? headOf(o, flags) : null;
+  const person = (l) => (hd ? plainPerson(l, hd.face, hd.style, hd.hat) : figure(l));
+  put(person(lod), lod < 2, fine ? 1 : 0);
+  if (fine) put(person(0), false, 2);
+  if (lod === 1 && flags & FEAT.GLASSES) put(person(0), false, 3);
   if (lod > 1) {
     // the far figure of the street has no neck: seen over a bench its head would float
     const at = (dy) => {

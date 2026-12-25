@@ -13,7 +13,7 @@
  * the length of the draw takes them in only within `closeDistance` (a third of the draw distance) of their quarter,
  * so they cost triangles near the camera and no draw call of their own. After dark every shop window of the tiles in range adds a point
  * source to the lamp light (`ctx.world.lampLight.addSource`, when the lamps system runs): the warm band its
- * light throws on the pavement (life.md 10.3, `SPILL`).
+ * light throws on the pavement (life.md 10.3, facade/hours.js `spillLight`).
  *
  * ## Writing your own lettering with the atlas
  *
@@ -36,7 +36,7 @@ import { buildAtlas, defaultMetrics, FACE, ICONS } from './signage/glyphs.js';
 import { layout, fitLine } from './signage/text.js';
 import { GlyphWriter, Frame, hex, SPILL_STRIDE } from './signage/writer.js';
 import { makeUniforms, makeBodyMaterial, makeGlyphMaterial, makeAtlasTexture, bodyMesh, glyphMesh } from './signage/material.js';
-import { shopHour, shopLamp, shopOn } from './facade/hours.js';
+import { shopHour, shopLamp, shopOn, spillLight, SPILL_R } from './facade/hours.js';
 import { Group, Vector2 } from 'three';
 
 /** Holidays with flags on the facades (street.md 5.4): day of year ranges, non-leap year. */
@@ -47,15 +47,6 @@ function isHoliday(day) {
   for (const [a, b] of HOLIDAYS) if (d >= a && d <= b) return true;
   return false;
 }
-/**
- * Light of the lit shop windows on the pavement (life.md 10.3: 3-4 m in front): a point source of the lamp light
- * (`ctx.world.lampLight`) per shop window of the tiles in signage range (place.js `spillOf`), lit when the shop
- * behind the glass is (facade/hours.js, the rule of the facade shader), in the colour of its lamps. `I` per 2.5 m of
- * glass of an open shop, `R` its pool. The ground under a street lamp gets about 1.8; this gives about as much at the
- * foot of the glass, a third of it at 3 m.
- */
-const SPILL = { I: 8, R: 6 };
-
 const sys = {
   id: 'signage',
   deps: ['tiles', 'landmarks'],
@@ -288,7 +279,7 @@ const sys = {
     this._spillUpdate(ctx);
   },
 
-  /** Shop spill lights of the shown tiles, each at the light of its shop now (SPILL). */
+  /** Shop spill lights of the shown tiles, each at the light of its shop now (facade/hours.js `spillLight`). */
   _spillUpdate(ctx) {
     const LL = ctx.world.lampLight || null;
     if (LL !== this._spillLL) {
@@ -312,15 +303,14 @@ const sys = {
       if (!u.spillH) {
         u.spillH = [];
         for (let k = 0; k < s.length; k += SPILL_STRIDE) {
-          u.spillH.push(LL.addSource({ x: u.ox + s[k], y: s[k + 1], z: u.oz + s[k + 2], color: shopLamp(s[k + 4] & 15, s[k + 5]), radius: SPILL.R, intensity: 0 }));
+          u.spillH.push(LL.addSource({ x: u.ox + s[k], y: s[k + 1], z: u.oz + s[k + 2], color: shopLamp(s[k + 4] & 15, s[k + 5]), radius: SPILL_R, intensity: 0 }));
         }
         u.spillHour = -1;
       }
       if (u.spillHour !== hour) {
         for (let k = 0, o = 0; k < u.spillH.length; k++, o += SPILL_STRIDE) {
-          const w = Math.min(Math.max(s[o + 3], 1), 4);
           const light = shopOn(s[o + 4] & 15, s[o + 5], hour, s[o + 4] & 16 ? 1 : 0);
-          const I = light > 0.1 ? SPILL.I * (w / 2.5) * light : 0;
+          const I = spillLight(s[o + 3], light);
           if (u.spillH[k].p.intensity !== I) u.spillH[k].update({ intensity: I });
         }
         u.spillHour = hour;

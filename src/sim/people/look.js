@@ -283,7 +283,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     if (kind === KIND.PETER) h = rng.range(1.92, 2.02);
     if (kind === KIND.HUSSAR || kind === KIND.COURTIER) h = rng.range(1.74, 1.86);
   }
-  let build = child ? rng.range(0.9, 1.02) : Math.max(0.86, Math.min(1.36, rng.gauss(elderly ? 1.07 : 1.0, 0.085)));
+  let build = child ? rng.range(0.9, 1.02) : Math.max(0.86, Math.min(1.36, rng.gauss(elderly ? 1.08 : 1.01, 0.11)));
   if (kind === KIND.STUDENT) build = Math.min(build, 1.05);
   const old = elderly ? rng.range(0.45, 1.0) : !child && rng.chance(0.12) ? rng.range(0.1, 0.3) : 0;
   out[o + L.H] = h;

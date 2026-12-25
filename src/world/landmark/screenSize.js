@@ -10,6 +10,26 @@
  * about what its own radius measures.
  */
 
+/**
+ * Metres from a world point to a box that stands in the frame of its model, 0 inside it. The level of detail goes by it:
+ * the bounding sphere of a long building reaches a hundred metres and more past its walls, so that by the sphere the
+ * middle of a square counted as "in" the building at its side.
+ * @param {{min: {x: number, y: number, z: number}, max: {x: number, y: number, z: number}}} box in model space
+ * @param {ArrayLike<number>} m column-major 4x4 of the model: a rotation and a translation
+ * @param {number} x @param {number} y @param {number} z the point
+ * @returns {number}
+ */
+export function boxDistance(box, m, x, y, z) {
+  const dx = x - m[12], dy = y - m[13], dz = z - m[14];
+  const lx = m[0] * dx + m[1] * dy + m[2] * dz;
+  const ly = m[4] * dx + m[5] * dy + m[6] * dz;
+  const lz = m[8] * dx + m[9] * dy + m[10] * dz;
+  const ex = Math.max(box.min.x - lx, 0, lx - box.max.x);
+  const ey = Math.max(box.min.y - ly, 0, ly - box.max.y);
+  const ez = Math.max(box.min.z - lz, 0, lz - box.max.z);
+  return Math.sqrt(ex * ex + ey * ey + ez * ez);
+}
+
 /** Corner pairs of the 12 edges of a box; corner `c` has x = bit 0, y = bit 1, z = bit 2 (0 = min, 1 = max). */
 const EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
 

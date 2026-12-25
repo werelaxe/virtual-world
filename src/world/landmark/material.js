@@ -11,8 +11,9 @@
  *   scales, dome ribs, coffers, planks, dentils, and the windows of the far level). Lines are widened to at
  *   least a pixel and lose strength instead, and the whole pattern fades out before its period gets under a few
  *   pixels, so nothing shimmers;
- * - weather from `ctx.env`: rain darkens the porous kinds and makes everything glossier, snow settles on what
- *   faces up;
+ * - weather from `ctx.env`: rain darkens the porous kinds and makes everything glossier; snow settles on what faces up
+ *   (ledges, cornices, sills, steps, flat tops) by the same rule and with the same look as on the ordinary houses
+ *   (render/weather/snow.js), and thinly on the head, the shoulders and the arms of a statue;
  * - night (docs/style/life.md §10.2): floodlights wash the model when the street lamps are on (`uLampsOn`, with
  *   a fallback to `uNight` when no system drives the lamps), warm 3000 K `#FFE2B8` by default, with a colour and
  *   strength per model (`meta.flood`) and a weight per surface (`aux`: `g.flood(v)`); light from below, so the
@@ -35,6 +36,7 @@ import { extendMaterial, cloneExtended } from '../../core/shader.js';
 import { FACADE_DETAIL } from '../facade/material.js';
 import { SHOP_UNIFORMS } from '../facade/hours.js';
 import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
+import '../../render/weather/snow.js'; // registers the vw_snow chunk
 import { GLASS_GLSL, GLASS_IBL, GLASS_UNIFORMS } from './glass.js';
 
 export const LANDMARK_EXT_ID = 'vw-landmark';
@@ -86,6 +88,7 @@ varying vec2 vLmUv;
 varying vec3 vLmPos;
 varying vec3 vLmON;
 #include <vw_noise>
+#include <vw_snow>
 #include <vw_photo>
 
 //                                  plas  ston  poli  poro  marb  bron  pati  roof  gold  glas  iron  lamp  glaz  wood  bric  flat
@@ -397,12 +400,28 @@ const COLOR_FRAGMENT = /* glsl */ `
   lmWet = uWetness * (0.55 + 0.45 * up);
   lmAlbedo *= 1.0 - LM_PORE[lmK] * lmWet;
   lmRough = mix(lmRough, lmRough * 0.35, lmWet * (lmK == 9 ? 0.0 : 1.0));
-  // snow on what faces up (not on glass or lanterns)
-  float snow = uSnow * smoothstep(0.45, 0.85, lmGN.y) * (lmK == 9 || lmK == 11 ? 0.0 : 1.0);
-  snow *= 0.8 + 0.2 * vwNoise3(vLmPos * 1.7);
-  lmAlbedo = mix(lmAlbedo, vec3(0.86, 0.88, 0.92), snow);
-  lmRough = mix(lmRough, 0.85, snow);
-  lmMetal = mix(lmMetal, 0.0, snow);
+  // snow on what faces up (not on glass or lanterns), as on the houses (vwSnowOn)
+  float snow = 0.0;
+  float lmFold = fwidth(lmGN.y);
+  if (uSnow > 0.003 && lmGN.y > 0.1 && lmK != 9 && lmK != 11) {
+    // sculpture: the kinds a statue is made of, or stone with param 1 (see the floodlight below). It is steep, smooth and
+    // swept by the wind: snow keeps to the head, the shoulders and the arms, and lies thinner; a flat slab of marble or a
+    // gilded ledge holds as much as any other
+    bool lmFig = lmK == 4 || lmK == 5 || lmK == 6 || lmK == 8 || ((lmK == 1 || lmK == 2) && lmPat < 0.5 && vLmMat.z > 0.5);
+    float lmFlat = smoothstep(0.45, 0.75, lmGN.y);
+    // (folds and locks finer than a pixel: their mean, or the figure is strewn with white dots)
+    if (lmFig) lmFlat = mix(smoothstep(0.5, 0.82, lmGN.y), 0.25 * smoothstep(0.1, 0.9, lmGN.y), smoothstep(0.1, 0.4, lmFold));
+    vec2 lmSn = vwSnowOn((cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz).xz, uSnow * (lmFig ? 0.8 : 1.0), lmFlat);
+    // (in a deep fold and under a vault less falls)
+    snow = lmSn.x * (0.4 + 0.6 * smoothstep(0.35, 0.8, lmAo));
+    lmAlbedo = mix(lmAlbedo, vwSnowColor(lmSn.y), snow);
+    lmRough = mix(lmRough, 0.9, snow);
+    lmMetal *= 1.0 - snow;
+    // it levels the joints and the grain and is bright in itself: less of the shade of the corners
+    lmGrad *= 1.0 - snow;
+    lmTilt *= 1.0 - snow;
+    lmAo = mix(lmAo, 1.0, 0.6 * snow);
+  }
   // ambient occlusion also darkens a little in direct light
   diffuseColor.rgb *= lmAlbedo * mix(1.0, lmAo, 0.3);
 

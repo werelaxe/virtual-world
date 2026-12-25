@@ -93,6 +93,23 @@ export const HISTORIC_POSTS = [
   { e: 1165, n: 1845, r: 135, type: TYPE.CROOK, street: norm('Петроградская набережная') },
 ];
 
+/**
+ * Light in the middle of squares that no post reaches. The deck of the Blue Bridge (97 m wide) is the southern half of
+ * St Isaac's Square: the map has no lamp on it, the bake sets none on a deck (`tools/vw/synth.py`), and the crook posts
+ * of its edges reach 40 m, so 90 x 50 m of asphalt before the Mariinsky Palace lay almost black, and the roadway between
+ * it and the monument of Nicholas I with it. Photographs of autumn evenings (Wikimedia Commons, 2005-2024) show the
+ * square evenly lit from the high lamps round it, with no post in the middle: sources without a lamp of their own, as
+ * over the wide bridges (`FILL` of bridges/leaf.js). Planar places, height `h`, reach `R` and intensity `I` are
+ * estimates: a third to a half of what the asphalt under a post gets.
+ */
+export const SQUARE_LIGHTS = [
+  { e: -429, n: -849, h: 12, R: 42, I: 150 },
+  { e: -403, n: -838, h: 12, R: 42, I: 150 },
+  { e: -376, n: -827, h: 12, R: 42, I: 150 },
+  { e: -386, n: -803, h: 12, R: 42, I: 120 },
+  { e: -402, n: -786, h: 12, R: 42, I: 120 },
+];
+
 /** The entry of `HISTORIC_POSTS` for a street lamp at planar `(e, n)` that belongs to the street `name`. */
 export function historicPost(e, n, name) {
   return HISTORIC_POSTS.find((h) => (e - h.e) ** 2 + (n - h.n) ** 2 < h.r * h.r && (!h.street || h.street === name)) || null;
@@ -761,6 +778,7 @@ class Placer {
     this._pairs();
     if (this.opts.floods !== false) this._floods();
     this._bridgeLights();
+    this._squareLights();
     this._overhead();
     if ((this.opts.cableDensity ?? 1) > 0) this._dataCables(this.opts.cableDensity ?? 1);
     return this._finish();
@@ -1572,6 +1590,16 @@ class Placer {
       }
     }
     this.stats.bridgeLights = this.bridgeLights.filter((l) => l.glow).length;
+  }
+
+  /** The light over the middle of the squares of `SQUARE_LIGHTS`. */
+  _squareLights() {
+    for (const [k, l] of SQUARE_LIGHTS.entries()) {
+      const x = l.e - this.ox;
+      const y = l.n - this.j * this.T;
+      if (!this.inTile(x, y)) continue;
+      this.bridgeLights.push({ x, y, h: PAVE + l.h, R: l.R, I: l.I, light: LIGHT.WARM, on: this._onOf(`square:${k}`), flags: 0.5, glow: false });
+    }
   }
 
   _finish() {

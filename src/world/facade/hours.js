@@ -72,6 +72,17 @@ export function shopLamp(trade, ten) {
   return fract(ten * 9.1) >= 0.62 ? 0xf2f5ff : 0xffe2b8;
 }
 
+/**
+ * The light a lit shop window throws on the pavement (life.md 10.3: 3-4 m in front), for `ctx.world.lampLight.addSource`:
+ * the reach of the source (m), and its intensity for a window `width` metres wide whose shop burns at `on` (`shopOn`). The
+ * ground under a street lamp gets about 1.8; an open shop of 2.5 m of glass gives about as much at the foot of the glass, a
+ * third of it at 3 m. One rule for the houses (signage.js) and the landmark models (landmark/shopLight.js).
+ */
+export const SPILL_R = 6;
+export function spillLight(width, on) {
+  return on > 0.1 ? 8 * (Math.min(Math.max(width, 1), 4) / 2.5) * on : 0;
+}
+
 const f = (v) => v.toFixed(3);
 const vec4s = (rows) => rows.map((r) => `vec4(${r.map(f).join(', ')})`).join(', ');
 /** GLSL: `facShopOn(trade, ten, first)`, the twin of `shopOn`, with its uniform. */

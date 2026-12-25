@@ -74,14 +74,14 @@ export const HAIR_OF = {
 };
 
 /** Corners of the hair: the cap (closed round), the curtain (open), the tail (closed round). */
-export const CAP = { cols: 24, rows: 9 };
+export const CAP = { cols: 24, rows: 13 };
 export const CURTAIN = { cols: 19, rows: 7 };
 export const TAIL = { cols: 8, rows: 8 };
 /** The cap's columns by the angle round the whorl from the face: close where the hairline turns (temple, sideburn, ear). */
 const COLS = [0, 18, 35, 48, 58, 68, 75, 83, 100, 114, 130, 153, 180];
 const colDeg = (j) => (j <= 12 ? COLS[j] : 360 - COLS[24 - j]);
 /** The curtain grows out of the cap: its columns 1..17 are the cap's columns 4..20, its first row lies on the cap's row `SEAM`; columns 0 and 18 turn in. */
-const SEAM = 4;
+const SEAM = 8;
 const HANG = 4;
 const TAIL0 = CAP.cols * CAP.rows + CURTAIN.cols * CURTAIN.rows;
 export const HAIR_CORNERS = TAIL0 + TAIL.cols * TAIL.rows;
@@ -90,7 +90,7 @@ export const TABLE_H = HAIR_ROW + STYLES.length * 2;
 /** Column of the head's own sizes: how much wider, higher and deeper than the master's. */
 export const SIZE_COL = HEADS.corners;
 /** Column of a style's hairline, painted on the skin (paint.js): how far it has gone back (mm; 100 and more: a bald crown), 1 when hair lies over the ears. */
-export const LINE_COL = HEADS.corners + 1;
+export const LINE_COL = TABLE_W - 1;
 
 const bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; };
 const i16 = (s) => new Int16Array(bytes(s).buffer);
@@ -181,11 +181,11 @@ const clump = (a, b, k) => Math.sin(a * 5 + k) * 0.35 + Math.sin(a * 9 - b * 7 +
 const CENTRE = [0, 20, -12];
 const TILT = 0.36; // the whorl lies behind the top of the head
 /** How far down to the hairline the rows of the cap lie, and how much of the thickness they have: cut short at the edge, or hanging over it. */
-const DOWN = [0, 0.16, 0.36, 0.58, 0.78, 0.9, 0.97, 1.01, 1.06];
-const SHORT = [1, 1, 1, 1, 0.94, 0.66, 0.3, -0.03, -0.5];
-const FULL = [1, 1, 1, 1, 1, 0.97, 0.86, 0.45, -0.4];
+const DOWN = [0, 0.08, 0.16, 0.26, 0.36, 0.47, 0.58, 0.68, 0.78, 0.9, 0.97, 1.01, 1.06];
+const SHORT = [1, 1, 1, 1, 1, 1, 1, 0.98, 0.94, 0.66, 0.3, -0.03, -0.5];
+const FULL = [1, 1, 1, 1, 1, 1, 1, 1, 1, 0.97, 0.86, 0.45, -0.4];
 /** The same for a head whose hair hangs: down to the seam with the curtain, then in under it. */
-const DOWN_HANG = [0, 0.18, 0.42, 0.71, 1];
+const DOWN_HANG = [0, 0.09, 0.18, 0.3, 0.42, 0.565, 0.71, 0.86, 1];
 
 /** Places of one style's corners, millimetres; `hat` presses it flat. */
 function hairOf(st, k, hat, reach) {
@@ -294,7 +294,7 @@ export function hairIndex(lod) {
     }
   };
   const even = (n) => all(n).filter((i) => i % 2 === 0);
-  grid(0, CAP.cols, lod ? even(CAP.cols) : all(CAP.cols), lod ? even(CAP.rows) : all(CAP.rows), true);
+  grid(0, CAP.cols, lod ? even(CAP.cols) : all(CAP.cols), lod ? [0, 4, 8, 10, 12] : all(CAP.rows), true);
   grid(CAP.cols * CAP.rows, CURTAIN.cols, lod ? [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 18] : all(CURTAIN.cols), lod ? [0, 1, 3, 5] : all(CURTAIN.rows), false);
   grid(TAIL0, TAIL.cols, lod ? even(TAIL.cols) : all(TAIL.cols), lod ? [0, 2, 4, 6, 7] : all(TAIL.rows), true);
   return idx;
@@ -309,7 +309,7 @@ export function onSkull() {
 }
 /** Which strand a corner of the hair lies on (metres round the head), how far down it is (0 the root .. 1 the end), and how many metres go round. */
 export function hairStrand(i) {
-  if (i < CAP.cols * CAP.rows) { const j = i % CAP.cols, r = (i - j) / CAP.cols; return [(colDeg(j) / 360) * 0.54, (r / SEAM) * 0.32, 0.54]; }
+  if (i < CAP.cols * CAP.rows) { const j = i % CAP.cols, r = (i - j) / CAP.cols; return [(colDeg(j) / 360) * 0.54, r <= SEAM ? (r / SEAM) * 0.32 : 0.32 + (r - SEAM) * 0.08, 0.54]; }
   if (i < TAIL0) { const q = i - CAP.cols * CAP.rows, j = q % CURTAIN.cols, r = (q - j) / CURTAIN.cols; return [(colDeg(HANG + Math.min(CURTAIN.cols - 2, Math.max(1, j)) - 1) / 360) * 0.54, 0.32 + 0.68 * Math.min(1, r / (CURTAIN.rows - 2)), 0.54]; }
   const q = i - TAIL0, j = q % TAIL.cols, r = (q - j) / TAIL.cols;
   return [(j / TAIL.cols) * 0.16, 0.3 + 0.7 * (r / (TAIL.rows - 1)), 0.16];
@@ -339,6 +339,8 @@ export function shapeTable() {
       const no = (v, k) => Math.sign(v) * Math.min(Math.abs(v), k + (Math.abs(v) - k) * 0.45);
       p[0] = (p[0] * (1 - nk) + no(p[0] * 0.92, 50) * nk) * lo;
       if (p[2] < 0) p[2] = (p[2] * (1 - nk) + (no(p[2] - 8, 60) + 8) * nk) * lo;
+      // (the throat goes down inside the neck of the clothes, not out over them: near.js NECK)
+      if (p[1] < -148 && p[2] > 0) { const lim = 47 + (p[1] + 148) * 0.42; if (p[2] > lim) p[2] = lim + (p[2] - lim) * 0.12; }
       data.set(toBone(p[0], p[1], p[2]), o + i * 4);
       data[o + i * 4 + 3] = packNormal(-m[0], m[1], -m[2], mouth[i] ? 0.96 : 0.3 + 0.7 * (sky[i] / 255));
     }
