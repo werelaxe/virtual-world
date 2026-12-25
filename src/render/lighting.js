@@ -12,6 +12,8 @@
  * - `env.hemiLight` is the sky above and the bounce from the ground below; a second hemisphere light lies on
  *   its side along the sun's azimuth: the brighter half of the sky on one side, the light thrown back by
  *   sunlit walls on the other. Together they keep the shaded side of a street readable and neutral.
+ * - What the houses leave of the sky at a point multiplies the light of both (sky/skylight.js, setting «Мягкие тени от
+ *   домов»): yards, passages and the foot of walls are deeper than squares. The eye (adapt.js) does not know of it.
  * - `scene.fog` is a FogExp2 whose density is `env.fogDensity` times the «Дымка» setting. The fog colour
  *   comes from the sky and depends on the direction (patches.js). The weather system drives `env.fogDensity`;
  *   when it does not (absent, or in the mode «как задано небом») this system does: 16 km visibility in clear
@@ -21,13 +23,14 @@
  * - Without a post chain the automatic exposure (`env.exposure`) goes into `renderer.toneMappingExposure`.
  *
  * Settings: `sky.time`, `sky.day`, `sky.timeSpeed`, `sky.cloudCover`, `sky.haze` (world); `sky.shadows`,
- * `sky.shadowMapSize`, `sky.shadowCascades`, `sky.shadowDistance` (graphics).
+ * `sky.shadowMapSize`, `sky.shadowCascades`, `sky.shadowDistance`, `sky.softShade` (graphics).
  */
 import { DirectionalLight, HemisphereLight, FogExp2, PCFShadowMap, NoToneMapping } from 'three';
 import { updateAtmosphere } from './sky/atmosphere.js';
 import { EyeAdaptation } from './adapt.js';
 import { applyShaderPatches, fogUniforms, NEUTRAL_TOE } from './sky/patches.js';
 import { Cascades } from './sky/cascades.js';
+import { SkyLight } from './sky/skylight.js';
 
 /** Clear-weather fog density (life.md §9.4: 1.98 / visibility, 16 km). */
 const BASE_FOG = 0.00012;
@@ -42,7 +45,8 @@ const CLOUD_OPTIONS = [
 ];
 const CLOUD_VALUES = { clear: 0.04, few: 0.28, broken: 0.52, mostly: 0.76, overcast: 1 };
 
-function defineSettings(settings) {
+/** The settings of the clock, the clouds and the shadows (exported for the tests). */
+export function defineSettings(settings) {
   settings.define({
     key: 'sky.time',
     label: 'Время суток',
@@ -148,6 +152,15 @@ function defineSettings(settings) {
     default: 2560,
     presets: { low: 400, medium: 1280, high: 2560, ultra: 3600 },
   });
+  settings.define({
+    key: 'sky.softShade',
+    label: 'Мягкие тени от домов',
+    category: 'Графика',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+    description: 'Во дворах, арках и узких улицах видно меньше неба — там темнее.',
+  });
 }
 
 /** Khronos PBR Neutral, the default tone mapping, for the one colour three mixes in after tone mapping. */
@@ -196,6 +209,7 @@ const state = {
   prevFog: null,
   prevShadowEnabled: false,
   /** @type {EyeAdaptation|null} */ eye: null,
+  /** @type {SkyLight|null} */ skyLight: null,
   /** Topmost surface of the city at a world point (made once the ground is there). */
   height: null,
 };
@@ -308,6 +322,8 @@ export default {
     renderer.shadowMap.type = PCFShadowMap;
     state.cascades = new Cascades(scene, sun);
     state.eye = new EyeAdaptation();
+    state.skyLight = state.patches.skyVisibility ? new SkyLight(ctx) : null;
+    env.skyLight = state.skyLight; // its `stats`: windows, worker milliseconds, bytes kept
     state.height = null;
     applyShadowSettings(ctx);
     for (const key of ['sky.shadows', 'sky.shadowMapSize', 'sky.shadowCascades', 'sky.shadowDistance']) {
@@ -382,6 +398,8 @@ export default {
     side.intensity = env.ambientIntensity;
     side.position.set(env.fogSun.x, 0.35, env.fogSun.y);
 
+    if (state.skyLight) state.skyLight.update(dt, camera, !!settings.get('sky.softShade'), a.sunVisible * Math.min(Math.max(env.sunDir.y * 5, 0), 1));
+
     if (state.pendingInvalidate && engine.frame - state.invalidatedAt >= 8) {
       state.pendingInvalidate = false;
       state.invalidatedAt = engine.frame;
@@ -442,6 +460,8 @@ export default {
     state.off.length = 0;
     fogUniforms.uVwFogA.value[3] = 0;
     if (state.cascades) state.cascades.dispose();
+    if (state.skyLight) state.skyLight.dispose();
+    state.skyLight = null;
     for (const l of [state.sun, state.hemi, state.side]) {
       if (l && l.parent) l.parent.remove(l);
       if (l && l.dispose) l.dispose();

@@ -352,11 +352,12 @@ function panelParams(E, seg, win, fi, ya) {
  * What stands over and beside a piece of wall, for the dirt the rain leaves there (material.js `facWear`), written
  * into the parameters of `SURF_PLAIN`: `aCell` = start of the piece along the wall modulo 5.12 m in 2 cm, its width
  * in 2 cm, its top modulo 10.24 m in 4 cm, and bits: 1 a window sill is its top edge, 2 a ledge (belt, cornice) is,
- * 4 and 8 a window stands at its left and right side; `aWin.x` = the height of the sills of those windows like the
+ * 4 and 8 a window stands at its left and right side, 16 a pier of the ground floor in a courtyard, where cable
+ * boxes hang (wear.js `facFittings`); `aWin.x` = the height of the sills of those windows like the
  * top. All zero: nothing is known, no streaks.
  */
-function wear(W, xa, xb, y1, wins, ledge) {
-  let bits = ledge ? 2 : 0;
+function wear(W, xa, xb, y1, wins, ledge, place = 0) {
+  let bits = (ledge ? 2 : 0) | place;
   let sill = 0;
   for (const w of wins) {
     if (Math.abs(w.y0 - y1) < 2e-3 && Math.abs(w.x0 - xa) < 0.02) bits |= 1;
@@ -469,7 +470,8 @@ function groundBand(E, seg, sp, gTop) {
       y0 = plinth;
     }
     W.surf(SURF_PLAIN, mat).col(col);
-    if (relief) wear(W, xa, xb, y1, sills, y1 > gTop - 1e-3);
+    // (a belt runs over the ground floor of a street front only: a yard wall goes on without a ledge)
+    if (relief) wear(W, xa, xb, y1, sills, ((front && st.beltA) || st.lv === 1) && y1 > gTop - 1e-3, !front && y0 < 0.05 && y1 > gTop - 1e-3 ? 16 : 0);
     W.face(xa, y0, xb, y1, 0);
     if (relief) W.cell().win();
   };

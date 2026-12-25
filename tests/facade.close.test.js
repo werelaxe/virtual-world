@@ -8,7 +8,7 @@ import { planTile, COL_SHOP, COL_SHOPDOOR } from '../src/world/facade/plan.js';
 import { tradeOf, assignTrades, TRADE_CAFE, TRADE_FLOWERS, TRADE_VACANT, TRADE_PHARMACY, TRADE_BOOKS, TRADE_CLOTHES, TRADE_FOOD, TRADE_GOODS, TRADE_BANK } from '../src/world/facade/trades.js';
 import { bayAxes } from '../src/world/facade/elements/balcony.js';
 import { facadeZones } from '../src/world/facade/zones.js';
-import { SURF_WINDOW, SURF_PLAIN, TRIM_MOULD } from '../src/world/facade/writer.js';
+import { SURF_WINDOW, SURF_PLAIN, SURF_STONE, TRIM_MOULD } from '../src/world/facade/writer.js';
 import { jambs } from '../src/world/facade/elements/window.js';
 import { KIND_STREET } from '../src/world/facade/segments.js';
 import { INTERIOR_GLSL } from '../src/world/facade/interior.js';
@@ -143,6 +143,28 @@ describe.skipIf(!KAZAN)('relief level', () => {
     }
     expect(glass).toBeGreaterThan(100);
     expect(marks).toBeGreaterThan(1000);
+  });
+  it('hangs cable boxes on the piers of yards only and tells the plinth its height', () => {
+    let piers = 0;
+    let plinths = 0;
+    for (let q = 0; q < 4; q++) {
+      const m = buildBuildings(KAZAN, { lod: 'near', relief: q, style: STYLE }).shell;
+      if (!m) continue;
+      const { position, aSurf, aCell } = m.attributes;
+      for (let i = 0; i < aSurf.length; i += 4) {
+        if (aSurf[i] === SURF_PLAIN && (aCell[i + 3] & 16)) {
+          piers++;
+          expect(aSurf[i + 2] & 2, 'a street front').toBe(0);
+          expect(position[(i / 4) * 3 + 1]).toBeLessThan(9); // the ground floor
+        }
+        if (aSurf[i] === SURF_STONE && aCell[i + 1] > 0) {
+          plinths++;
+          expect(aCell[i + 1] * 0.02).toBeLessThan(2.6);
+        }
+      }
+    }
+    expect(piers).toBeGreaterThan(50);
+    expect(plinths).toBeGreaterThan(100);
   });
 });
 

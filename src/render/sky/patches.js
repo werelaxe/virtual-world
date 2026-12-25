@@ -28,10 +28,15 @@
  *    follow the place inside the texel (nine taps, a smooth 5 x 5 texel filter, for the map round the player; four
  *    taps, 3 x 3, for the wider maps), so the edge is as soft and perfectly smooth.
  *
+ * 6. **The sky a point sees.** The light of the two hemisphere lights is multiplied by what the houses leave of the
+ *    sky (`skyUniforms`, filled by skylight.js; one texture, one read). Lights of their own (sun, lamps, windows) are
+ *    not touched. With the strength at 0 the shader does what it did before.
+ *
  * Every patch checks that the stock text it replaces is really there (the three.js version is pinned, but if
  * it ever changes the patch reports `false` and the lighting system falls back to stock behaviour).
  */
-import { ShaderChunk, ShaderLib, UniformsLib } from 'three';
+import { ClampToEdgeWrapping, DataTexture, LinearFilter, RGBAFormat, ShaderChunk, ShaderLib, UniformsLib, UnsignedByteType } from 'three';
+import { SIDE, SLICES } from './skyfield.js';
 
 /**
  * Fog uniforms shared by every material. The values are typed arrays on purpose: three clones uniform
@@ -46,8 +51,34 @@ export const fogUniforms = {
   uVwFogC: { value: new Float32Array([0, -1, 0, 0]) },
 };
 
+function skyTexture() {
+  const t = new DataTexture(new Uint8Array(SIDE * SIDE * 4).fill(255), SIDE, SIDE, RGBAFormat, UnsignedByteType);
+  t.name = 'sky-visibility';
+  t.minFilter = t.magFilter = LinearFilter;
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  // three clones the textures of a built-in material's uniforms: all of them must share this one
+  t.clone = () => t;
+  return t;
+}
+
+/**
+ * The sky seen past the houses, shared by every lit material (typed arrays for the reason given above).
+ * uVwSkyMap: share of the sky, a channel per height of `SLICES` (skyfield.js).
+ * uVwSkyBox: xy world x, z of the texture's corner, z 1 / its size in metres, w strength 0..1 (0 = off).
+ * uVwSkyFade: xy world x, z of the middle, z the distance at which it starts to fade out, w 1 / width of the fade.
+ * uVwSkyFloor: rgb what is left of the ambient light where no sky is seen: light thrown back by the walls.
+ */
+export const skyUniforms = {
+  uVwSkyMap: { value: skyTexture() },
+  uVwSkyBox: { value: new Float32Array([0, 0, 1, 0]) },
+  uVwSkyFade: { value: new Float32Array([0, 0, 1, 1]) },
+  uVwSkyFloor: { value: new Float32Array([0.52, 0.52, 0.52, 0]) },
+};
+
 /** What was applied; filled by `applyShaderPatches`. */
-export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false, shadowFilter: false };
+export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false, shadowFilter: false, skyVisibility: false };
 
 /** Where a cascade starts to fade into the next one, as a share of its half-size. */
 const FADE_START = '0.84';
@@ -319,9 +350,79 @@ function patchIbl() {
   return true;
 }
 
+const f1 = (v) => v.toFixed(1);
+
+/**
+ * `p` world point, `n` world normal -> what is left of the ambient light.
+ * - A wall takes the value of the air `2.2` m before it: its own cells hold what is inside the house. It sees half a sky
+ *   at best, and the hemisphere light has reckoned with that already: its share is taken from its own half (not in full: the
+ *   foot of a wall on an open street stays a shade deeper than its cornice).
+ * - A roof stands in the middle of the cells of its house: it reads higher up, where the air is free.
+ * - Light goes from wall to wall, so shade deepens slowly at first: 1 - (1 - v)^1.25.
+ */
+const SKY_PARS = /* glsl */ `
+#define VW_SKY_PARS
+uniform sampler2D uVwSkyMap;
+uniform vec4 uVwSkyBox;
+uniform vec4 uVwSkyFade;
+uniform vec4 uVwSkyFloor;
+vec3 vwSkyLeft( vec3 p, vec3 n ) {
+	float w = uVwSkyBox.w * ( 1.0 - smoothstep( 0.0, 1.0, ( length( p.xz - uVwSkyFade.xy ) - uVwSkyFade.z ) * uVwSkyFade.w ) );
+	if ( ! ( w > 0.0 ) ) return vec3( 1.0 );
+	float side = 1.0 - smoothstep( 0.3, 0.8, n.y );
+	float y = p.y + 10.0 * ( 1.0 - side ) * smoothstep( 3.0, 10.0, p.y );
+	vec4 s = textureLod( uVwSkyMap, ( p.xz + n.xz * ( 2.2 * side ) - uVwSkyBox.xy ) * uVwSkyBox.z, 0.0 );
+	float v = mix( s.r, s.g, clamp( ( y - ${f1(SLICES[0])} ) / ${f1(SLICES[1] - SLICES[0])}, 0.0, 1.0 ) );
+	v = mix( v, s.b, clamp( ( y - ${f1(SLICES[1])} ) / ${f1(SLICES[2] - SLICES[1])}, 0.0, 1.0 ) );
+	v = mix( v, s.a, clamp( ( y - ${f1(SLICES[2])} ) / ${f1(SLICES[3] - SLICES[2])}, 0.0, 1.0 ) );
+	v = mix( v, 1.0, clamp( ( y - ${f1(SLICES[3])} ) / 12.0, 0.0, 1.0 ) );
+	float d = 1.0 - min( v * ( 1.0 + 0.6 * side ), 1.0 );
+	return mix( vec3( 1.0 ), mix( vec3( 1.0 ), uVwSkyFloor.rgb, d * sqrt( sqrt( d ) ) ), w );
+}
+`;
+
+function patchSky() {
+  const pars = ShaderChunk.lights_pars_begin;
+  const begin = ShaderChunk.lights_fragment_begin;
+  const maps = ShaderChunk.lights_fragment_maps;
+  const hemi = /irradiance \+= getHemisphereLightIrradiance\( hemisphereLights\[ i \], geometryNormal \);\s*\}\s*#pragma unroll_loop_end\s*#endif/;
+  if (!hemi.test(begin) || !begin.includes('vec3 geometryPosition = - vViewPosition;') || !maps.includes('radiance += iblRadiance;')) return false;
+  if (!pars.includes('struct HemisphereLight')) return false;
+  ShaderChunk.lights_pars_begin = pars + SKY_PARS;
+  ShaderChunk.lights_fragment_begin = begin.replace(
+    hemi,
+    (m) => `${m}
+
+	// vw: what the houses leave of the sky, see src/render/sky/patches.js
+	vec3 vwSky = vec3( 1.0 );
+	if ( uVwSkyBox.w > 0.0 ) {
+
+		vwSky = vwSkyLeft( ( geometryPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix ), geometryNormal * mat3( viewMatrix ) );
+		irradiance *= vwSky;
+
+	}`,
+  );
+  // rough surfaces take their reflection from all over the sky; glass and water keep theirs, which has a direction
+  ShaderChunk.lights_fragment_maps = maps.replace(
+    'radiance += iblRadiance;',
+    `radiance += iblRadiance;
+	#if defined( STANDARD ) && defined( VW_SKY_PARS )
+		if ( uVwSkyBox.w > 0.0 ) radiance *= mix( vec3( 1.0 ), vwSky, material.roughness );
+	#endif`,
+  );
+  for (const name of Object.keys(skyUniforms)) {
+    UniformsLib.lights[name] = skyUniforms[name];
+    for (const id of Object.keys(ShaderLib)) {
+      const lib = ShaderLib[id];
+      if (lib && lib.uniforms && lib.uniforms.ambientLightColor) lib.uniforms[name] = skyUniforms[name];
+    }
+  }
+  return true;
+}
+
 /**
  * Apply the patches (idempotent). Call before the first frame.
- * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean, safeNormal: boolean, shadowFilter: boolean}}
+ * @returns {{applied: boolean, cascades: boolean, fog: boolean, noIblDiffuse: boolean, neutralToe: boolean, safeNormal: boolean, shadowFilter: boolean, skyVisibility: boolean}}
  */
 export function applyShaderPatches() {
   if (patchState.applied) return patchState;
@@ -355,6 +456,11 @@ export function applyShaderPatches() {
     patchState.shadowFilter = patchShadowFilter();
   } catch (err) {
     patchState.shadowFilter = false;
+  }
+  try {
+    patchState.skyVisibility = patchSky();
+  } catch (err) {
+    patchState.skyVisibility = false;
   }
   if (!patchState.cascades) console.warn('[lighting] the light loop of this three.js version is not the expected one: single shadow map only');
   if (!patchState.fog) console.warn('[lighting] the fog chunks of this three.js version are not the expected ones: stock fog');

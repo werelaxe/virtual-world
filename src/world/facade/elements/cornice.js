@@ -135,7 +135,7 @@ export function plinthSlab(E, seg, sp, plinth, col, openings) {
   if (plinth < 0.12) return;
   const pw = seg.front ? 0.07 : 0.03;
   W.target(E.shell);
-  W.surf(SURF_STONE, seg.front ? 0 : 1).cell().win().col(col);
+  W.surf(SURF_STONE, seg.front ? 0 : 1).cell(0, plinth / 0.02).win().col(col); // its height: courses and vents, wear.js
   let x = sp.x0;
   const piece = (xa, xb, top, c0, c1) => {
     if (xb - xa < 0.03 || top < 0.1) return;
@@ -148,6 +148,7 @@ export function plinthSlab(E, seg, sp, plinth, col, openings) {
     x = o.x1;
   }
   piece(x, sp.x1, plinth, x === sp.x0 ? sp.m0 : NaN, sp.m1);
+  W.cell();
 }
 
 /** Pilasters on a risalit and rusticated quoins at the corners of the front. */

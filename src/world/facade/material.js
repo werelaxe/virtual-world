@@ -20,7 +20,8 @@
  * - plaster ornament patterns (dentils, mouldings, balusters, flutes), granite, cast-iron railings and gates cut
  *   out of quads, panelled doors, plank and iron gates, the arched heads of openings.
  *
- * - at arm's length the grain, cracks, patches and rain streaks of the walls (wear.js).
+ * - near by (up to about 25 m) the relief and grain of the plaster, joints with depth, dirt, repairs, flaking, cracks, plinth
+ *   slabs with vents and the cable boxes of the yards (wear.js); windows with their second frame, a leaf ajar here and there.
  *
  * How much of what lies behind the glass and of the wear on the walls is compiled is the define `FAC_DETAIL`
  * (0 none, 1 simple, 2 everything), the setting `facade.detail`: `setFacadeDetail(material, name)`.
@@ -176,7 +177,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
   float far = clamp(px * 6.0 - 0.3, 0.0, 1.0); // 1 where a decimetre is under a pixel
   float blot = vwNoise2(m * vec2(0.23, 0.31) + seed * 3.7);
   float fine = vwNoise2(m * vec2(2.1, 2.9) + seed);
-  float streak = vwNoise2(vec2(m.x * 2.3 + seed, m.y * 0.11));
+  float streak = facStreak(m, seed, px);
   float foot = 1.0 - smoothstep(0.1, 1.6, wp.y);
   if (mat == 4 || mat == 5 || mat == 9) {
     // brick: 65 mm courses (88 mm for silicate), stretcher bond
@@ -217,7 +218,8 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     float amp = mat == 12 ? 1.5 : mat == 13 ? 2.0 : mat == 14 ? 1.3 : 1.0;
     c *= 1.0 + amp * (0.11 * (blot - 0.5) + 0.035 * (fine - 0.5) * (1.0 - far));
     // dirt washed down the wall, heavier on tired fronts
-    c *= 1.0 - (0.05 + 0.16 * cond) * amp * smoothstep(0.45, 0.95, streak);
+    // (in stretches: between them the wall is clean, or a tired yard wall reads as an even curtain of stripes)
+    c *= 1.0 - (0.05 + 0.16 * cond) * amp * smoothstep(0.45, 0.95, streak) * mix(0.2, 1.1, smoothstep(0.3, 0.75, blot));
     if (mat == 12 || mat == 13) {
       // patches of newer and older paint
       float pch = vwNoise2(m * vec2(0.11, 0.16) + seed * 9.1);
@@ -230,15 +232,18 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
       // rustication: grooves every 0.42 m, bevelled; blocks staggered for the block kind
       float gh = 0.42;
       float fy = fract(m.y / gh);
-      float g = facLine(min(fy, 1.0 - fy) * gh, 0.022, px);
-      float lightEdge = facLine(abs(fy - 0.09) * gh, 0.012, px);
-      float shadeEdge = facLine(abs(fy - 0.93) * gh, 0.02, px);
+      float g = facGroove((fy > 0.5 ? fy - 1.0 : fy) * gh, 0.022, px);
+      float row = floor(m.y / gh);
+      float bn = 0.0;
       if (mat == 2) {
-        float row = floor(m.y / gh);
-        float fx = fract(m.x / 0.95 + 0.5 * mod(row, 2.0));
-        g = max(g, facLine(min(fx, 1.0 - fx) * 0.95, 0.018, px));
+        float bx = m.x / 0.95 + 0.5 * mod(row, 2.0);
+        float fx = fract(bx);
+        bn = floor(bx);
+        g = min(g, facGroove((fx > 0.5 ? fx - 1.0 : fx) * 0.95 * (facSunU < 0.0 ? -1.0 : 1.0), 0.018, px));
       }
-      c *= 1.0 - 0.42 * g * (1.0 - far * 0.7) + 0.05 * lightEdge * (1.0 - far) - 0.07 * shadeEdge * (1.0 - far);
+      // every block or course took the paint a little differently; soot stays in the joints
+      c *= 1.0 + (mat == 2 ? 0.07 : 0.035) * (vwHash12(vec2(bn + 0.5, row + seed)) - 0.5) * (1.0 - far);
+      c *= 1.0 - (1.0 - g) * (1.0 - far * 0.7);
     } else if (mat == 3 || mat == 15) {
       // rock-faced stone: rough blocks
       float gh = 0.5;
@@ -260,7 +265,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     }
     // damp and splashes at the foot of the wall
     c *= 1.0 - foot * (0.1 + 0.1 * cond) * (0.6 + 0.8 * fine);
-    if (mat != 7) c = facPlasterNear(c, m, wp.y, seed, mat == 3 || mat == 15 ? 0.0 : cond + (mat >= 12 ? 0.25 : 0.0), px, mat == 3 || mat == 15 || mat == 6 ? 1.0 : 0.0);
+    if (mat != 7) c = facPlasterNear(c, m, wp.y, seed, cond, px, mat == 3 || mat == 15 || mat == 6 ? 1.0 : 0.0, mat >= 12 && mat <= 14 ? 1.0 : 0.0);
   }
   return c;
 }
@@ -404,6 +409,19 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   }
   float bars = facBars(p, size, g, px);
   vec2 pane = g == 7 ? modPaneState(p, h) : vec2(0.0);
+  // near by: the frame stands out of the glass by some centimetres. shadeB: its shadow on what is behind the glass and
+  // the edge of its profile that catches the light
+  float shadeB = 0.0;
+#if FAC_DETAIL > 0
+  float kb = g == 7 ? 0.0 : 1.0 - smoothstep(0.012, 0.028, px);
+  if (kb > 0.0) {
+    float b2 = facBars(clamp(p + vec2(facSunU < 0.0 ? -0.016 : 0.016, 0.022), vec2(0.0), size), size, g, px);
+    shadeB = kb * (1.0 - bars) * b2;
+    // paint gone grey, darker where the wood is in the shade of its own profile
+    frameCol *= 1.0 - kb * (0.26 * b2 * step(0.02, min(min(p.x, size.x - p.x), min(p.y, size.y - p.y))) + 0.08);
+    if (!plastic && g < 3) frameCol *= 1.0 - kb * 0.22 * smoothstep(0.45, 0.85, vwNoise2(p * vec2(23.0, 9.0) + h.xy * 70.0)) * (0.4 + 0.6 * h.x);
+  }
+#endif
   float glass = (1.0 - bars) * (1.0 - pane.y);
   float curDay = 1.0 - clamp(uNight * 2.5, 0.0, 1.0);
   // the reveal keeps the upper edge of the glass in shadow
@@ -577,24 +595,76 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
 #endif
   }
 
+  // ---- the depth of the window: Petersburg windows are double, the second frame stands a hand behind the first, and
+  // the reveal shows round it. And in one window of a flat in ten a leaf is ajar (more of them in summer).
+  float ajar = 0.0;
+  float cut = 0.0;
+#if FAC_DETAIL > 1
+  if (kb > 0.0 && lit != 2 && g < 7 && g != 4) {
+    vec2 pi = p + k * (plastic ? 0.045 : 0.13);
+    vec2 ov = min(pi, size - pi);
+    float rim = 1.0 - smoothstep(-px, px, min(ov.x, ov.y));
+    float in2 = plastic ? 0.0 : facBars(clamp(pi, vec2(0.0), size), size, g, px) * (1.0 - rim);
+    vec3 white = plastic ? frameCol * 0.55 : frameIdx == 0 ? vec3(0.6, 0.59, 0.55) : mix(frameCol, vec3(0.45, 0.42, 0.36), 0.4);
+    vec3 rc = mix(white, vec3(0.5, 0.48, 0.44) * (pi.y > size.y ? 0.5 : pi.y < 0.0 ? 1.1 : 0.75), rim);
+    float a = max(rim, in2) * kb;
+    // against a lit room the inner frame is a dark cross, by day it takes the light of the street
+    front = mix(front, vec4(rc * 0.62, mix(0.55, 1.0, curDay)), a);
+    inner *= 1.0 - 0.9 * a;
+    float summer = 0.5 - 0.5 * cos((fract(uFacNights / 365.25) - 0.04) * 6.2832);
+    float hj = fract(h.x * 71.3 + h.z * 29.9);
+    if (lit == 0 && hj < 0.05 + 0.09 * summer) {
+      float hk = fract(hj * 311.0);
+      float ty = size.y * (size.y > 1.7 ? 0.7 : 1.0);
+      // which leaf: the light over the transom tilts, or a lower leaf turns inwards
+      vec4 r = plastic ? vec4(0.05, 0.05, size.x * (size.x > 1.5 ? 0.36 : 0.5) - 0.04, size.y - 0.05)
+        : hk < 0.45 && size.y > 1.7 && g != 1 ? vec4(0.05, ty + 0.03, 0.5 * size.x, size.y - 0.05)
+        : vec4(hk < 0.7 ? 0.05 : 0.5 * size.x + 0.028, 0.05, hk < 0.7 ? 0.5 * size.x - 0.028 : size.x - 0.05, ty - 0.03);
+      vec2 q = p - r.xy;
+      vec2 rs = r.zw - r.xy;
+      float inR = step(0.0, min(min(q.x, q.y), min(rs.x - q.x, rs.y - q.y)));
+      if (plastic || r.y > 0.5) {
+        // tilted in at the top: a black wedge over the leaf and up both sides
+        float gap = (0.02 + 0.11 * clamp(q.y / rs.y, 0.0, 1.0)) * 0.55;
+        cut = inR * max(1.0 - smoothstep(gap * 0.35 - px, gap * 0.35 + px, min(q.x, rs.x - q.x)), smoothstep(-px, px, q.y - rs.y + gap));
+        ajar = inR * (1.0 - cut);
+      } else {
+        // turned inwards on its hinge at the side of the window: a narrow leaf seen aslant, and beside it no glass at all
+        float left = hk < 0.7 ? 1.0 : 0.0;
+        float qx = left > 0.5 ? q.x : rs.x - q.x;
+        float lw = rs.x * (0.3 + 0.4 * fract(hk * 13.0));
+        float yy = min(q.y, rs.y - q.y) - 0.09 * qx / lw;
+        float leaf = step(qx, lw) * step(0.0, yy);
+        float lf = leaf * max(max(1.0 - smoothstep(0.03, 0.03 + px, lw - qx), 1.0 - smoothstep(0.03, 0.03 + px, qx)), 1.0 - smoothstep(0.045, 0.045 + px, yy));
+        cut = inR * (1.0 - leaf);
+        ajar = inR * leaf * 0.999;
+        front = mix(front, vec4(frameCol * 0.62, 1.0), inR * lf);
+        inner *= 1.0 - 0.9 * inR * lf;
+      }
+      front.a *= 1.0 - 0.75 * cut;
+    }
+  }
+#endif
+
   // ---- the mirror: every pane of old glass hangs a hair out of the plane and is a little wavy; new glass is flat
   float ty = g == 4 ? max(size.y * 0.74, size.y - 0.75) : size.y * 0.7;
   vec2 pid = vec2(floor(p.x / (0.5 * size.x) + 0.001), step(ty, p.y));
   vec2 tilt = (vwHash22(pid * 1.7 + h.xy * 61.0 + 0.5) - 0.5) * (g == 3 ? 0.006 : g == 4 || g == 7 ? 0.008 : 0.03);
 #if FAC_DETAIL > 1
-  if (g < 3 && px < 0.02) tilt += (vec2(vwNoise2(p * vec2(5.0, 3.0) + h.x * 70.0), vwNoise2(p * vec2(3.0, 6.0) + h.y * 70.0)) - 0.5) * 0.014 * (1.0 - px * 50.0);
+  if (g < 3 && px < 0.02) tilt += (vec2(vwNoise2(p * vec2(5.0, 3.0) + h.x * 70.0), vwNoise2(p * vec2(3.0, 6.0) + h.y * 70.0)) - 0.5) * 0.024 * (1.0 - px * 50.0);
+  tilt += ajar * vec2(0.05, -0.13);
 #endif
   vec3 Nw = normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0));
   vec3 R = reflect(-V, Nw);
   float vw = clamp(1.0 - dot(V, Nw), 0.0, 1.0);
   float gz = vw * vw * vw * vw * vw;
-  float fres = 0.11 + 0.89 * gz; // four faces of a double window
+  float fres = (0.11 + 0.89 * gz) * (1.0 - cut); // four faces of a double window
   float skyK;
   vec3 mir = facStreet(vFacWPos, N, R, facSide, px * vn / dist, skyK);
 #ifdef USE_ENVMAP
   // three.js mirrors the environment (the sky) itself with the reflectance of one face: raise it to that of the window
   // where the ray leaves over the roofs, drop it where the houses across are seen instead
-  facEnvK = mix(1.0, skyK * mix(2.7, 1.0, gz) * (1.0 - 0.9 * pane.x), glass);
+  facEnvK = mix(1.0, skyK * mix(2.7, 1.0, gz) * (1.0 - 0.9 * pane.x) * (1.0 - cut), glass);
   mir *= 1.0 - skyK;
 #else
   mir = mix(mir, facSky(R), skyK);
@@ -603,6 +673,17 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
   gloss = glass * (1.0 - pane.x);
   vec3 painted = mix(vec3(0.55, 0.6, 0.62), vec3(0.4, 0.35, 0.28), step(0.5, fract(h.x * 5.0)));
   vec3 behind = front.rgb * (front.a * (1.0 - fres) * 0.86 * recess);
+#if FAC_DETAIL > 0
+  behind *= 1.0 - 0.5 * shadeB;
+  emis *= 1.0 - 0.45 * shadeB;
+  // the film of dust on the glass, not the same on two windows: thick in the corners and along the lower bar
+  float film = 0.012 + 0.05 * h.x * h.x;
+  if (kb > 0.0) {
+    vec2 pe = min(p, size - p);
+    film *= 1.0 + kb * (1.4 * exp(-min(pe.x, p.y) * 9.0) + 0.9 * (vwNoise2(p * vec2(3.0, 1.7) + h.yz * 40.0) - 0.5));
+  }
+  behind += vec3(0.62, 0.6, 0.55) * film * (1.0 - cut) * (lit == 2 ? 0.4 : 1.0);
+#endif
   return mix(mix(behind, painted, pane.y), frameCol, bars);
 }
 vec3 facWinHash(float k, float fl, float sh, float seed) {
@@ -642,6 +723,10 @@ if (facOn) {
   vec2 fM = vec2(dot(vFacWPos.xz, vec2(-fN.z, fN.x)), vFacWPos.y);
   if (abs(fN.y) > 0.7) fM = vFacWPos.xz;
   float fPx = max(length(fwidth(vFacWPos)), 1e-4);
+  // relief shows most in raking light: the sun along the wall (wear.js)
+  float fSun = dot(uLightDir, fN);
+  facSunU = clamp(dot(uLightDir.xz, vec2(-fN.z, fN.x)), -1.0, 1.0);
+  facRake = 1.0 + smoothstep(0.02, 0.12, fSun) * (1.0 - smoothstep(0.3, 0.7, fSun));
   facSide = mod(fSeed, 97.0);
   int fMat = int(vFacSurf.y + 0.5);
   int fFlags = int(vFacSurf.z + 0.5);
@@ -839,7 +924,16 @@ if (facOn) {
     float px = max(pxv.x, pxv.y);
     float far = clamp(px * 14.0 - 0.3, 0.0, 1.0);
     fCol = fBase * (0.96 + 0.08 * vwNoise2(fM * 1.3 + fSeed));
-    fCol *= 1.0 - (0.04 + 0.14 * fCond) * smoothstep(0.5, 0.95, vwNoise2(vec2(fM.x * 2.3 + fSeed, fM.y * 0.13)));
+    fCol *= 1.0 - (0.04 + 0.14 * fCond) * smoothstep(0.5, 0.95, facStreak(fM, fSeed, fPx));
+#if FAC_DETAIL > 0
+    // soot lies on whatever looks up, and in the corners of the relief
+    float fKt = 1.0 - smoothstep(0.02, 0.06, fPx);
+    if (fKt > 0.0) {
+      float dirt = vwNoise2(fM * vec2(9.0, 2.1) + fSeed) * 0.6 + vwNoise2(fM * vec2(31.0, 13.0)) * 0.4;
+      fCol *= 1.0 - fKt * (0.03 + 0.12 * fCond) * smoothstep(0.4, 0.9, dirt);
+      if (fN.y > 0.5) fCol *= 1.0 - fKt * (0.16 + 0.2 * fCond) * (0.5 + 0.5 * dirt);
+    }
+#endif
     if (pat == 1) {
       float t = fract(m.x / 0.17);
       fCol *= mix(1.0 - 0.5 * step(0.56, t), 0.78, far);
@@ -856,7 +950,7 @@ if (facOn) {
     } else if (pat == 5) {
       float row = floor(m.y / 0.42);
       float fy = fract(m.y / 0.42);
-      fCol *= 1.0 - 0.4 * facLine(min(fy, 1.0 - fy) * 0.42, 0.02, px);
+      fCol *= facGroove((fy > 0.5 ? fy - 1.0 : fy) * 0.42, 0.02, px);
       fCol *= 0.96 + 0.06 * mod(row, 2.0);
     } else if (pat == 6 && vFacCell.y > 0.5) {
       vec2 size = vec2(vFacCell.y, vFacCell.z) * 0.02;
@@ -873,9 +967,13 @@ if (facOn) {
     fCol = fBase * (0.92 + 0.14 * vwNoise2(fM * 0.8 + fSeed * 2.0));
     if (kind < 0.5) {
       fCol *= 1.0 + 0.22 * (grain - 0.5) * (1.0 - far);
-      float fx = fract(fM.x / 1.25 + fSeed * 0.13);
-      fCol *= 1.0 - 0.35 * facLine(min(fx, 1.0 - fx) * 1.25, 0.008, fPx);
       fR = 0.7;
+      if (abs(fN.y) < 0.7) {
+        // Putilov limestone is grey with a yellow-green cast (architecture.md 2.6); the granites are pink, red or bluish
+        float lime = step(0.93 * fBase.r, fBase.g) * step(fBase.b, 0.87 * fBase.r);
+        fCol = facSlab(fCol, fM, vFacWPos.y, vFacCell.y * 0.02, fSeed, fPx, lime, fCond);
+        if (lime > 0.5) fR = 0.85;
+      }
     } else fR = 0.9;
     fCol = facStoneNear(fCol, fM, fSeed, fPx, kind < 0.5 ? 1.0 : 0.5);
     fCol *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.5, vFacWPos.y)) * (0.5 + vwNoise2(fM * 3.0));
@@ -1136,6 +1234,12 @@ ${MODERN_SHEET}
       if (fcode == 20) {
         if (vFacCell.w > 0.5) fCol = facWear(fCol, vFacUv, vFacCell, vFacWin.x, fCond, fPx);
         fCol = modGraffiti(fCol, fMat, vFacUv, fSeed, fCond);
+#if FAC_DETAIL > 1
+        if (vFacCell.w > 15.5) {
+          vec3 fT = normalize(vec3(fN.z, 0.0, -fN.x) + vec3(1e-5, 0.0, 0.0));
+          fCol = facFittings(fCol, vFacUv, vFacCell, clamp(vec2(-dot(fV, fT), -fV.y) / clamp(dot(fV, fN), 0.06, 1.0), -14.0, 14.0), fSeed, fPx);
+        }
+#endif
       }
     }
   }
