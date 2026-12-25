@@ -20,6 +20,8 @@
 export const SYSTEMS = Object.freeze([
   { id: 'sky', path: './render/sky.js' },
   { id: 'lighting', path: './render/lighting.js' },
+  // the grain of real materials (one array texture for the ground and the walls), loaded in the background
+  { id: 'phototex', path: './render/phototex.js' },
   { id: 'tiles', path: './world/tiles.js' },
   // Stand-in world for the test city `_test` (ground, blocks, collision). Loaded when the manifest has
   // `"devScene": true` or when named in ?systems=.
@@ -61,6 +63,7 @@ export const SYSTEMS = Object.freeze([
 const loaders = import.meta.glob([
   './render/sky.js',
   './render/lighting.js',
+  './render/phototex.js',
   './world/tiles.js',
   './core/devScene.js',
   './world/far.js',

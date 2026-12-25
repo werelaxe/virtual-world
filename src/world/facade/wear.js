@@ -19,7 +19,7 @@
  * `FAC_DETAIL` (material.js): 2 everything, 1 the relief of the plaster and the joints, the dirt and the rain streaks
  * without patches, flaking, cracks, vents and boxes, 0 none of it.
  *
- * No textures. Each part fades out before a pixel is as wide as the part is fine, so there is no edge between a near
+ * No textures here (the photographs of render/phototex.js are laid on by material.js). Each part fades out before a pixel is as wide as the part is fine, so there is no edge between a near
  * and a far wall, and nothing is computed where it cannot be seen. px: metres per pixel.
  */
 export const WEAR_GLSL = /* glsl */ `
@@ -68,7 +68,7 @@ vec3 facPlasterNear(vec3 c, vec2 m, float y, float seed, float cond, float px, f
     vec2 ld = vec2(-0.22 * facSunU, -0.3);
     vec2 q0 = m * vec2(1.9, 2.4) + seed * 0.7;
     c *= 1.0 + kp * 0.085 * facRake * (vwNoise2(q0) - vwNoise2(q0 - ld));
-    float kt = 1.0 - smoothstep(0.012, 0.035, px);
+    float kt = (1.0 - smoothstep(0.012, 0.035, px)) * (1.0 - 0.6 * facPk);
     if (kt > 0.0) {
       vec2 q1 = vec2(m.x * 6.1 + m.y * 1.9, m.y * 9.3 - m.x * 1.3) + seed;
       c *= 1.0 + kt * 0.07 * facRake * (vwNoise2(q1) - vwNoise2(q1 - ld * 1.5));
@@ -172,8 +172,8 @@ vec3 facPlasterNear(vec3 c, vec2 m, float y, float seed, float cond, float px, f
     }
 #endif
   }
-  // the grain, lit from above
-  float kg = 1.0 - smoothstep(0.0035, 0.011, px);
+  // the grain, lit from above (facPk: the photograph has its own, material.js)
+  float kg = (1.0 - smoothstep(0.0035, 0.011, px)) * (1.0 - facPk);
   if (kg > 0.0) {
     vec2 q = m * 170.0;
     float e = vwNoise2(q) - vwNoise2(q + vec2(0.3, 0.6));

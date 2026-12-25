@@ -1,0 +1,104 @@
+{
+ "size": 1024,
+ "licence": "CC0-1.0",
+ "layers": [
+  {
+   "name": "asphalt",
+   "metres": 1.25,
+   "mean": "#7c7b73",
+   "rough": 0.69,
+   "source": "https://ambientcg.com/view?id=Asphalt023S",
+   "sha256": {
+    "color": "1f8dd25d2b68a0b96e2d1129bdee3c772c0f3bbf608e5340f8c3bd62b9ba3285",
+    "normal": "845394a166e4502bf9c83e15c89463d5890f0b7007c24e47f4b52106ebd5713e",
+    "rough": "3556c73c63df811f1fab3eab1583c3fd6e79ee7b3a79b1000d6ffdb4a4a0e0bf"
+   }
+  },
+  {
+   "name": "asphaltFine",
+   "metres": 1.85,
+   "mean": "#6b6c67",
+   "rough": 0.643,
+   "source": "https://ambientcg.com/view?id=Asphalt020S",
+   "sha256": {
+    "color": "bbe33b08e3ffd6cbc7ab6c8c78f9d4ffdeb1ddeed2b3d28bd161ce43d8d4c466",
+    "normal": "12f65950dcd737794eecc29863036f1869555792266a73260de8be6c04f6f61b",
+    "rough": "6b5df5cec6ed6676980d87ba61e2bd7362dd5f5c9426d2bbfb3ed0170616c48c"
+   }
+  },
+  {
+   "name": "graniteGrey",
+   "metres": 0.7,
+   "mean": "#bab6b2",
+   "rough": 0.899,
+   "source": "https://ambientcg.com/view?id=Granite002B",
+   "sha256": {
+    "color": "3ab1539aa70521f702329c291589aca84bf36fc22de2049c229663404474f413",
+    "normal": "2d4f250da779592e72e774b862bfa257cfa8dbbc07ee6e7da522a3ef81da4a12",
+    "rough": "270225010cb8d55944412391921de3df423ab380e03fd3f67c480056ac7b3cb1"
+   },
+   "reliefSource": "https://polyhaven.com/a/granite_tile_03"
+  },
+  {
+   "name": "graniteRed",
+   "metres": 0.54,
+   "mean": "#675d54",
+   "rough": 0.899,
+   "source": "https://polyhaven.com/a/granite_tile_03",
+   "sha256": {
+    "color": "beba3c0bf8a15c99d5e711ab21ce8573527f5e4ef38498a182cc785ce0c20596",
+    "normal": "2d4f250da779592e72e774b862bfa257cfa8dbbc07ee6e7da522a3ef81da4a12",
+    "rough": "270225010cb8d55944412391921de3df423ab380e03fd3f67c480056ac7b3cb1"
+   }
+  },
+  {
+   "name": "limestone",
+   "metres": 0.7,
+   "mean": "#a59172",
+   "rough": 0.668,
+   "source": "https://polyhaven.com/a/sandstone_blocks_08",
+   "sha256": {
+    "color": "d1a39585a84abe779ca252fe269b880837e6dd3805298d5b470f75c90afe5293",
+    "normal": "1b6037f8e993626fbe6ed36d6760e1366f4eae47239be010c7344e2809b04230",
+    "rough": "201d4ddbe72acec8265357ea83db02f7e1d29e99cf159b3cffd625da8767084b"
+   },
+   "reliefSource": "https://polyhaven.com/a/beige_wall_002"
+  },
+  {
+   "name": "plaster",
+   "metres": 1.2,
+   "mean": "#aca4a1",
+   "rough": 0.918,
+   "source": "https://polyhaven.com/a/painted_plaster_wall",
+   "sha256": {
+    "color": "6fd812ed8dd5be1873c29aeef38ce9bf1fb30a22c6d4b3a12db725e98c26a1be",
+    "normal": "2d601a46ed5ce2af866741c53cafa3cba472620c272e633b6484d4de16a80eb1",
+    "rough": "35aad595469533cc3b7cc209cc6c7e065d660211f02c867f4492d3b371b1fee1"
+   }
+  },
+  {
+   "name": "plasterRough",
+   "metres": 1.0,
+   "mean": "#8f897c",
+   "rough": 0.907,
+   "source": "https://polyhaven.com/a/white_plaster_02",
+   "sha256": {
+    "color": "0ca5245ba70777d3e41ff4566c9f8d363855461891802c55cb7dc0f6f85f084e",
+    "normal": "083579b03a8f31ec1886512e5972f3b893610bf26a2098f97910e0f46745cdc9",
+    "rough": "a3dc1911f6e25d88fdb0031fe0cfb602eec5496084c508774c60691bed087417"
+   }
+  },
+  {
+   "name": "brick",
+   "metres": 2.2,
+   "mean": "#977b6a",
+   "rough": 0.58,
+   "source": "https://ambientcg.com/view?id=Bricks085",
+   "sha256": {
+    "color": "d0c822cdb5c001e66d087eeced710c652391f69ecada3c19dc9e236c15095a46",
+    "normal": "96a09057e96518eea5212b090fab7f983278f5bb429fae8fed4dc066d291995e",
+    "rough": "987c5c169d5880db2820fb649aa6e9d88697cf544fb138c730cb1617845840b6"
+   }
+  }
+ ]
+}

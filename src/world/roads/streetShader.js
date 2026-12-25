@@ -4,10 +4,12 @@
  *
  * Every pattern is filtered by the footprint of the pixel; paint wears by a seeded noise; the whole layer
  * fades out towards `uStreetFade` metres (the setting `roads.detailDistance`), goes dark and glossy with
- * `uWetness` and disappears under `uSnow`.
+ * `uWetness` and disappears under `uSnow`. Kerb stones, setts, repairs and paint have the grain of the photographs near by,
+ * as the ground under them (src/render/phototex.js).
  */
 import { MeshStandardMaterial, Vector2 } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
+import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { DecalLevel, makeDecalMaterial } from '../../core/decal.js';
 import { DECAL, DASH } from './street.js';
 import { glslColor, SHADE } from './groundShader.js';
@@ -25,7 +27,9 @@ uniform vec2 uStreetSeason; // x fallen leaves in the gutters 0..1, y sand 0..1
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 #include <vw_noise>
+#include <vw_photo>
 float stRough = 0.85;
+vec2 stTilt = vec2(0.0); // tilt of the normal, east and north
 float stSky = 0.0;
 // coverage of the part x < w of a pattern with period 1, filtered over f
 float stStripe(float x, float w, float f) {
@@ -60,6 +64,10 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
   float sFine = 1.0 - smoothstep(0.015, 0.07, max(sPf.x, sPf.y));
   float sN = vwNoise2(sP * 1.3 + sSeed) * 0.65 + vwNoise2(sP * 7.0) * 0.35;
   float sG = sFine > 0.0 ? vwNoise2(sP * 47.0) : 0.5;
+  vec2 sDx = dFdx(sP), sDy = dFdy(sP);
+  float sPk = vwPhotoNear(vVwWorldPos);
+  float sPr = 1.0 - sPk;
+  VwPhoto sPh = VwPhoto(vec3(1.0), 1.0, vec2(0.0), 0.0);
   vec3 sCol = diffuseColor.rgb;
   float sA = 1.0;
   float sSnowHide = 1.0;
@@ -77,7 +85,9 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     float h = mix(0.5, vwHash12(vec2(id, 7.0)), kVis);
     // flamed granite, walked pale: lighter than the pavement behind it and the face below it
     sCol *= 1.12 * (0.87 + 0.26 * h);
-    sCol *= 1.0 + (sG - 0.5) * 0.3 * sFine + (vwNoise2(sP * 0.4) - 0.5) * 0.12;
+    sCol *= 1.0 + (sG - 0.5) * 0.3 * sFine * sPr + (vwNoise2(sP * 0.4) - 0.5) * 0.12;
+    sPh = vwPhoto(${PHOTO.graniteGrey}, sP, sDx, sDy, vec2(cos(kAng), sin(kAng)), vwHash22(vec2(id, 7.0)), sPk);
+    sCol *= sPh.col;
     sCol *= 1.0 - 0.7 * stJoint(q, 0.0048, qf);
     // the joint against the pavement, the worn arris over the roadway
     sCol *= 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.07 + sF.y, 1.0 - sUv.y)) * (1.0 - smoothstep(0.3, 1.0, sF.y));
@@ -146,7 +156,10 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     float far = smoothstep(0.1, 0.5, max(sPf.x, sPf.y));
     sA *= mix(keep, 1.0 - sWear * 0.55, far);
     sCol *= 0.74 + 0.26 * sN;
-    sCol *= 1.0 + (sG - 0.5) * 0.2 * sFine;
+    sCol *= 1.0 + (sG - 0.5) * 0.2 * sFine * sPr;
+    // the stones of the road stand out through the paint
+    sPh = vwPhotoSpread(${PHOTO.asphalt}, sP, sDx, sDy, sPk);
+    sCol *= mix(vec3(1.0), sPh.col, 0.55);
     stRough = 0.7;
   } else if (sT == ${DECAL.TRACKBED}) {
     float ax = abs(sUv.y);
@@ -159,7 +172,9 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     float jt = max(stJoint(q.x, setts ? 0.035 : 0.012, f.x), stJoint(q.y, setts ? 0.07 : 0.008, f.y));
     sCol *= 1.0 - 0.5 * jt;
     sCol *= 0.85 + 0.3 * sN;
-    sCol *= 1.0 + (sG - 0.5) * 0.25 * sFine;
+    sCol *= 1.0 + (sG - 0.5) * 0.25 * sFine * sPr;
+    sPh = vwPhoto(setts ? ${PHOTO.graniteGrey} : ${PHOTO.asphaltFine}, sP, sDx, sDy, vec2(1.0, 0.0), vwHash22(floor(q) + sSeed), sPk);
+    sCol *= sPh.col;
     // rust and dirt along the rails
     float byRail = 1.0 - smoothstep(0.0, 0.22, abs(ax - 0.77));
     sCol = mix(sCol, vec3(0.06, 0.04, 0.03), byRail * 0.55);
@@ -286,6 +301,8 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
       sCol = ${glslColor('#46474a')} * (0.92 + 0.16 * sN);
       sA = prof * (0.3 + 0.7 * k) * 0.4;
     }
+    sPh = vwPhotoSpread(${PHOTO.asphalt}, sP, sDx, sDy, sPk);
+    sCol *= sPh.col;
     // (towards a junction the tracks die away)
     float there = smoothstep(0.0, 0.34, sWear);
     prof *= there;
@@ -305,7 +322,9 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     vec2 pr = vec2(sWear * 5.1, float(sV) * 0.05) - abs(sUv);
     float pd = min(pr.x, pr.y);
     float pf = max(sF.x, sF.y);
-    sCol = (sSeed < 85.0 ? ${glslColor('#737371')} : ${glslColor('#58595b')}) * (0.92 + 0.16 * sN) * (1.0 + (sG - 0.5) * 0.24 * sFine);
+    sCol = (sSeed < 85.0 ? ${glslColor('#737371')} : ${glslColor('#58595b')}) * (0.92 + 0.16 * sN) * (1.0 + (sG - 0.5) * 0.24 * sFine * sPr);
+    sPh = vwPhotoSpread(${PHOTO.asphaltFine}, sP, sDx, sDy, sPk);
+    sCol *= sPh.col;
     float seam = (1.0 - smoothstep(0.02, 0.035 + pf, pd)) * (1.0 - smoothstep(0.04, 0.2, pf));
     sCol = mix(sCol, ${glslColor('#38393b')}, 0.7 * seam);
     sA = 0.85 * smoothstep(0.0, pf, pd);
@@ -322,6 +341,9 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     stRough = 0.95;
     sSnowHide = 1.0;
   }
+
+  stRough += sPh.rough;
+  stTilt = sPh.tilt * (1.0 - 0.6 * uWetness) * (1.0 - min(uSnow * 2.0, 1.0));
 
   // rain and snow
   sCol *= mix(1.0, sWetDark, uWetness);
@@ -394,7 +416,7 @@ export function createStreetMaterial(opts) {
   extendMaterial(m, worldPosExt);
   extendMaterial(m, {
     id: 'vw-street',
-    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uStreetFade: opts.fade, uStreetSeason: opts.season || { value: new Vector2(0, 0.5) } },
+    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, ...PHOTO_UNIFORMS, uStreetFade: opts.fade, uStreetSeason: opts.season || { value: new Vector2(0, 0.5) } },
     vertexHeader: /* glsl */ `
       attribute vec4 aGround;
       varying vec4 vGnd;
@@ -404,6 +426,7 @@ export function createStreetMaterial(opts) {
     fragment: {
       color_fragment: COLOR,
       roughnessmap_fragment: { after: 'roughnessFactor = stRough;' },
+      normal_fragment_maps: { after: 'normal = normalize(normal + (viewMatrix * vec4(stTilt.x, 0.0, -stTilt.y, 0.0)).xyz);' },
       lights_fragment_maps: { before: SHADE },
       lights_fragment_end: { after: SKY },
     },

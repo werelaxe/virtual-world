@@ -123,6 +123,11 @@ export function archRelief(E, seg, op, gTop) {
     W.surf(SURF_CUT, mat).col(wallCol).cell(o.head, front ? 1 : 0, wd / 0.02, rise / 0.02).win();
     W.face(x0, y1 - rise, x1, y1, 0, 0, 0, 1, 1);
   }
+  // where the front is drawn a little before the wall of the plan, the jambs close the slit to the passage behind it
+  if (o.real && o.gap > 0.03) {
+    reveals(E, x0, x1, 0, y1, o.gap + 0.05, wallCol, 0.62);
+    W.target(E.shell);
+  }
   if (!o.real) {
     const depth = 0.42;
     reveals(E, x0, x1, 0, y1, depth, wallCol, 0.62);

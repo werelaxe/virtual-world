@@ -48,8 +48,10 @@ authenticity over generic.
 - Heights: roadway y = 0, land/sidewalk y = `curbHeight` (0.15), water y = `waterLevel` (−2.6).
   Ask `ctx.world.ground` for heights; never assume flat.
 - **No downloaded art assets.** Geometry, textures and sound are procedural (code, canvas, shaders, WebAudio).
-  One exception: statues sculpted for this project at the owner's request and baked by `scripts/pack-statue.mjs`
+  First exception: statues sculpted for this project at the owner's request and baked by `scripts/pack-statue.mjs`
   (`.vws`, at most 60 000 triangles near; `src/world/landmark/README.md` §11). No third-party meshes.
+  Second exception, allowed by the owner on 2026-12-25: free CC0 photo textures (ambientCG, Poly Haven) for walls,
+  ground and sky, packed by `scripts/pack-textures.py`; every source and its licence is listed in `docs/textures.md`.
 - UI text is Russian.
 - Deterministic: use `core/rng.js` seeded from stable ids (OSM id, tile key), never `Math.random()` for anything
   that affects what the city looks like.

@@ -26,6 +26,9 @@
  * How much of what lies behind the glass and of the wear on the walls is compiled is the define `FAC_DETAIL`
  * (0 none, 1 simple, 2 everything), the setting `facade.detail`: `setFacadeDetail(material, name)`.
  *
+ * - up to some 25 m the grain of real plaster, stone and brick from the photo textures (render/phototex.js, facPhoto
+ *   below): relative colour, tilt of the normal, roughness; where they are present the procedural grain steps back.
+ *
  * Wet weather (`uWetness`) darkens the walls and makes them glossier.
  */
 import { MeshDepthMaterial, RGBADepthPacking } from 'three';
@@ -34,6 +37,7 @@ import { MODERN_HEADER, MODERN_SHEET } from './modern/glsl.js';
 import { INTERIOR_GLSL, PANE_GLSL } from './interior.js';
 import { SHOP_UNIFORMS } from './hours.js';
 import { WEAR_GLSL } from './wear.js';
+import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 
 export const FACADE_EXT_ID = 'vw-facade';
 
@@ -132,6 +136,11 @@ flat varying vec4 vFacCell;
 flat varying vec4 vFacWin;
 varying vec3 vFacWPos;
 #include <vw_noise>
+#include <vw_photo>
+// the photograph on this fragment (facPhoto) and how much of it there is, 0..1; the tilt of the normal in the world
+VwPhoto facPh = VwPhoto(vec3(1.0), 1.0, vec2(0.0), 0.0);
+float facPk = 0.0;
+vec3 facTilt = vec3(0.0);
 // scale of the environment (sky) reflection of three.js on this fragment, set by facWindow on glass
 float facEnvK = 1.0;
 // set by the caller of facWindow: an office window (lit class 4) on the floor the cleaner is on (uFacCleaner)
@@ -168,10 +177,85 @@ vec3 facSky(vec3 d) {
 }
 ${MODERN_HEADER}
 ${WEAR_GLSL}
+// ------------------------------------------------------------------------------------------------- photo textures
+// Which photograph lies on a surface (code and finish as in writer.js), how it is cut and how strong it is. m: metres
+// along and up, dx, dy: their derivatives. Sets facPh and facPk; both stay neutral where there is no fitting photograph.
+void facPhoto(int code, int mat, vec3 base, vec2 m, vec2 dx, vec2 dy, float seed, float cond, float y, bool lies) {
+  float k = facPk;
+  facPk = 0.0;
+  int layer = -1;
+  float amt = 1.0;
+  float tilt = 1.0;
+  bool wide = false; // no joints: two samples in patches
+  vec2 cut = vec2(0.0);
+  float red = base.r / max(base.g, 0.004);
+  // (a house in one piece: every house has its own cut)
+  vec2 p = m + vec2(mod(seed, 61.0) * 0.37, mod(seed, 47.0) * 0.29);
+  if (code == 19) {
+    if (vFacCell.x < 0.5) {
+      // slabs as facSlab draws them, each cut from another place of the rock
+      bool lime = step(0.93 * base.r, base.g) * step(base.b, 0.87 * base.r) > 0.5;
+      layer = lime ? ${PHOTO.limestone} : red > 1.12 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey};
+      float top = vFacCell.y * 0.02;
+      float row = top > 0.62 && y > 0.52 * top ? 1.0 : 0.0;
+      cut = lies ? vec2(0.31, 0.77) : vwHash22(vec2(floor(m.x / 1.25 + seed * 0.13 + 0.45 * row), row) + 3.5);
+    } else {
+      layer = ${PHOTO.plasterRough};
+      wide = true;
+    }
+  } else if (code == 18) {
+    layer = ${PHOTO.plaster};
+    amt = 0.7;
+  } else if (code == 2) {
+    layer = ${PHOTO.plasterRough};
+  } else if (mat == 4 || mat == 5) {
+    // our courses are 77 mm high, those of the photograph 78.6: the same rows near and far
+    layer = ${PHOTO.brick};
+    p = m * 1.02041 + vec2(floor(mod(seed, 31.0)) * 0.61, 0.0069);
+    dx *= 1.02041;
+    dy *= 1.02041;
+  } else if (mat == 3) {
+    float row = floor(m.y / 0.5);
+    cut = vwHash22(vec2(floor(m.x / 1.05 + 0.5 * mod(row, 2.0)), row) + 1.5);
+    layer = red > 1.35 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey};
+    amt = 0.8;
+    tilt = 1.6;
+  } else if (mat == 8 || mat == 15 || mat == 16 || mat == 18) {
+    layer = ${PHOTO.asphaltFine};
+    amt = 0.6;
+    wide = true;
+  } else if (mat == 20) {
+    layer = ${PHOTO.limestone};
+    wide = true;
+  } else if (mat == 23) {
+    layer = ${PHOTO.graniteGrey};
+    amt = 0.7;
+    tilt = 0.0; // polished
+  } else if (mat == 9) {
+    layer = ${PHOTO.plasterRough};
+    amt = 0.6;
+  } else if (mat < 3 || mat == 6 || mat == 12 || mat == 13 || mat == 14 || mat == 22) {
+    // painted plaster: trowelled smooth on a kept front, coarse and weathered on a tired one and in the yards
+    layer = cond > 0.6 || mat > 2 ? ${PHOTO.plasterRough} : ${PHOTO.plaster};
+    // (a kept front less: from across the street its trowelling must not read as dirt)
+    amt = mat > 2 || cond > 0.6 ? 0.85 : 0.55;
+    tilt = mat > 2 || cond > 0.6 ? 0.8 : 0.7;
+    wide = true;
+  }
+  if (layer < 0) return;
+  facPk = k;
+  if (wide) facPh = vwPhotoSpread(layer, p, dx, dy, k);
+  else facPh = vwPhoto(layer, p, dx, dy, vec2(1.0, 0.0), cut, k);
+  if (layer == ${PHOTO.brick}) {
+    // the mortar of the photograph is pale beside its red bricks; on brick of another colour only its light and shade
+    facPh.col = mix(vec3(1.0 + 0.4 * (facPh.lum - 1.0)), facPh.col, smoothstep(1.3, 2.0, red));
+  } else facPh.col = mix(vec3(1.0), facPh.col, amt);
+  facPh.tilt *= tilt;
+}
 // ---------------------------------------------------------------------------------------------- wall finishes
 // m: metres along the wall and up; returns the colour, sets the roughness.
 vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float px, out float rough) {
-  if (mat >= 16) return modWall(mat, base, m, wp, seed, cond, px, rough);
+  if (mat >= 16) return modWall(mat, base, m, wp, seed, cond, px, rough) * facPh.col;
   rough = 0.92;
   vec3 c = base;
   float far = clamp(px * 6.0 - 0.3, 0.0, 1.0); // 1 where a decimetre is under a pixel
@@ -194,9 +278,12 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     vec3 mortar = mat == 9 ? base * 0.78 : mix(base, vec3(0.48, 0.45, 0.39), 0.75);
     c = mix(c, mortar, joint * 0.85);
     c = mix(c, mortar, far * 0.16);
+    // near by the bricks and the mortar of the photograph instead
+    if (mat != 9) c = mix(c, mix(base, mortar, 0.16) * facPh.col, facPk);
     if (mat == 5) c *= 1.0 - 0.12 * step(0.75, fract(m.y / 1.3));
     c *= 0.93 + 0.12 * blot - 0.12 * cond * streak * streak;
-    c = facBrickNear(c, f, vec2(bl, ch), m, floor(q) + seed, px, cond);
+    if (mat == 9) c = facBrickNear(c, f, vec2(bl, ch), m, floor(q) + seed, px, cond) * facPh.col;
+    else if (facPk < 1.0) c = mix(facBrickNear(c, f, vec2(bl, ch), m, floor(q) + seed, px, cond), c, facPk);
     rough = 0.95;
   } else if (mat == 8) {
     // concrete panels 3.2 x 2.8 m with dark joints
@@ -205,7 +292,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     float joint = max(facLine(min(f.x, 1.0 - f.x) * 3.2, 0.02, px), facLine(min(f.y, 1.0 - f.y) * 2.8, 0.02, px));
     c *= 0.93 + 0.1 * vwHash12(floor(q) + seed) + 0.05 * fine * (1.0 - far);
     c = mix(c, vec3(0.16, 0.16, 0.15), joint * 0.8);
-    c *= 1.0 - 0.2 * cond * streak * streak;
+    c *= (1.0 - 0.2 * cond * streak * streak) * facPh.col;
   } else if (mat == 10) {
     // curtain wall: handled as glass by the caller
     c = base;
@@ -252,7 +339,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
       vec2 f = fract(q);
       float g = max(facLine(min(f.x, 1.0 - f.x) * 1.05, 0.02, px), facLine(min(f.y, 1.0 - f.y) * gh, 0.02, px));
       float rock = vwNoise2(m * 9.0 + seed) * 0.6 + vwNoise2(m * 23.0) * 0.4;
-      c *= (0.86 + 0.2 * vwHash12(floor(q) + seed)) * (1.0 + (mat == 3 ? 0.3 : 0.1) * (rock - 0.5) * (1.0 - far));
+      c *= (0.86 + 0.2 * vwHash12(floor(q) + seed)) * (1.0 + (mat == 3 ? 0.3 : 0.1) * (rock - 0.5) * (1.0 - far) * (1.0 - 0.6 * facPk));
       c *= 1.0 - 0.45 * g * (1.0 - far * 0.7);
       rough = 0.85;
     } else if (mat == 6) {
@@ -265,7 +352,7 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     }
     // damp and splashes at the foot of the wall
     c *= 1.0 - foot * (0.1 + 0.1 * cond) * (0.6 + 0.8 * fine);
-    if (mat != 7) c = facPlasterNear(c, m, wp.y, seed, cond, px, mat == 3 || mat == 15 || mat == 6 ? 1.0 : 0.0, mat >= 12 && mat <= 14 ? 1.0 : 0.0);
+    if (mat != 7) c = facPlasterNear(c, m, wp.y, seed, cond, px, mat == 3 || mat == 15 || mat == 6 ? 1.0 : 0.0, mat >= 12 && mat <= 14 ? 1.0 : 0.0) * facPh.col;
   }
   return c;
 }
@@ -734,6 +821,18 @@ if (facOn) {
   facFirst = float((fFlags / 64) % 2);
   vec3 fCol = fBase;
   float fR = 0.92;
+  // the photograph on it: its footprint from the position in view space, which is exact far from the origin of the city
+  bool fLies = abs(fN.y) > 0.7;
+  vec3 fPt = fLies ? vec3(1.0, 0.0, 0.0) : vec3(-fN.z, 0.0, fN.x);
+  vec3 fPu = fLies ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+  vec3 fVx = dFdx(-vViewPosition);
+  vec3 fVy = dFdy(-vViewPosition);
+  facPk = vwPhotoNear(vFacWPos);
+  if (facPk > 0.0 && (fcode == 2 || fcode == 3 || fcode == 16 || fcode == 18 || fcode == 19 || fcode == 20 || fcode == 24)) {
+    vec3 fTv = (viewMatrix * vec4(fPt, 0.0)).xyz;
+    vec3 fUv = (viewMatrix * vec4(fPu, 0.0)).xyz;
+    facPhoto(fcode, fMat, fBase, fM, vec2(dot(fVx, fTv), dot(fVx, fUv)), vec2(dot(fVy, fTv), dot(fVy, fUv)), fSeed, fCond, vFacWPos.y, fLies);
+  } else facPk = 0.0;
 
   if (fcode == 0 || fcode == 16) {
     // ---- a wall with windows drawn here: the whole wall at mid (0), one floor of it at the flat level (16)
@@ -958,6 +1057,7 @@ if (facOn) {
       float e = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
       fCol *= 1.0 - 0.22 * facLine(abs(e - 0.09), 0.012, max(pxv.x * size.x, pxv.y * size.y)) - 0.06 * step(0.09, e);
     }
+    fCol *= facPh.col;
     fR = 0.9;
   } else if (fcode == 19) {
     // ---- stone: plinths, steps, wheel guards
@@ -966,7 +1066,7 @@ if (facOn) {
     float grain = vwNoise2(fM * 55.0 + fSeed) * 0.6 + vwNoise2(fM * 140.0) * 0.4;
     fCol = fBase * (0.92 + 0.14 * vwNoise2(fM * 0.8 + fSeed * 2.0));
     if (kind < 0.5) {
-      fCol *= 1.0 + 0.22 * (grain - 0.5) * (1.0 - far);
+      fCol *= 1.0 + 0.22 * (grain - 0.5) * (1.0 - far) * (1.0 - facPk);
       fR = 0.7;
       if (abs(fN.y) < 0.7) {
         // Putilov limestone is grey with a yellow-green cast (architecture.md 2.6); the granites are pink, red or bluish
@@ -975,7 +1075,7 @@ if (facOn) {
         if (lime > 0.5) fR = 0.85;
       }
     } else fR = 0.9;
-    fCol = facStoneNear(fCol, fM, fSeed, fPx, kind < 0.5 ? 1.0 : 0.5);
+    fCol = facStoneNear(fCol, fM, fSeed, fPx, (kind < 0.5 ? 1.0 : 0.5) * (1.0 - facPk)) * facPh.col;
     fCol *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.5, vFacWPos.y)) * (0.5 + vwNoise2(fM * 3.0));
   } else if (fcode == 21) {
     // ---- cast and wrought iron, cut out
@@ -1209,7 +1309,7 @@ ${MODERN_SHEET}
   } else if (fcode == 2) {
     // an underside: the ceiling of a carriage passage or the soffit of a volume over the ground. Only the light
     // thrown up from the ground reaches it, and in a passage hardly that: sooty, darker than the walls around
-    fCol = mix(fBase, vec3(dot(fBase, vec3(0.33))), 0.35) * 0.5 * (0.9 + 0.2 * vwNoise2(vFacWPos.xz * 0.7));
+    fCol = mix(fBase, vec3(dot(fBase, vec3(0.33))), 0.35) * 0.5 * (0.9 + 0.2 * vwNoise2(vFacWPos.xz * 0.7)) * facPh.col;
     fR = 0.95;
   } else {
     // ---- plain wall (20), wall above the eaves (3)
@@ -1246,7 +1346,9 @@ ${MODERN_SHEET}
   // rain: wet walls are darker and shinier (glass stays as it is)
   float fWet = clamp(uWetness, 0.0, 1.0) * (1.0 - facGloss);
   fCol *= 1.0 - 0.3 * fWet * (0.6 + 0.4 * vwNoise2(fM * vec2(1.7, 0.25) + fSeed));
+  fR = clamp(fR + facPh.rough * (1.0 - facGlassK), 0.05, 1.0);
   fR = mix(fR, fR * 0.55, fWet);
+  facTilt = (fPt * facPh.tilt.x + fPu * facPh.tilt.y) * ((1.0 - facGlassK) * (1.0 - 0.6 * fWet));
   // Floodlit fronts after dark (life.md 10.2): a row of small floods on the first-floor belt shines up and another
   // on the main cornice shines down, 3 000 K #FFE2B8. Not an even wash: the storey over the belt is brightest at its
   // foot, each flood's cone a soft fan, and fades upwards; the frieze and the top storey glow under the cornice and
@@ -1290,6 +1392,9 @@ ${MODERN_SHEET}
 const FRAGMENT_ROUGH = /* glsl */ `
 if (facRough >= 0.0) roughnessFactor = facRough;`;
 
+const FRAGMENT_NORMAL = /* glsl */ `
+normal = normalize(normal + (viewMatrix * vec4(facTilt, 0.0)).xyz);`;
+
 const FRAGMENT_EMISSIVE = /* glsl */ `
 totalEmissiveRadiance += facEmis;`;
 
@@ -1311,6 +1416,7 @@ export function applyFacadeMaterial(material, ctx) {
   extendMaterial(material, {
     id: FACADE_EXT_ID,
     uniforms: {
+      ...PHOTO_UNIFORMS,
       uNight: night,
       // The sky system drives the share of lit windows; without it the windows follow the darkness.
       uWindowLight: u.uWindowLight || night,
@@ -1337,6 +1443,7 @@ export function applyFacadeMaterial(material, ctx) {
     fragment: {
       color_fragment: FRAGMENT_COLOR,
       roughnessmap_fragment: FRAGMENT_ROUGH,
+      normal_fragment_maps: { after: FRAGMENT_NORMAL },
       emissivemap_fragment: FRAGMENT_EMISSIVE,
       lights_fragment_maps: { after: FRAGMENT_IBL },
     },

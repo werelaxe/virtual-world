@@ -1,4 +1,6 @@
 /**
+ * The grain of the granite and of the asphalt seen close comes from the photo textures (src/render/phototex.js).
+ *
  * Materials of the stone frame of the water: one lit granite material for walls, parapets, pedestals, steps,
  * bridge piers and decks (what a vertex is made of is in `aEmb.y`, KIND of patterns.js), one iron material for
  * the real railing geometry, and the alpha-textured material of the far railing cards.
@@ -8,6 +10,7 @@
  */
 import { MeshLambertMaterial, Vector3, DoubleSide, CanvasTexture, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, SRGBColorSpace } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
+import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { drawPattern } from './patterns.js';
 
 const STONE_EXT = {
@@ -28,7 +31,10 @@ const STONE_EXT = {
     varying vec3 vEmb;
     varying vec3 vVwWorldPos;
     varying vec3 vVwWorldNormal;
-    #include <vw_noise>`,
+    #include <vw_noise>
+    #include <vw_photo>
+    vec3 embTilt = vec3(0.0); // tilt of the normal in the world
+    `,
   fragment: {
     color_fragment: /* glsl */ `
       float embKind = floor(vEmb.y + 0.5);
@@ -38,6 +44,7 @@ const STONE_EXT = {
       vec3 embGlow = vec3(0.0);
       float embAa = fwidth(embP.y) + fwidth(embU) + 0.0004;
       float embAz = fwidth(vEmb.z) + 0.0004;
+      vec2 embCut = vec2(0.0); // where in the photograph a block was cut
       if (embKind < 2.5) {
         // Coursed granite. Canal walls: nine courses of 0.3 m; the Neva: six of 0.46 m; ashlar: one tall course
         // of long blocks (parapets). Running bond, blocks picked from three tones (street.md 7.2).
@@ -49,6 +56,7 @@ const STONE_EXT = {
         float embLen = embBl * (0.75 + 0.5 * embRr);
         float embUu = embU / embLen + embRr * 7.0 + 0.5 * mod(embRow, 2.0);
         float embH = vwHash12(vec2(floor(embUu), embRow) + floor(vEmb.z * 64.0));
+        embCut = vwHash22(vec2(floor(embUu), embRow) + 5.0);
         vec3 embTone;
         if (embKind < 0.5) embTone = embH < 0.6 ? vec3(0.392, 0.333, 0.287) : (embH < 0.9 ? vec3(0.539, 0.361, 0.296) : vec3(0.333, 0.323, 0.296));
         else embTone = mix(vec3(0.462, 0.301, 0.254), vec3(0.392, 0.291, 0.258), embH);
@@ -139,6 +147,7 @@ const STONE_EXT = {
         embQ.x += 0.5 * mod(floor(embQ.y), 2.0);
         vec2 embF = min(fract(embQ), 1.0 - fract(embQ)) * vec2(0.75, 0.5);
         float embJ = 1.0 - smoothstep(0.004, 0.004 + embAa * 1.5, min(embF.x, embF.y));
+        embCut = vwHash22(floor(embQ) + 5.0);
         embC *= 0.86 + 0.2 * vwHash12(floor(embQ)) + 0.1 * vwNoise2(vec2(embU, vEmb.z) * 8.0);
         embC = mix(embC, vec3(0.155, 0.122, 0.112), embJoint0(embJ, embAa));
       } else if (embKind < 13.5) {
@@ -148,11 +157,24 @@ const STONE_EXT = {
         embC *= 0.75 + 0.4 * vwHash12(vec2(floor(embB), 2.0)) + 0.15 * vwNoise2(vec2(embU * 3.0, vEmb.z * 20.0));
         embC = mix(embC, embC * 0.3, embJoint0(embJ, embAa));
       }
-      if (embKind < 3.5) {
+      float embPk = embKind < 3.5 || abs(embKind - 9.0) < 0.5 || abs(embKind - 11.5) < 1.0 ? vwPhotoNear(embP) : 0.0;
+      if (embPk > 0.0) {
+        // up close the stone is a photograph of flamed granite, cut anew for every block
+        bool embFlat = abs(vVwWorldNormal.y) > 0.7;
+        vec2 embPl = vec2(embP.x, -embP.z);
+        vec2 embPq = embFlat ? embPl : vec2(embU, embP.y);
+        VwPhoto embPh;
+        if (abs(embKind - 11.0) < 0.5) embPh = vwPhotoSpread(${PHOTO.asphalt}, embPq, dFdx(embPq), dFdy(embPq), embPk);
+        else embPh = vwPhoto(embKind < 3.5 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey}, embPq, dFdx(embPq), dFdy(embPq), vec2(1.0, 0.0), embCut, embPk);
+        embC *= embPh.col;
+        vec3 embT = vec3(vVwWorldNormal.z, 0.0, -vVwWorldNormal.x);
+        embTilt = embFlat ? vec3(embPh.tilt.x, 0.0, -embPh.tilt.y) : (embT * embPh.tilt.x + vec3(0.0, embPh.tilt.y, 0.0)) * (1.0 - 0.6 * uWetness);
+      }
+      if (embKind < 3.5 && embPk < 1.0) {
         // rapakivi granite (street.md 7.2): pale feldspar ovoids and dark specks in the pink ground, seen up
         // close only (faded out before they shimmer)
         vec2 embQ2 = vec2(embU + 0.37 * embP.y, embP.y + 0.5 * (embP.x + embP.z));
-        float embFine = 1.0 - smoothstep(0.006, 0.03, embAa);
+        float embFine = (1.0 - smoothstep(0.006, 0.03, embAa)) * (1.0 - embPk);
         float embOv = smoothstep(0.64, 0.72, vwNoise2(embQ2 * 34.0 + vEmb.z * 31.0));
         float embDark = smoothstep(0.72, 0.8, vwNoise2(embQ2 * 90.0 + 5.0));
         embC = mix(embC, embC * vec3(1.18, 1.1, 1.04), embOv * embFine * 0.5);
@@ -161,6 +183,7 @@ const STONE_EXT = {
       embC *= mix(1.0, 0.72, uWetness * step(embKind, 3.5) + uWetness * step(8.5, embKind));
       embC = mix(embC, vec3(0.86, 0.88, 0.92), uSnow * smoothstep(0.55, 0.9, vVwWorldNormal.y));
       diffuseColor.rgb = embC;`,
+    normal_fragment_maps: 'normal = normalize(normal + (viewMatrix * vec4(embTilt, 0.0)).xyz);',
     emissivemap_fragment: /* glsl */ `totalEmissiveRadiance += embGlow;`,
   },
 };
@@ -188,6 +211,7 @@ export function createStoneMaterial(ctx) {
       uEmbWater: { value: ctx.city.waterLevel },
       uWetness: eu.uWetness,
       uSnow: eu.uSnow,
+      ...PHOTO_UNIFORMS,
       uLampsOn: eu.uLampsOn || eu.uNight,
       // the season of the lawns, set by the vegetation (vegetation/ground.js): the banks turn with them
       uLawnTint: eu.uLawnTint || (eu.uLawnTint = { value: new Vector3(1, 1, 1) }),

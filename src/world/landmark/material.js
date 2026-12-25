@@ -24,6 +24,9 @@
  * - windows by day (glass.js, glazing.js): a pane that knows its place in its window mirrors the sky, the square or the
  *   houses opposite, and shows a blind, a dim room or a shop behind the glass, at every level of detail.
  *
+ * - up to some 25 m plaster, granite, porous stone and brick have the grain of the photo textures (render/phototex.js, `lmPhoto`):
+ *   relative colour, tilt of the normal, roughness; the procedural grain steps back there. Statues, plain marble and metal have none.
+ *
  * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
  * the screen-door fade between levels of detail and the floodlight colour of its model.
  */
@@ -31,6 +34,7 @@ import { Color, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { extendMaterial, cloneExtended } from '../../core/shader.js';
 import { FACADE_DETAIL } from '../facade/material.js';
 import { SHOP_UNIFORMS } from '../facade/hours.js';
+import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { GLASS_GLSL, GLASS_IBL, GLASS_UNIFORMS } from './glass.js';
 
 export const LANDMARK_EXT_ID = 'vw-landmark';
@@ -82,6 +86,7 @@ varying vec2 vLmUv;
 varying vec3 vLmPos;
 varying vec3 vLmON;
 #include <vw_noise>
+#include <vw_photo>
 
 //                                  plas  ston  poli  poro  marb  bron  pati  roof  gold  glas  iron  lamp  glaz  wood  bric  flat
 const float LM_ROUGH[16] = float[16](0.92, 0.82, 0.24, 0.95, 0.52, 0.48, 0.70, 0.64, 0.30, 0.05, 0.55, 0.25, 0.28, 0.80, 0.90, 0.72);
@@ -97,6 +102,9 @@ float lmWet;
 vec3 lmAlbedo;
 vec2 lmGrad;      // slope of the relief along uv (metres of height per uv unit)
 vec3 lmEmit;
+uniform mat3 normalMatrix;
+vec3 lmTilt = vec3(0.0); // tilt of the normal by the photograph, in the space of the model
+float lmPk = 0.0;        // how much of the photograph there is, 0..1
 
 vec3 lmToLinear(vec3 c) {
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
@@ -219,6 +227,62 @@ vec3 lmCrystal(vec3 p, float f) {
   vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * p * f;
   return floor(q + 1.1 * (vwNoise3(q * 0.9) - 0.5));
 }
+// The photograph on a surface: cut along the uv where they are metres (blocks, brick), so that every block has
+// its own piece; else laid flat on the side of the model the surface faces most. Sets lmPk and
+// lmTilt (or adds to lmGrad) and the roughness, returns the relative colour. k: vwPhotoNear.
+vec3 lmPhoto(int kind, float pat, float par, vec3 albedo, float k) {
+  if (!(k > 0.0) || pat > 10.5) return vec3(1.0);
+  float red = albedo.r / max(albedo.g, 0.004);
+  int layer = -1;
+  float amt = 0.8, tilt = 1.0;
+  if (kind == 0) layer = ${PHOTO.plaster};
+  else if (kind == 1 || kind == 2) {
+    // (plain stone with a parameter: a figure, a boulder or a pedestal with crystals of its own)
+    if (pat < 0.5 && par > 0.5) return vec3(1.0);
+    bool sand = albedo.g > 0.72 * albedo.r && albedo.b < 0.78 * albedo.g;
+    layer = sand ? ${PHOTO.limestone} : red > 1.15 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey};
+    if (kind == 2) { amt = 0.6; tilt = 0.08; }
+  } else if (kind == 3) { layer = ${PHOTO.limestone}; amt = 1.0; }
+  // (the brick of the landmarks is smooth facing brick with even courses: it keeps the drawn joints and takes only a
+  // fine grain, its own piece on every brick; the photo of the old wall, PHOTO.brick, is for ordinary houses)
+  else if (kind == 14) { layer = ${PHOTO.plasterRough}; amt = 0.8; tilt = 0.6; }
+  else if (kind == 4 && pat > 2.5 && pat < 3.5) { layer = ${PHOTO.plaster}; amt = 0.6; tilt = 0.35; } // weathered marble slabs; statues stay as they are
+  if (layer < 0) return vec3(1.0);
+  VwPhoto ph;
+  lmPk = k;
+  if (pat > 2.5 && pat < 4.5) {
+    vec2 q = vLmUv, cut = vec2(0.0);
+    bool split = par > 200.0;
+    float c = pat > 3.5 ? max(par > 200.0 ? par - 200.0 : par, 10.0) * 0.002 : max(split ? par - 200.0 : par, 5.0) * 0.01;
+    float L = pat > 3.5 ? c * 3.45 : split ? c * 1.518 : c * 2.2;
+    float row = floor(q.y / c);
+    cut = vwHash22(vec2(floor((q.x + mod(row, 2.0) * 0.5 * L) / L), row) + 0.5);
+    ph = vwPhoto(layer, q, dFdx(vLmUv), dFdy(vLmUv), vec2(1.0, 0.0), cut, k);
+    lmGrad -= ph.tilt * tilt; // the slope of the relief; NORMAL_FRAGMENT turns it into the normal
+  } else {
+    // (a little in favour of z: the walls of an octagon stand just between two sides)
+    vec3 n = abs(vLmON) * vec3(1.0, 1.0, 1.07);
+    vec3 X = dFdx(vLmPos), Y = dFdy(vLmPos);
+    vec2 q, dx, dy;
+    bool top = n.y > n.x && n.y > n.z, side = !top && n.x > n.z;
+    if (top) { q = vLmPos.xz; dx = X.xz; dy = Y.xz; }
+    else if (side) { q = vLmPos.zy; dx = X.zy; dy = Y.zy; }
+    else { q = vLmPos.xy; dx = X.xy; dy = Y.xy; }
+    // Porous stone is carved into figures and capitals too: on what turns away from the axes the photo would be drawn
+    // out into streaks and its pits would eat the modelling, so there it fades (a flat wall keeps all of it).
+    if (kind == 3) {
+      float flatness = smoothstep(0.86, 0.985, max(n.x, max(n.y, n.z)) / max(length(vLmON), 1e-4));
+      lmPk = k *= mix(0.25, 1.0, flatness);
+      tilt = 0.55 * flatness;
+    }
+    if (kind == 0) ph = vwPhotoSpread(layer, q, dx, dy, k);
+    else ph = vwPhoto(layer, q, dx, dy, vec2(1.0, 0.0), vec2(0.0), k);
+    vec2 t = ph.tilt * tilt;
+    lmTilt = top ? vec3(t.x, 0.0, t.y) : side ? vec3(0.0, t.y, t.x) : vec3(t, 0.0);
+  }
+  lmRough = clamp(lmRough + ph.rough * (kind == 2 ? 0.2 : 1.0), 0.05, 1.0);
+  return mix(vec3(1.0), ph.col, amt);
+}
 // Grain of a kind on the object-space position p; fp = size of a pixel in metres.
 float lmGrain(int k, vec3 p, float fp) {
   float fine = 1.0 - smoothstep(0.01, 0.05, fp);
@@ -253,7 +317,12 @@ const COLOR_FRAGMENT = /* glsl */ `
   vec3 lmGN = (vec4(vNormal, 0.0) * viewMatrix).xyz;
   float lmGl = dot(lmGN, lmGN);
   lmGN = lmGl > 1e-12 ? lmGN * inversesqrt(lmGl) : vec3(0.0, 1.0, 0.0);
-  lmAlbedo *= lmGrain(lmK, vLmPos, lmFp);
+#ifdef USE_ALPHATEST
+  vec3 lmPhC = vec3(1.0); // inscriptions
+#else
+  vec3 lmPhC = lmPhoto(lmK, lmPat, vLmMat.z, lmAlbedo, vwPhotoNear(cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz));
+#endif
+  lmAlbedo *= mix(lmGrain(lmK, vLmPos, lmFp), 1.0, lmK == 3 ? 0.4 * lmPk : lmPk); // (Pudost stone keeps most of its pits and stains)
   if ((lmK == 1 || lmK == 2) && lmPat < 0.5 && vLmMat.z > 2.5) {
     // plain (or polished) stone with param 3: cut coarse granite, crystals of 7 mm and black flecks, clouded further away. The
     // lattice stands askew and is warped: parallel to the axes a flat face would cut it into squares
@@ -310,7 +379,7 @@ const COLOR_FRAGMENT = /* glsl */ `
       vec3 r0 = lmRelief(vLmUv, lmPat, vLmMat.z, lmFw);
       vec3 ru = lmRelief(vLmUv + vec2(e.x, 0.0), lmPat, vLmMat.z, lmFw);
       vec3 rv = lmRelief(vLmUv + vec2(0.0, e.y), lmPat, vLmMat.z, lmFw);
-      lmGrad = fade * vec2((ru.x - r0.x) / e.x, (rv.x - r0.x) / e.y);
+      lmGrad += fade * vec2((ru.x - r0.x) / e.x, (rv.x - r0.x) / e.y);
       float shade = mix(1.0, r0.y, fade);
       lmAlbedo *= shade;
       // brick mortar is lighter than the brick
@@ -320,6 +389,7 @@ const COLOR_FRAGMENT = /* glsl */ `
     }
     if (lmPat > 3.5 && lmPat < 4.5) lmAlbedo = mix(lmAlbedo, mix(lmAlbedo, vec3(0.30, 0.28, 0.25), 0.18), 1.0 - fade);
   }
+  lmAlbedo *= lmPhC;
   // patina gathers in the folds
   if (lmK == 6) lmAlbedo = mix(lmAlbedo, lmAlbedo * vec3(0.75, 1.15, 1.05), clamp(1.0 - lmAo, 0.0, 1.0) * 1.5);
   // rain: porous kinds darken, everything gets glossier, most on what faces up
@@ -453,6 +523,7 @@ const NORMAL_FRAGMENT = /* glsl */ `
     float lmL2 = dot(lmNb, lmNb);
     if (lmL2 > 1e-30) normal = lmNb * inversesqrt(lmL2);
   }
+  if (lmPk > 0.0) normal = normalize(normal + normalMatrix * (lmTilt * (1.0 - 0.6 * uWetness)));
 }`;
 
 /**
@@ -509,6 +580,7 @@ export class LandmarkMaterials {
     const own = (k, v) => u[k] || { value: v };
     /** Uniforms shared by every landmark material. */
     this.shared = {
+      ...PHOTO_UNIFORMS,
       uLmFlood: { value: 0 },
       uLmWin: { value: 0 },
       uWetness: u.uWetness,

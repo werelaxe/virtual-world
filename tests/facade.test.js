@@ -266,6 +266,30 @@ describe('plan: special kinds and streets', () => {
     expect(vp.segs.filter((s) => windowAt(vp, s, 0, 0)).length).toBe(3);
   });
 
+  it('keeps the ground floor of a carved front whose nearly straight edges merge into one chord', () => {
+    // the wall stands 0.3 m inside the chord at the bend: the arch is as wide as the passage, not as the bend is deep
+    const cm = (v) => Math.round(v * 100);
+    const ring = (pts) => [pts.flatMap(([x, y]) => [cm(x), cm(y)])];
+    const base = { k: 'apartments', rs: 'flat', rh: 0, era: 'historic', ar: 'eclectic' };
+    const front = [[10, 100], [35, 100.3], [60, 100]];
+    const tile = {
+      i: 0, j: 0, ways: WAYS,
+      buildings: [{ ...base, id: 5, h: 16, lv: 4, hp: 1, p: ring([...front, [60, 115], [10, 115]]), wf: [[2, 2, 0, 0, 0]] }],
+      parts: [
+        { ...base, id: 51, b: 5, tn: 1, h: 4.5, lv: 1, p: ring([[10, 100], [33, 100.276], [33, 115], [10, 115]]), wf: [[2, 4, 0, 0]] },
+        { ...base, id: 51, b: 5, tn: 1, h: 4.5, lv: 1, p: ring([[37, 100.276], [60, 100], [60, 115], [37, 115]]), wf: [[2, 0, 0, 4]] },
+        { ...base, id: 51, b: 5, tn: 2, h: 16, mh: 4.5, lv: 3, p: ring([...front, [60, 115], [10, 115]]), wf: [[2, 2, 0, 0, 0]] },
+      ],
+    };
+    const vp = planTile(tile, STYLE).volumes.find((v) => v.vol.carved);
+    const s = vp.segs.find((q) => q.L > 45 && q.mouths && q.ay < 101 && q.by < 101);
+    expect(s.count).toBe(2);
+    expect(s.mouths.length).toBe(1);
+    expect(s.mouths[0].x0).toBeCloseTo(23, 1);
+    expect(s.mouths[0].x1).toBeCloseTo(27, 1);
+    expect(s.mouths[0].gap).toBeCloseTo(0.276, 2); // closed by the jambs (archRelief)
+  });
+
   it('paints a church in one colour and lights a high one by two rows of windows, with no belt and no blind attic', () => {
     const plan = (h, ar = 'baroque') => {
       const b = { id: 9, k: 'church', h, lv: 1, rs: 'flat', rh: 0, era: 'historic', ar, p: [rc(10, 120, 50, 140)], wf: [[2, 0, 0, 0]] };

@@ -16,12 +16,16 @@
  * drawn is `GROUND_WEAR` (setting `roads.wear`): it costs 3 value noises and up to 2 hashes in full, 2 noises and 1 hash in the simple form, no texture reads.
  * What gathers along kerbs and walls is a decal (streetShader, DECAL.DIRT).
  *
+ * Near by, the grain of asphalt and stone is that of photographs (src/render/phototex.js, `gPh`): spread over asphalt, cut
+ * anew for every slab, sett and kerb stone; the procedural grain steps back as much (`gPr`). Joints, stains, cracks stay.
+ *
  * Kinds that belong to other systems (embankment walls, deck sides, parapets, the bed) are left alone.
  * Names of the extension: attribute `aGround`, varying `vGnd`, fragment globals `gndRough`, `gndTilt`,
  * `gndMetal`, `gndBare`; another extension stacked on the same material may read them after `color_fragment`.
  */
 import { MeshStandardMaterial } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
+import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { hexToRgb, PAVING_COLORS, ROAD_COLORS } from '../palette.js';
 import { MAT } from './surfaces.js';
 
@@ -52,6 +56,7 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform float uGndWear;
 #include <vw_noise>
+#include <vw_photo>
 float gndRough = -1.0;
 float gndMetal = 0.0;
 vec2 gndTilt = vec2(0.0);
@@ -100,9 +105,13 @@ const COLOR = /* glsl */ `
     float gN2 = vwNoise2(gPl * 0.31 + 17.0);
     float gFine = 1.0 - smoothstep(0.015, 0.07, gFw);
     float gMid = 1.0 - smoothstep(0.12, 0.6, gFw);
-    float gGrain = gFine > 0.0 ? vwNoise2(gPl * 71.0) : 0.5;
+    bool gHard = gMat <= ${MAT.CONCRETE} || gMat == ${MAT.PLAZA} || gMat == ${MAT.YARD} || gMat == ${MAT.KERB} || gMat == ${MAT.STEPS};
+    float gPk = gHard ? vwPhotoNear(gP) : 0.0; // how much of the grain is the photograph's, and the rest
+    float gPr = 1.0 - gPk;
+    VwPhoto gPh = VwPhoto(vec3(1.0), 1.0, vec2(0.0), 0.0);
+    float gGrain = gFine * gPr > 0.0 ? vwNoise2(gPl * 71.0) : 0.5;
     float gFiner = 1.0 - smoothstep(0.004, 0.014, gFw);
-    float gGrit = gFiner > 0.0 ? vwNoise2(gPl * 173.0 + 5.0) : 0.5;
+    float gGrit = gFiner * gPr > 0.0 ? vwNoise2(gPl * 173.0 + 5.0) : 0.5;
     float gRough = 0.93;
     float gPor = 1.0;   // how much the surface darkens when wet
     float gPud = 1.0;   // how readily puddles stand on it
@@ -118,10 +127,14 @@ const COLOR = /* glsl */ `
       float gMot = vwNoise2(gPl * 0.85 + 3.1);
       float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
       gCol *= 1.0 + ((gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid) * (gRoad ? 0.8 : 0.7) + (gMot - 0.5) * (gMat == ${MAT.YARD} ? 0.24 : 0.13) * gMotV;
-      gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.34 : 0.12) * gFine + (gGrit - 0.5) * (gRoad ? 0.4 : 0.16) * gFiner;
+      gCol *= 1.0 + ((gGrain - 0.5) * (gRoad ? 0.34 : 0.12) * gFine + (gGrit - 0.5) * (gRoad ? 0.4 : 0.16) * gFiner) * gPr;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
-      float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.6 : 0.12);
+      float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * gPr * (gRoad ? 0.6 : 0.12);
       gCol = mix(gCol, gCol * 1.5 + 0.015, gAgg);
+      gPh = vwPhotoSpread(gRoad ? ${PHOTO.asphalt} : ${PHOTO.asphaltFine}, gPl, dFdx(gPl), dFdy(gPl), gPk);
+      gCol *= gPh.col;
+      gGrain = mix(gGrain, clamp(0.5 + (gPh.lum - 1.0) * 0.8, 0.0, 1.0), gPk);
+      gTl = vec2(dot(gPh.tilt, gDir), dot(gPh.tilt, gAcr));
       // yards are patched wall to wall (street.md 9.4 D); the repairs of a street are decals (street.js, DECAL.PATCH),
       // laid clear of its painted lines
       float pm = 0.0;
@@ -183,7 +196,14 @@ const COLOR = /* glsl */ `
         float cStone = smoothstep(0.5, 0.3, length(fract(cq) - 0.5)) * cVis + 0.6 * (1.0 - cVis);
         float cTone = mix(0.5, vwHash12(floor(cq)), cVis);
         float yCob = smoothstep(0.7, 0.75, vwNoise2(gPl * 0.09 + 23.0));
-        yCol = mix(yCol, mix(${cEarth} * 0.6, ${cCobble} * (0.75 + 0.5 * cTone), cStone), yCob);
+        vec3 cCol = ${cCobble} * (0.75 + 0.5 * cTone);
+        if (yCob > 0.0 && gPk > 0.0) {
+          // close by the cobbles are granite, each its own piece, and round on top
+          cCol *= vwPhoto(${PHOTO.graniteGrey}, gPl, dFdx(gPl), dFdy(gPl), vec2(1.0, 0.0), vwHash22(floor(cq) + 3.0), gPk).col;
+          vec2 cDome = (fract(cq) - 0.5) * (0.9 * cVis * cStone * yCob * gPk);
+          gTl += vec2(dot(cDome, gDir), dot(cDome, gAcr));
+        }
+        yCol = mix(yCol, mix(${cEarth} * 0.6, cCol, cStone), yCob);
         gCol = mix(gCol, yCol, max(yEarth, yCob * 0.9));
         gPud = 1.6;
       }
@@ -216,9 +236,12 @@ const COLOR = /* glsl */ `
       // stretches that were re-laid, and the dirt of the street
       float relaid = smoothstep(0.62, 0.66, vwNoise2(gPl * 0.13 + 3.0));
       gCol *= 1.0 + (gN1 - 0.5) * 0.14 + (gN2 - 0.5) * 0.12 * gMid + relaid * 0.07;
-      gCol *= 1.0 + (gGrain - 0.5) * 0.2 * gFine;
+      gCol *= 1.0 + (gGrain - 0.5) * 0.2 * gFine * gPr;
+      // every stone its own cut of the granite
+      gPh = vwPhoto(gPav ? ${PHOTO.asphaltFine} : strip > 0.5 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey}, gL, dFdx(gL), dFdy(gL), vec2(1.0, 0.0), vwHash22(floor(q) + 3.0), gPk);
+      gCol *= gPh.col;
       vec2 e = fract(q) - 0.5;
-      gTl = (gPav ? 0.05 : 0.3) * vis * vec2(e.y * e.y * e.y * 8.0, e.x * e.x * e.x * 8.0) + (gPav ? 0.0 : 0.08) * vis * (vec2(h, fract(h * 7.1)) - 0.5);
+      gTl = (gPav ? 0.05 : 0.3) * vis * vec2(e.y * e.y * e.y * 8.0, e.x * e.x * e.x * 8.0) + (gPav ? 0.0 : 0.08) * vis * (vec2(h, fract(h * 7.1)) - 0.5) + gPh.tilt * (gPav ? 0.8 : 0.6);
       gRough = gPav ? 0.9 : 0.74;
       gPor = gPav ? 1.0 : 1.25;
       gPud = 0.6;
@@ -246,8 +269,16 @@ const COLOR = /* glsl */ `
       if (gMat == ${MAT.SLABS}) gCol = mix(gCol, ${cPink}, step(h2, 0.15) * vis * 0.5);
       gCol *= 1.0 - tone * 0.5 + tone * h;
       // the speckle of granite, the pores of limestone
-      float sp = gFine > 0.0 ? vwNoise2(gPl * 97.0) : 0.5;
-      gCol *= 1.0 + ((gGrain - 0.5) * 0.16 + (sp - 0.5) * 0.2) * gFine;
+      float sp = gFine * gPr > 0.0 ? vwNoise2(gPl * 97.0) : 0.5;
+      gCol *= 1.0 + ((gGrain - 0.5) * 0.16 + (sp - 0.5) * 0.2) * gFine * gPr;
+      // every slab its own cut, turned by quarters; the face of a kerb has its height for the second axis
+      vec2 gPp = gUp > 0.5 ? gL : vec2(gL.x, gP.y);
+      float gTurn = floor(fract(h2 * 7.7) * 4.0) * 1.5707963;
+      gPh = vwPhoto(gMat == ${MAT.FLAGS} ? ${PHOTO.limestone} : gMat == ${MAT.CONCRETE} ? ${PHOTO.asphaltFine} : gMat == ${MAT.SLABS} && h2 < 0.15 ? ${PHOTO.graniteRed} : ${PHOTO.graniteGrey},
+        gPp, dFdx(gPp), dFdy(gPp), vec2(cos(gTurn), sin(gTurn)), vwHash22(id + 3.0), gPk);
+      gCol *= gPh.col;
+      gGrain = mix(gGrain, clamp(0.5 + (gPh.lum - 1.0) * 0.8, 0.0, 1.0), gPk);
+      gTl = gPh.tilt;
       gCol *= 1.0 + (gN1 - 0.5) * 0.12 + (gN2 - 0.5) * 0.1 * gMid;
       vec3 jc = gMat == ${MAT.FLAGS} ? mix(${cEarth} * 0.7, ${cMoss}, smoothstep(0.45, 0.6, gN2)) : gCol * 0.42;
       gCol = mix(gCol, jc, jt * (gMat == ${MAT.CONCRETE} || kb ? 0.9 : 0.75));
@@ -271,7 +302,7 @@ const COLOR = /* glsl */ `
       if (gMat == ${MAT.FLAGS}) {
         // worn hollows hold dirt; the stone itself is uneven
         gCol *= 1.0 - 0.18 * smoothstep(0.55, 0.8, vwNoise2(gPl * 1.7 + 11.0)) * gMid;
-        gTl = 0.1 * vis * (vec2(h, h2) - 0.5);
+        gTl += 0.1 * vis * (vec2(h, h2) - 0.5);
         gPud = 1.3;
       } else if (gMat == ${MAT.KERB}) {
         // the face stands in the shade of its own edge: dark and grimy at the foot, black smears of tyres, the worn
@@ -375,6 +406,8 @@ const COLOR = /* glsl */ `
       gPud = 0.0;
       gPor = 0.4;
     }
+
+    gRough += gPh.rough;
 
     // ---- the wear of the years on everything paved: old grease, tide lines of dried puddles, gum
     bool gPaved = gMat <= ${MAT.CONCRETE} || gMat == ${MAT.PLAZA} || gMat == ${MAT.YARD};
@@ -497,7 +530,7 @@ export function groundExtension(opts) {
   const u = opts.uniforms;
   return {
     id: 'vw-ground',
-    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uGndWear: GROUND_WEAR },
+    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uGndWear: GROUND_WEAR, ...PHOTO_UNIFORMS },
     vertexHeader: /* glsl */ `
       attribute vec4 aGround;
       varying vec4 vGnd;`,

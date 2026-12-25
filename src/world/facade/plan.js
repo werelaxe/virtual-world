@@ -180,6 +180,7 @@ function makeRows(vp, front) {
  * @property {number} head HEAD_*
  * @property {number} rise height of the arched part of the head
  * @property {boolean} [real] a carved passage (open to the courtyard); false: a closed arch with shut gates
+ * @property {number} [gap] how far behind the drawn front the walls of the passage begin, metres (`wallBend`)
  */
 
 function cellX(seg, k) {
@@ -252,7 +253,7 @@ function planFront(vp, seg, ctx, main) {
     const head = B.archHead === 3 ? HEAD_SEG : B.archHead; // flat, segmental, round
     const wd = m.x1 - m.x0;
     const rise = head === HEAD_ROUND ? Math.min(wd / 2, y1 - 1.9) : head === HEAD_SEG ? Math.min(wd * 0.16, 0.6) : 0;
-    addOpening(seg, { type: COL_ARCH, x0: m.x0, x1: m.x1, y0: 0, y1, head: rise > 0.1 ? head : HEAD_FLAT, rise: rise > 0.1 ? rise : 0, real: true });
+    addOpening(seg, { type: COL_ARCH, x0: m.x0, x1: m.x1, y0: 0, y1, head: rise > 0.1 ? head : HEAD_FLAT, rise: rise > 0.1 ? rise : 0, real: true, gap: m.gap });
     coverCells(seg, m.x0 - 0.2, m.x1 + 0.2, COL_ARCH);
   }
   if (raised || vp.sacral) {
@@ -846,6 +847,31 @@ function streetClass(seg, ways) {
 }
 
 /**
+ * A segment is the chord of the nearly straight edges merged into it (`ringSegments`), the wall itself may stand some
+ * decimetres off it.
+ * @returns {(t: number) => number} metres from the chord to the wall at `t` metres along it, positive into the building
+ */
+function wallBend(ring, s) {
+  if (s.count < 2 || !ring) return () => 0;
+  const n = ring.length >> 1;
+  const at = [];
+  for (let k = 0; k <= s.count; k++) {
+    const v = (s.e0 + k) % n;
+    const x = ring[2 * v] - s.ax;
+    const y = ring[2 * v + 1] - s.ay;
+    at.push(x * s.tx + y * s.ty, y * s.tx - x * s.ty);
+  }
+  return (t) => {
+    for (let k = 2; k < at.length; k += 2) {
+      if (t > at[k] && k < at.length - 2) continue;
+      const l = at[k] - at[k - 2];
+      return l > 1e-6 ? at[k - 1] + (at[k + 1] - at[k - 1]) * clamp((t - at[k - 2]) / l, 0, 1) : at[k + 1];
+    }
+    return 0;
+  };
+}
+
+/**
  * Mouths of a carved passage on the outline of the whole building: the stretches of wall behind which none of
  * the lower halves stands (docs/data-format.md, "Building passages"). Found from the geometry itself rather than
  * from `ao`, so that a mouth on a part whose outline differs from the building's, or one that turns a corner,
@@ -866,6 +892,7 @@ function findMouths(vp, lowerParts) {
   let found = 0;
   for (const s of vp.segs) {
     if (s.kind === KIND_PASSAGE || s.L < 0.8) continue;
+    const bend = wallBend(vp.rings[s.ring], s);
     const n = Math.max(4, Math.ceil(s.L / 0.2));
     const step = s.L / n;
     // 0.15 m inside the wall (the building is on the left of the segment)
@@ -874,7 +901,9 @@ function findMouths(vp, lowerParts) {
     const ends = [];
     for (let k = 0; k < corners.length; k += 2) {
       const pr = projectOnSegment(s, corners[k], corners[k + 1]);
-      if (Math.abs(pr.d) < 0.12 && pr.s > -0.05 && pr.s < s.L + 0.05) ends.push(clamp(pr.s, 0, s.L));
+      if (pr.s < -0.05 || pr.s > s.L + 0.05) continue;
+      const o = bend(pr.s);
+      if (Math.hypot(corners[k] - s.ax - s.tx * pr.s + s.ty * o, corners[k + 1] - s.ay - s.ty * pr.s - s.tx * o) < 0.12) ends.push(clamp(pr.s, 0, s.L));
     }
     const snap = (x) => {
       let best = x;
@@ -892,8 +921,9 @@ function findMouths(vp, lowerParts) {
       let open = false;
       if (k < n) {
         const t = (k + 0.5) * step;
-        const x = s.ax + s.tx * t + ix;
-        const y = s.ay + s.ty * t + iy;
+        const o = bend(t);
+        const x = s.ax + s.tx * t - s.ty * o + ix;
+        const y = s.ay + s.ty * t + s.tx * o + iy;
         open = true;
         for (const fp of lowers) {
           if (pointInRings(x, y, fp.rings)) {
@@ -907,7 +937,7 @@ function findMouths(vp, lowerParts) {
         const x0 = k0 === 0 ? 0 : snap(k0 * step);
         const x1 = k === n ? s.L : snap(k * step);
         if (x1 - x0 >= 0.8) {
-          (s.mouths || (s.mouths = [])).push({ x0, x1, h });
+          (s.mouths || (s.mouths = [])).push({ x0, x1, h, gap: Math.max(0, bend(x0), bend(x1)) });
           found++;
         }
         k0 = -1;
@@ -1089,7 +1119,7 @@ export function planTile(tile, cityStyle) {
       const out = [s.mouths[0]];
       for (let i = 1; i < s.mouths.length; i++) {
         const last = out[out.length - 1];
-        if (s.mouths[i].x0 < last.x1 + 0.4) last.x1 = Math.max(last.x1, s.mouths[i].x1);
+        if (s.mouths[i].x0 < last.x1 + 0.4) Object.assign(last, { x1: Math.max(last.x1, s.mouths[i].x1), gap: Math.max(last.gap, s.mouths[i].gap) });
         else out.push(s.mouths[i]);
       }
       s.mouths = out;
