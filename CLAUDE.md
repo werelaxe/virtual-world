@@ -30,7 +30,7 @@ authenticity over generic.
 - `src/world/` tile streaming, mesh builders (run in workers), ground, collision, far LOD, water, roads, props.
 - `src/render/` sky, lighting, post-processing, weather, shared materials.
 - `src/player/` controller. `src/sim/` traffic, transit, pedestrians, animals, birds, boats. `src/ui/` HUD, menus, map.
-- `src/audio/` procedural sound. `src/cities/<id>/` city-specific code (hand-built landmarks, special rules).
+- `src/audio/` sound: recordings and spoken lines, with synthesised stand-ins. `src/cities/<id>/` city-specific code (hand-built landmarks, special rules).
 - `tools/` Python data pipeline. `cities/<id>/city.json` city config. `public/data/<id>/` baked data (committed).
 - `docs/data-format.md` — the baked data contract. Pipeline and runtime must both follow it; change it in the
   same change as the code.
@@ -52,6 +52,10 @@ authenticity over generic.
   (`.vws`, at most 60 000 triangles near; `src/world/landmark/README.md` §11). No third-party meshes.
   Second exception, allowed by the owner on 2026-12-25: free CC0 photo textures (ambientCG, Poly Haven) for walls,
   ground and sky, packed by `scripts/pack-textures.py`; every source and its licence is listed in `docs/textures.md`.
+  Third exception, for the owner's request of 2026-12-25 for a real-sounding city: free sound recordings (CC0 or public
+  domain only) and our own lines spoken by freely licensed text-to-speech voices, packed by `scripts/pack-sounds.py` and
+  `scripts/pack-voices.py` (at most 15 MB together); every source and its licence is listed in `docs/sounds.md`. No
+  speech of strangers that can be followed. The synthesised sound stays as the stand-in when a file is missing.
 - UI text is Russian.
 - Deterministic: use `core/rng.js` seeded from stable ids (OSM id, tile key), never `Math.random()` for anything
   that affects what the city looks like.

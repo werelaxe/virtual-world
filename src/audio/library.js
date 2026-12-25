@@ -18,7 +18,7 @@ import * as B from './recipes/bells.js';
 import * as L from './live.js';
 
 /** Sound groups, each with its own volume setting. */
-export const GROUPS = Object.freeze(['ambience', 'traffic', 'nature', 'steps', 'bells']);
+export const GROUPS = Object.freeze(['speech', 'ambience', 'traffic', 'nature', 'steps', 'bells']);
 
 /** Ground materials of `ctx.world.ground.materialAt` and Way surfaces -> footstep recipe. */
 export const SURFACE_STEP = Object.freeze({
@@ -221,7 +221,7 @@ export const LIBRARY = {
   /* ---- water and weather (group nature) */
   'water.lap': { kind: 'buffer', group: 'nature', recipe: N.waterLap, sr: LOW, variants: 1, loop: true, level: 52, ref: 3, desc: 'water lapping at granite (stereo loop)' },
   'water.slap': { kind: 'buffer', group: 'nature', recipe: N.waterSlap, sr: LOW, variants: 4, level: 52, ref: 3, desc: 'one wave on the wall' },
-  wind: { kind: 'live', group: 'nature', create: L.wind, loop: true, level: 58, cal: 6, ref: 1, desc: 'wind bed, set("speed", m/s)', env: (inst, e, t) => inst.set && inst.set('speed', e.windSpeed, t) },
+  wind: { kind: 'live', group: 'nature', create: L.wind, loop: true, level: 58, cal: 6, ref: 1, street: true, desc: 'wind bed, set("speed", m/s)', env: (inst, e, t) => inst.set && inst.set('speed', e.windSpeed, t) },
   rain: { kind: 'buffer', group: 'nature', recipe: N.rain, sr: SR, variants: 1, loop: true, level: 55, ref: 1, desc: 'rain on the pavement (stereo loop)' },
   'rain.roof': { kind: 'buffer', group: 'nature', recipe: N.rainRoof, sr: SR, variants: 1, loop: true, level: 60, ref: 1, desc: 'rain on tin sills and roofs (stereo loop)' },
   thunder: { kind: 'buffer', group: 'nature', recipe: N.thunder, sr: 16000, variants: 4, level: 90, ref: 300, far: true, maxDistance: 20000, desc: 'distant thunder (5-8 s)' },
@@ -244,7 +244,7 @@ export const LIBRARY = {
   /* ---- beds of the place (group ambience; follow the listener) */
   'amb.city': { kind: 'live', group: 'ambience', create: L.cityHum, loop: true, level: 60, cal: 4, ref: 1, street: true, desc: 'far traffic of the city, set("night", 0..1)', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
   'amb.traffic': { kind: 'live', group: 'traffic', create: L.cityHum, loop: true, level: 72, cal: 4, ref: 1, street: true, desc: 'far traffic bed driven by the traffic system', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },
-  'amb.crowd': { kind: 'buffer', group: 'ambience', recipe: N.crowd, sr: LOW, variants: 1, loop: true, level: 64, ref: 1, street: true, desc: 'crowd murmur (stereo loop)' },
+  'amb.crowd': { kind: 'buffer', group: 'speech', recipe: N.crowd, sr: LOW, variants: 1, loop: true, level: 64, ref: 1, street: true, desc: 'crowd murmur (stereo loop)' },
   'amb.courtyard': { kind: 'buffer', group: 'ambience', recipe: N.courtyard, sr: 16000, variants: 1, loop: true, level: 40, ref: 1, desc: 'room tone of a closed yard' },
   'amb.leaves': { kind: 'buffer', group: 'ambience', recipe: N.leaves, sr: SR, variants: 1, loop: true, level: 48, ref: 1, desc: 'leaves of a garden in the wind' },
   'amb.birds': { kind: 'buffer', group: 'nature', recipe: N.gardenBirds, sr: SR, variants: 1, loop: true, level: 50, ref: 1, desc: 'garden chorus of small birds' },

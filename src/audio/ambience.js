@@ -9,10 +9,13 @@
  * at the embankment (none under ice); `amb.air` the open air above the roofs, rising with height; `amb.night`.
  * Rain and wind beds are run here only when the weather system is absent (it requests its own).
  *
+ * Things that sound by themselves (crossing signals, playgrounds, metro entrances, flagpoles): spots.js.
+ *
  * Every level is smoothed over about a second before it reaches a gain, so walking through an arch closes the
  * street off like a door, without a click.
  */
-import { summarize, analyze as analyzePlace } from './place.js';
+import { summarize, analyze as analyzePlace, wallAhead } from './place.js';
+import { Spots } from './spots.js';
 import { dayOfWeek } from './schedule.js';
 import { dbToGain } from './engine.js';
 import { Rng } from './dsp.js';
@@ -125,6 +128,11 @@ export class Ambience {
     this.altitude = 0;
     this.own = { rain: null, wind: null };
     this._drip = null;
+    /** Loops of the moment: a window with a piano, a drainpipe. */
+    this._piano = null;
+    this._pipe = null;
+    this._shovel = null;
+    this.spots = new Spots(this.engine);
     this._offs = [];
     const ev = this.ctx.events;
     if (ev) {
@@ -219,6 +227,9 @@ export class Ambience {
       this.altitude = Math.max(0, ear.y - (Number.isFinite(gy) ? gy : 0) - 1.6);
       this._targets(env, ready);
       this._space(env);
+      const day = env.dayOfYear;
+      const sunUp = env.sunAltitude > (-3 * Math.PI) / 180;
+      this.spots.update(this.acoustic, feet, { env, day, sunUp, act: activity(env.time, day), nav: ctx.world && ctx.world.nav }, clamp01(1 - (this.altitude - 8) / 40));
     }
 
     // ---- smooth levels into gains (cross-fade over about a second)
@@ -259,7 +270,7 @@ export class Ambience {
     // far traffic of the streets around; from above one broad hum (life.md §11.2: 55-58 at 50 m, 45-48 at 300 m)
     let ground = P.traffic + 10 * Math.log10(Math.max(0.03, act.cars));
     ground = Math.max(ground, 42 + 8 * act.cars);
-    if (ready('traffic')) ground = Math.min(ground - 4, 60); // the moving cars bring their own bed and engines
+    if (ready('traffic')) ground = Math.min(ground - 8, 54); // the moving cars bring their own bed and engines, and the small sounds need room
     const air = 57 - 10 * Math.log10(Math.max(50, alt) / 50) + 3 * Math.log10(Math.max(0.05, act.cars));
     T.set('amb.city', dbSum(ground + 10 * Math.log10(Math.max(1e-3, fg)), air + 10 * Math.log10(Math.max(1e-3, 1 - fg))));
 
@@ -283,7 +294,8 @@ export class Ambience {
     const birdy = Math.min(1, P.green * 1.2 + P.trees / 15);
     const dawn = day >= 120 && day <= 200 && env.time > 3.5 && env.time < 7 ? 3 : 0;
     const bl = 49 + dawn + 10 * Math.log10(Math.max(1e-3, birdSeason(day) * birdy * fg)) - (ready('birds') ? 4 : 0) - (env.rain > 0.3 ? 8 : 0);
-    T.set('amb.birds', sunUp && birdy > 0.08 ? bl : off);
+    // in winter there is no chorus, only the tits and sparrows of `_spice`
+    T.set('amb.birds', sunUp && birdy > 0.08 && day >= 70 && day <= 290 ? bl : off);
 
     // water at the wall
     if (P.water < 120 && !(iced(day) && !P.neva) && !(P.neva && day >= 355) && !(P.neva && day <= 75)) {
@@ -358,32 +370,153 @@ export class Ambience {
       return { x: ear.x + Math.sin(a) * dist, y: ear.y + h, z: ear.z - Math.cos(a) * dist };
     };
 
+    // a place on a wall near by, `h` metres up; without a wall just somewhere near
+    const wall = (h, max = 24) => {
+      const a = r.next() * Math.PI * 2;
+      for (let k = 0; k < 6; k++) {
+        const b = a + (k * Math.PI) / 3;
+        const d = wallAhead(this.acoustic, this.ctx.city.tileSize, ear.x, ear.z, b, max);
+        if (d < Infinity) return { x: ear.x + Math.sin(b) * (d - 0.5), y: ear.y + h, z: ear.z - Math.cos(b) * (d - 0.5) };
+      }
+      return at(max * 0.5, h);
+    };
+    const warm = day >= 120 && day <= 265;
+
     // a yard: pigeons cooing on the ledges, an entry-phone and a door, a drip after rain
+    // (one who comes in from the street, where the noise ends like behind a door, soon hears what lives here)
+    this._clock = (this._clock || 0) + dt;
+    if (P.space === 'yard') {
+      if (this._clock - (this._yardAt ?? -Infinity) > 60) {
+        this.timers.set('coo', 2 + 4 * r.next());
+        this.timers.set('kitchen', 9 + 16 * r.next());
+        if (r.next() < 0.7) this.timers.set('piano', 3 + 7 * r.next());
+      }
+      this._yardAt = this._clock;
+    }
     if (low && (P.space === 'yard' || P.space === 'arch')) {
       if (sunUp && this._timer('coo', dt, 5, 18)) {
         const p = at(5 + 8 * r.next(), 6 + 10 * r.next());
         const n = 1 + Math.floor(r.next() * 3);
         for (let k = 0; k < n; k++) E.playAt('pigeon.coo', p, { delay: k * (1.4 + 2 * r.next()), gain: 0.8 + 0.4 * r.next() });
       }
-      if (act.people > 0.15 && this._timer('door', dt, 45, 160)) E.playAt('door.entry', at(6 + 10 * r.next(), 0.5), {});
+      if (act.people > 0.15 && this._timer('door', dt, 45, 160)) E.playAt('door.entry', wall(-0.3), {});
       if ((env.wetness || 0) > 0.3) {
         if (!this._drip) this._drip = at(3 + 4 * r.next(), 0.2);
         if (this._timer('drip', dt, 1.2, 2.6)) E.playAt('drip', this._drip, { gain: 0.7 + 0.3 * r.next() });
       }
+      // kitchens with open windows, somebody's piano, bottles going into the container
+      if (warm && time > 8 && time < 22.5 && this._timer('kitchen', dt, 25, 110)) E.playAt('cafe.crockery', wall(4 + 9 * r.next()), { gain: 0.6 + 0.5 * r.next() });
+      if (warm && time > 9 && time < 21.5 && !this._piano && this._timer('piano', dt, 70, 300)) {
+        const radio = (time < 11 || time > 19 || r.next() < 0.5) && E.has('window.radio');
+        this._piano = { h: E.loopOn(radio ? 'window.radio' : 'window.piano', wall(5 + 7 * r.next()), { gain: 0 }), left: 40 + 60 * r.next() };
+      }
+      if (((time > 6.5 && time < 9.5) || (time > 21 && time < 23.5)) && this._timer('bottles', dt, 400, 1200)) E.playAt('bottle.bank', at(18 + 15 * r.next(), 0), {});
     } else this._drip = null;
+    if (this._piano) {
+      const p = this._piano;
+      p.left -= dt;
+      p.h.setGain(p.left > 4 && low && P.space !== 'street' ? 1 : 0);
+      if (p.left <= 0) {
+        p.h.stop(1);
+        this._piano = null;
+      }
+    }
 
+    // rain running out of a drainpipe on the nearest wall
+    const pour = low && P.space !== 'open' ? clamp01(((env.rain || 0) - 0.12) * 2.5) : 0;
+    const q = this._pipe;
+    if (q && (pour <= 0 || Math.hypot(q.p.x - ear.x, q.p.z - ear.z) > 14)) {
+      q.h.stop(1.5);
+      this._pipe = null;
+    }
+    if (pour > 0) {
+      if (!this._pipe) {
+        const p = wall(-1.4, 10);
+        this._pipe = { p, h: E.loopOn('rain.pipe', p, { gain: 0 }) };
+      }
+      this._pipe.h.setGain(0.4 + 0.6 * pour);
+    }
+
+    // snow being cleared before the working day: a run of strokes from one place
+    if ((env.snow || 0) > 0.25 && low && time > 5 && time < 10 && P.roadDist < 60) {
+      if (!this._shovel && this._timer('shovel', dt, 20, 90)) this._shovel = { p: at(14 + 25 * r.next(), -1), n: 6 + Math.floor(10 * r.next()), t: 0 };
+    }
+    if (this._shovel) {
+      const w = this._shovel;
+      w.t -= dt;
+      if (w.t <= 0) {
+        E.playAt('snow.shovel', w.p, { gain: 0.7 + 0.4 * r.next() });
+        w.t = 1.9 + 1.3 * r.next();
+        if (--w.n <= 0) this._shovel = null;
+      }
+    }
+
+    // a suitcase on wheels going by: hotels are everywhere in the centre
+    if (low && P.space !== 'yard' && P.roadDist < 30 && time > 6 && time < 24 && this._timer('suitcase', dt, 110 / Math.max(0.2, act.people), 330 / Math.max(0.2, act.people))) {
+      E.playAt('suitcase.pass', at(5 + 6 * r.next(), -1.3), { gain: 0.7 + 0.3 * r.next() });
+    }
+    // a motorcycle in the warm evenings and nights
+    if (warm && (time > 18 || time < 3) && P.roadPoint && P.roadDist < 200 && (env.rain || 0) < 0.1 && this._timer('moto', dt, 200, 700)) {
+      E.playAt('moto.passby', { x: P.roadPoint.x, y: 0.6, z: P.roadPoint.z }, { gain: 0.6 + 0.4 * r.next() });
+    }
+
+    // by the water: a quarrel of gulls now and then
+    if (P.water < 100 && sunUp && this._timer('flock', dt, 60, 170)) {
+      const w = P.waterPoint || ear;
+      E.playAt('gull.flock', { x: w.x + 60 * (r.next() - 0.5), y: ear.y + 8, z: w.z + 60 * (r.next() - 0.5) }, { gain: 0.7 + 0.4 * r.next() });
+    }
     // by the water: gulls (and in June from 03:00 to 05:00 one call every 5-10 s from the roofs everywhere)
     const june = day >= 152 && day <= 181 && time >= 3 && time < 5;
     if (june && this._timer('gullchorus', dt, 5, 10)) E.playAt('gull.call', at(30 + 60 * r.next(), 18 + 10 * r.next()), {});
-    else if (P.water < 100 && sunUp && this._timer('gull', dt, ready('birds') ? 50 : 20, ready('birds') ? 110 : 40)) {
+    else if (P.water < 100 && sunUp && this._timer('gull', dt, ready('birds') ? 14 : 10, ready('birds') ? 40 : 30)) {
       const w = P.waterPoint || ear;
       const a = r.next() * Math.PI * 2;
-      const d = 20 + 60 * r.next();
+      const d = 8 + 50 * r.next();
       E.playAt(r.next() < 0.7 ? 'gull.call' : 'gull.cry', { x: w.x + Math.sin(a) * d, y: ear.y + 8 + 12 * r.next(), z: w.z - Math.cos(a) * d }, {});
+    }
+    // they nest on the roofs of the centre and cry over the whole city from April to August
+    else if (day >= 95 && day <= 235 && sunUp && this._timer('gullroof', dt, 30, 100)) {
+      E.playAt('gull.call', at(35 + 50 * r.next(), 20 + 10 * r.next()), { gain: 0.8 });
+    }
+    // a white night at the river: somebody plays a guitar by the wall, and motorcycles race along the embankment
+    const white = day >= 145 && day <= 200 && (time > 22.8 || time < 3.2) && P.neva && P.water < 90 && low && (env.rain || 0) < 0.1;
+    if (white && !this._guitar && this._timer('guitar', dt, 6, 40) && E.has('busker.guitar')) {
+      const w = P.waterPoint || ear;
+      const p = at(24 + 12 * r.next(), -0.8);
+      // on the bank, not over the water
+      if (Math.hypot(p.x - w.x, p.z - w.z) < 12) {
+        p.x += (ear.x - w.x) * 0.5;
+        p.z += (ear.z - w.z) * 0.5;
+      }
+      this._guitar = { p, h: E.loopOn('busker.guitar', p, { gain: 0 }), left: 70 + 90 * r.next() };
+    }
+    if (this._guitar) {
+      const g = this._guitar;
+      g.left -= dt;
+      const d = Math.hypot(g.p.x - ear.x, g.p.z - ear.z);
+      g.h.setGain(white && g.left > 4 ? 0.8 : 0);
+      if (g.left <= 0 || d > 120) {
+        g.h.stop(2);
+        this._guitar = null;
+      }
+    }
+    if (white && P.roadPoint && this._timer('racer', dt, 45, 150)) E.playAt('moto.passby', { x: P.roadPoint.x, y: 0.6, z: P.roadPoint.z }, { gain: 0.8 + 0.3 * r.next() });
+    // winter: the crows own the roofs, most of all when they fly to their roosts and back
+    if (low && (day > 300 || day < 85) && env.sunAltitude > (-11 * Math.PI) / 180) {
+      const dusk = Math.abs(env.sunAltitude) < (11 * Math.PI) / 180 && (time < 11 || time > 14);
+      if (this._timer('wintercrow', dt, dusk ? 9 : 35, dusk ? 35 : 120)) {
+        const p = at(20 + 45 * r.next(), 14 + 10 * r.next());
+        const n = 1 + Math.floor(r.next() * (dusk ? 4 : 2));
+        for (let i = 0; i < n; i++) E.playAt(r.next() < 0.25 ? 'jackdaw' : 'crow.caw', { x: p.x + 14 * r.next(), y: p.y, z: p.z + 14 * r.next() }, { delay: i * (0.7 + 1.5 * r.next()), gain: 0.6 + 0.4 * r.next() });
+      }
     }
     // gardens: a crow
     if (low && sunUp && (P.green > 0.3 || P.trees > 6) && this._timer('crow', dt, ready('birds') ? 90 : 35, ready('birds') ? 200 : 110)) {
       E.playAt('crow.caw', at(25 + 40 * r.next(), 10 + 10 * r.next()), {});
+    }
+    // sparrows in a bush, and tits, also in winter
+    if (low && sunUp && (P.green > 0.15 || P.trees > 3) && this._timer('sparrow', dt, ready('birds') ? 25 : 10, ready('birds') ? 80 : 35)) {
+      E.playAt(r.next() < 0.7 ? 'sparrows' : 'tits', at(6 + 14 * r.next(), 1 + 3 * r.next()), { gain: 0.6 + 0.4 * r.next() });
     }
     // swifts screaming round the yards and along the streets, 15 May - 15 August, dawn and evening
     if (low && day >= 135 && day <= 227 && ((time > 4 && time < 8) || (time > 18 && time < 22)) && P.space !== 'open' && this._timer('swift', dt, 25, 80)) {
@@ -399,7 +532,7 @@ export class Ambience {
     // cars passing in the street when no traffic system drives them
     if (low && !ready('traffic') && P.roadPoint && P.roadDist < 25 && P.roadLevel >= 55 && P.space !== 'yard') {
       const perMin = act.cars * (P.roadLevel >= 70 ? 18 : P.roadLevel >= 63 ? 7 : 2);
-      if (perMin > 0.05 && this._timer('car', dt, 30 / perMin, 90 / perMin)) E.playAt('car.passby', { x: P.roadPoint.x, y: 0.5, z: P.roadPoint.z }, { gain: 0.8 + 0.3 * r.next() });
+      if (perMin > 0.05 && this._timer('car', dt, 30 / perMin, 90 / perMin)) E.playAt((env.wetness || 0) > 0.45 && E.has('car.passby.wet') ? 'car.passby.wet' : 'car.passby', { x: P.roadPoint.x, y: 0.5, z: P.roadPoint.z }, { gain: 0.8 + 0.3 * r.next() });
     }
     // a tram bell near the rails when no transit system rings its own
     if (low && !ready('transit') && P.tram < 40 && act.cars > 0.2 && this._timer('tram', dt, 90, 240)) E.playAt('tram.bell', at(15 + 25 * r.next(), 2), {});
@@ -409,6 +542,8 @@ export class Ambience {
     for (const off of this._offs) off();
     for (const h of this.beds.values()) h.stop(0.1);
     for (const h of Object.values(this.own)) if (h) h.stop(0.1);
+    for (const o of [this._piano, this._pipe, this._guitar]) if (o) o.h.stop(0.1);
+    this.spots.dispose();
     this.beds.clear();
   }
 }

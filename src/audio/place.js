@@ -84,6 +84,7 @@ function fill(grid, G, rings, bit) {
  * @property {Array<{level: number, w: number, pts: Float32Array}>} roads world polylines (x, z pairs)
  * @property {Float32Array[]} rails tram rails, world polylines
  * @property {Float32Array} trees world x, z pairs
+ * @property {Array<{k: string, x: number, z: number, d: number}>} spots things that sound (spots.js), world metres
  */
 export function summarize(data, T) {
   const G = Math.round(T / CELL);
@@ -122,10 +123,39 @@ export function summarize(data, T) {
   const rails = [];
   for (const r of data.rails || []) if (r && r.pl && r.k === 'tram') rails.push(toWorld(r.pl));
   const tr = [];
+  const spots = [];
   for (const p of data.props || []) {
-    if (p && p.k === 'tree') tr.push(ox + p.x / 100, -(on + p.y / 100));
+    if (!p) continue;
+    if (p.k === 'tree') tr.push(ox + p.x / 100, -(on + p.y / 100));
+    else if (p.k === 'subway' || p.k === 'flagpole' || (p.k === 'crossing' && p.sg)) spots.push({ k: p.k, x: ox + p.x / 100, z: -(on + p.y / 100), d: p.d || 0 });
   }
-  return { i, j, x0: ox, z0: -(on + T), G, T, grid, roads, rails, trees: new Float32Array(tr) };
+  for (const a of data.areas || []) {
+    if (!a || a.k !== 'playground' || !a.p || !a.p[0] || a.p[0].length < 6) continue;
+    const r = a.p[0];
+    let e = 0;
+    let n = 0;
+    for (let k = 0; k < r.length; k += 2) {
+      e += r[k];
+      n += r[k + 1];
+    }
+    spots.push({ k: 'playground', x: ox + e / (r.length * 50), z: -(on + n / (r.length * 50)), d: 0 });
+  }
+  return { i, j, x0: ox, z0: -(on + T), G, T, grid, roads, rails, trees: new Float32Array(tr), spots };
+}
+
+/**
+ * Metres from a point to the first building in a direction (radians from north, clockwise); Infinity when there is
+ * none within `max`.
+ */
+export function wallAhead(tiles, T, x, z, angle, max) {
+  const dx = Math.sin(angle);
+  const dz = -Math.cos(angle);
+  for (let d = CELL; d <= max; d += CELL) {
+    const c = cellAt(tiles, T, x + dx * d, z + dz * d);
+    if (c < 0) return Infinity;
+    if (c & BIT.BUILDING) return d;
+  }
+  return Infinity;
 }
 
 /** Distance from a point to a polyline (x, z pairs). */

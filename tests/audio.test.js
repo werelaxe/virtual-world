@@ -732,7 +732,7 @@ describe('audio system (src/audio/audio.js)', () => {
     ctx.settings.set('audio.bells', 0);
     expect(A.config.groups.bells).toBe(0);
     expect(A.counters.errors).toBe(0);
-    expect(A.parts).toEqual({ ambience: true, body: true, schedule: true });
+    expect(A.parts).toEqual({ ambience: true, body: true, schedule: true, voices: true });
     system.dispose();
     vi.unstubAllGlobals();
     // boots the whole audio system: ~1.4 s idle, ~2.2 s with all cores busy

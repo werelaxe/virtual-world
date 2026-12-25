@@ -1,0 +1,403 @@
+# What people say in the street: lines for any Russian city (no names of places). Read by scripts/pack-voices.py.
+#
+# @ id | where | key=value ...          where: street, park, yard, embankment, stop, queue, transit, cafe, crossing, any
+#   season=spring,summer,autumn,winter  (default: any)     hours=8-22 (default 8-22)      weather=rain|snow|sun|wind (default: any)
+#   days=100-320,363-10 (days of the year, default: all)   pair=strangers: people who do not know each other
+#   role=passer (default), or who shouts it: rider, dog, conductor, window, roof, door, noon, barker, guide, teacher, announcer
+#   mood=...   loud=quiet|talk|raised|shout (default talk)   kind=pair|phone|child|solo|... (default from the number of speakers)
+# Name: text      one turn. "+" before the stressed vowel of every word with two or more vowels ("ё" is always stressed),
+#                 "^" before that "+": the voice jumps up there (a yes-or-no question), "<0.5>" a pause in seconds,
+#                 "&" at the start of a turn: it cuts in on the end of the turn before.
+#                 "_" before a word of one vowel: no stress on it.
+# The persons are in cast.json. Everything here is invented: no real person, firm or conversation.
+
+@ umbrella | street, stop | weather=rain mood=grumble
+Аня: Ну вот, оп+ять д+ождь. А зонт, кон+ечно, д+ома.
+Костя: Да он к+ончится ч+ерез п+ять мин+ут.
+Аня: Ты +это вчер+а говор+ил.
+
+@ late | street | mood=hurry loud=raised hours=8-2
+Дима: Сл+ушай, мы опазд+ываем.
+Лена: Да усп+еем. Тут идт+и две мин+уты.
+Дима: Тво+и две мин+уты — +это дв+адцать.
+
+@ coffee | street, park | hours=8-13 mood=friendly
+Оля: Дав+ай к+офе возьмём? Я вообщ+е не просн+улась.
+Саша: Дав+ай. Т+олько ты пл+атишь.
+Оля: &Здр+асьте!
+
+@ weekend | street, park, stop | mood=joking
+Паша: А ты что на выходн+ых д+елаешь?
+Катя: Сплю.
+Паша: А кр+оме +этого?
+Катя: Ем.
+
+@ shoes | street, park | season=spring,summer,autumn mood=grumble hours=8-3
+Нина: Всё, я +эти т+уфли б+ольше никогд+а не над+ену.
+Вера: Ты и в пр+ошлый раз так говор+ила.
+
+@ boss | street, stop, cafe | hours=12-21 mood=gossip
+Олег: И он мне говор+ит: н+адо б+ыло вчер+а. Представл+яешь?
+Виктор: Кл+ассика.
+
+@ film | street, stop | hours=17-3 mood=argue
+Маша: А мне понр+авилось.
+Гоша: Там же вообщ+е ничег+о не произошл+о!
+Маша: Ну вот в +этом и смысл.
+
+@ cat | street, yard | mood=delight hours=8-3
+Катя: Ой, смотр+и, как+ой кот!
+Саша: Где?
+Катя: Да вон, в окн+е сид+ит. В+ажный так+ой.
+
+@ cold-feet | street, embankment, stop | season=winter mood=grumble
+Лена: Всё, я ног не ч+увствую.
+Дима: Я же говор+ил: над+ень тёплые.
+Лена: Ой, не начин+ай.
+
+@ slippery | street, park, yard | season=winter mood=care
+Вера: Остор+ожно, тут ск+ользко.
+Николай: В+ижу, в+ижу.
+Вера: Держ+ись за мен+я.
+
+@ snow | street, yard, park | season=winter weather=snow mood=delight
+Аня: Как крас+иво-то, а!
+Костя: Аг+а. А +утром оп+ять маш+ину отк+апывать.
+
+@ sun | street, embankment, park | season=spring,summer weather=sun mood=joy
+Оля: С+олнце! Након+ец-то.
+Паша: Пойдём по той сторон+е, пок+а не спр+яталось.
+
+@ heat | street, park, embankment | season=summer weather=sun mood=joking hours=11-20
+Гоша: Ну и жар+а сег+одня.
+Маша: Дв+адцать три гр+адуса.
+Гоша: Ну я и говор+ю: жар+а.
+
+@ dinner | street, yard, stop | hours=16-21 mood=home
+Нина: Что у нас на +ужин?
+Виктор: А что есть?
+Нина: Ничег+о.
+Виктор: Зн+ачит, макар+оны.
+
+@ present | street, cafe | mood=friendly hours=8-24
+Катя: Ну что ей подар+ить-то?
+Лена: Кн+игу.
+Катя: Кн+игу дар+или в пр+ошлом год+у.
+Лена: Зн+ачит, друг+ую кн+игу.
+
+@ tickets | street, park, transit | season=winter,summer mood=student
+Маша: Ты бил+еты в^+ыучил?
+Гоша: Полов+ину.
+Маша: Как+ую?
+Гоша: П+ервую. И то не всю.
+
+@ exam | street, park, cafe | season=winter,summer mood=student
+Саша: Он вообщ+е не см+отрит, что ты там напис+ал.
+Паша: Серьёзно?
+Саша: Гл+авное — ув+еренно говор+и.
+
+@ night-walk | street, embankment | season=summer hours=22-4 mood=soft
+Дима: Такс+и б+удем бр^+ать?
+Оля: Дав+ай пешк+ом. Ночь-то как+ая.
+
+@ night-hush | street, yard | hours=2.6-3.7 loud=quiet mood=joking
+Аня: Т+ише ты, л+юди спят.
+Костя: Как+ие л+юди? Три час+а н+очи.
+Аня: Вот +именно.
+
+@ photo | street, embankment, park | hours=9-3 mood=joking
+Катя: Сф+откай мен+я. Т+олько чтоб н+оги б+ыло в+идно.
+Саша: Гот+ово.
+Катя: Дай посмотр+ю. <0.7> Дав+ай ещё раз.
+
+@ dog-fu | park, yard, embankment | hours=7-23 kind=solo loud=raised mood=dog role=dog
+Вера: Бар+он, фу! <0.3> Плюнь, ком+у сказ+ала!
+
+@ dogs-meet | park, yard, embankment | hours=7-23 mood=dog pair=strangers
+Нина: А у вас м+альчик +или д^+евочка?
+Виктор: Д+евочка.
+Нина: А у нас м+альчик. Ну ничег+о, познак+омятся.
+
+@ leaves | park, yard | season=autumn mood=calm
+Николай: Л+истья уж+е п+адают.
+Тамара: Так ос+ень уж+е.
+
+@ listening | street, park, cafe | mood=couple hours=8-3
+Лена: Ты мен+я вообщ+е сл^+ушаешь?
+Дима: Кон+ечно, сл+ушаю.
+Лена: И что я сказ+ала?
+Дима: Ну, <0.5> что-то в+ажное.
+
+@ jacket | street, embankment | season=spring,summer,autumn hours=18-3 mood=couple
+Костя: Теб+е не х^+олодно?
+Аня: Нет.
+Костя: А к+уртку отд^+ашь?
+Аня: Нет.
+
+@ forty-minutes | street, stop | hours=10-2 mood=couple
+Катя: Ты давн^+о ждёшь?
+Паша: Да нет. Мин+ут с+орок.
+Катя: &Ой, ну прост+и, прост+и, прост+и!
+
+@ run-rain | street, park, embankment | weather=rain season=spring,summer,autumn kind=solo loud=shout mood=joy
+Оля: Беж+им, беж+им! Сейч+ас польёт!
+
+@ wind | embankment, street | weather=wind mood=grumble
+Нина: В+етер сег+одня — с ног сбив+ает.
+Виктор: +Это ещё сл+абый.
+
+@ phone-where | stop, street | mood=waiting
+Аня: Ну ты где? <0.7> Я уж+е у метр+о сто+ю. <0.5> Д+есять мин+ут. <0.3> Дав+ай быстр+ее.
+
+@ phone-mum | street, park, stop | mood=young
+Саша: Да, мам. <0.6> Да, по+ел. <0.8> Мам, ну я перезвон+ю, л+адно?
+
+@ phone-work | street, stop, cafe | hours=10-20 mood=busy
+Виктор: Нет, до п+ятницы не усп+еем. <0.8> Ну потом+у что. <0.6> Дав+айте в понед+ельник.
+
+@ phone-bread | street, yard, queue | hours=9-21 mood=home
+Николай: Ал+о! Хлеб бр^+ать? <0.7> Как+ой? <0.6> Чёрный +или б+елый?
+
+@ phone-courier | street, yard | hours=11-23 mood=busy
+Гоша: Я у вас вниз+у сто+ю. <0.6> У домоф+она. <0.4> Кварт+ира-то как+ая?
+
+@ phone-loud | street, stop, park | hours=9-20 loud=raised mood=old
+Тамара: Ал+о! Ал+о! Теб+я не сл+ышно! <0.7> Я говор+ю, не сл+ышно теб+я!
+
+@ phone-gossip | street, stop, cafe | mood=gossip hours=8-1
+Лена: И что он+а сказ+ала? <0.8> Да л+адно! <0.5> Не м+ожет быть.
+
+@ phone-two-shops | street | mood=lost hours=8-2
+Костя: Я сто+ю +около апт+еки. <0.7> Нет, тут две апт+еки.
+
+@ phone-keys | street, stop | hours=8-22 loud=raised mood=home
+Вера: Ключ+и у сос+едки. <0.6> У сос+едки! Тр+етий эт+аж.
+
+@ phone-home | street, yard | hours=21-3 loud=quiet mood=soft
+Оля: Да всё норм+ально, уж+е ид+у дом+ой. <0.7> Нет, не одн+а. <0.4> Лож+ись спать.
+
+@ phone-doctor | street, stop | hours=9-17 mood=polite
+Нина: Здр+авствуйте, а на з+автра з+апись ^+есть? <0.8> А на четв^+ерг?
+
+@ phone-taxi | street | loud=raised mood=hurry hours=8-4
+Дима: В+ижу вас, в+ижу. <0.5> Б+елая маш+ина, д^+а? <0.4> Я рук+ой маш+у!
+
+@ phone-jam | street, transit | hours=17-22 mood=hurry
+Катя: Начин+айте без мен+я. <0.6> Я в пр+обке. <0.5> Ну, как об+ычно.
+
+@ phone-meet | street, park | hours=10-2 mood=friendly
+Маша: Прив+ет! Ты уж+е в^+ышел? <0.6> А, ну я тогд+а м+едленно пойд+у.
+
+@ icecream | street, park, embankment | season=spring,summer kind=child mood=child
+Миша: Мам, а мор+оженое?
+Вера: Ты же т+олько что ел.
+Миша: Так то б+ыло м+аленькое!
+
+@ tired-legs | street, park, embankment | kind=child mood=child
+Соня: Пап, я уст+ала.
+Дима: Ещё немн+ожко, ч+уть-_чуть.
+Соня: Ты уж+е говор+ил ч+уть-_чуть.
+
+@ puddle | street, park, yard | season=spring,autumn weather=rain kind=child loud=raised mood=child
+Вера: М+иша! Не лезь в л+ужу!
+Миша: Я в сапог+ах!
+
+@ why-pigeons | street, park | kind=child mood=child
+Соня: Пап, а почем+у г+олуби голов+ой кив+ают?
+Дима: Спрос+и у м+амы.
+
+@ mitten | street, yard, park, stop | season=winter kind=child mood=child
+Лена: А где втор+ая в+арежка?
+Миша: Он+а потер+ялась.
+Лена: Оп^+ять?
+
+@ snowball | yard, park, street | season=winter weather=snow kind=child loud=raised mood=child
+Миша: Смотр+и, как+ой снеж+ок!
+Вера: Т+олько не за ш+иворот!
+
+@ sonya-come | park, yard, embankment | kind=child loud=shout mood=child
+Вера: С+оня! <0.4> С+оня, ид+и сюд+а! Далек+о не убег+ай!
+
+@ hand | crossing, street | kind=child mood=care
+Лена: Дай р+уку. Дор+ога.
+Миша: Я сам!
+
+@ pigeons | street, park | hours=9-20 kind=child loud=raised mood=child
+Соня: Мам, смотр+и, г+олуби! Ск+олько их тут!
+
+@ five-minutes | yard, park | hours=15-21 kind=child mood=child
+Миша: Ну ещё п+ять мин+ут!
+Вера: П+ять мин+ут б+ыли п+ять мин+ут наз+ад.
+
+@ misha-home | yard | hours=17-22 season=spring,summer,autumn kind=solo loud=shout mood=yard role=window
+Вера: М+иша! Дом+ой!
+
+@ not-fair | yard, park | hours=11-21 kind=child loud=raised mood=child
+Миша: Кто посл+едний, тот в+ода!
+Соня: Так неч+естно!
+
+@ wait-for-me | yard, park, street | hours=10-21 kind=child loud=shout mood=child
+Соня: Подожд+и! Подожд+и мен+я!
+
+@ old-winters | park, yard, stop, queue | hours=9-20 mood=old
+Тамара: Р+аньше и з+имы б+ыли друг+ие.
+Зинаида: И не говор+ите. Снег+а б+ыло п+о пояс.
+
+@ old-bench | park, yard | season=spring,summer,autumn hours=9-20 mood=old
+Зинаида: Прис+ядем? Н+оги гуд+ят.
+Тамара: Прис+ядем, прис+ядем.
+
+@ old-pressure | park, yard, stop, queue | hours=9-19 mood=old
+Тамара: Давл+ение с утр+а ск+ачет.
+Зинаида: Так пог+ода мен+яется.
+
+@ old-cat | park, yard, queue | hours=9-20 mood=old
+Зинаида: Б+арсик-то мой оп+ять на шкаф зал+ез.
+Тамара: И не дост^+ать?
+Зинаида: Сам сл+езет. Есть зах+очет — и сл+езет.
+
+@ old-grandson | park, yard, stop | hours=9-20 mood=old
+Тамара: Внук при+ехал. Накорм+ила — и оп+ять в телеф+он.
+Зинаида: Все он+и так+ие.
+
+@ old-hat | street, stop, yard | season=winter hours=8-20 mood=old pair=strangers
+Тамара: Молод+ой челов+ек, вы бы ш+апку над+ели!
+Саша: Да мне не х+олодно!
+Тамара: Всем не х+олодно, а пот+ом бол+еют.
+
+@ old-tram | street | hours=9-20 mood=old
+Степан: Вот в моё вр+емя тут трамв+ай ход+ил.
+Николай: А теп+ерь что?
+Степан: А теп+ерь мы х+одим.
+
+@ bike-left | street, embankment, park | season=spring,summer,autumn kind=solo loud=shout mood=bike role=rider
+Паша: Сл+ева! Остор+ожно, сл+ева!
+
+@ bike-sorry | street, embankment, park | season=spring,summer,autumn kind=solo loud=raised mood=bike role=rider
+Гоша: Дор+огу! <0.4> Прост+ите! Спас+ибо!
+
+@ bike-angry | street, embankment, park | season=spring,summer,autumn kind=solo loud=raised mood=bike
+Вера: Ну куд+а ты лет+ишь-то! Тут же л+юди х+одят.
+
+@ scooters | street, embankment, park | season=spring,summer,autumn mood=grumble hours=8-2
+Николай: Н+осятся на сво+их самок+атах.
+Нина: Напуг+ал, ч+естное сл+ово.
+
+@ bike-pair | embankment, park | season=spring,summer,autumn loud=raised mood=bike role=rider
+Катя: Не гон+и, я отста+ю!
+Саша: Дав+ай, догон+яй!
+
+@ stop-wait | stop | mood=waiting pair=strangers
+Нина: Давн^+о ждёте?
+Виктор: Мин+ут пятн+адцать.
+Нина: Зн+ачит, сейч+ас три подр+яд прид+ут.
+
+@ stop-number | stop | hours=8-21 mood=old pair=strangers
+Тамара: Сын+ок, как+ой там н+омер? Не в+ижу.
+Саша: Дв+адцать втор+ой.
+Тамара: Ой, мой! Мой!
+
+@ stop-run | stop | loud=shout mood=hurry
+Аня: Побеж+али, вон он сто+ит!
+Костя: Подожд+ите! Подожд+ите нас!
+
+@ stop-station | stop | hours=7-23 mood=polite pair=strangers
+Зинаида: А до вокз+ала он идёт?
+Паша: Идёт, сад+итесь.
+
+@ next-exit | transit | hours=7-23 mood=polite pair=strangers
+Вера: Вы на сл+едующей вых^+одите?
+Дима: Выхож+у.
+
+@ seat | transit | hours=7-22 mood=polite pair=strangers
+Саша: Сад+итесь, пож+алуйста.
+Тамара: Спас+ибо, м+илый.
+
+@ fare | transit | hours=7-22 kind=solo loud=raised mood=work role=conductor
+Вера: Про+езд опл+ачиваем! Кто ещё не оплат+ил?
+
+@ hold-door | yard, street | hours=8-22 kind=solo loud=raised mood=polite role=door
+Зинаида: Придерж+ите дверь, пож+алуйста!
+
+@ queue-last | queue | hours=9-20 mood=polite pair=strangers
+Зинаида: Кто посл+едний?
+Виктор: Я посл+едний.
+Зинаида: Я за в+ами.
+
+@ queue-away | queue | hours=9-20 mood=polite pair=strangers
+Нина: Я на мин+утку отойд+у. Скаж+ите, что я п+еред в+ами.
+Олег: Хорош+о.
+
+@ queue-slow | queue | hours=10-19 mood=grumble
+Паша: Он+а вообщ+е дв^+ижется?
+Катя: Мы за полчас+а на два м+етра продв+инулись.
+
+@ coffee-order | cafe, queue | hours=8-21 mood=polite pair=strangers
+Аня: М+ожно два капуч+ино и экл+ер?
+Гоша: Здесь +или с соб^+ой?
+Аня: С соб+ой.
+
+@ free-table | cafe | hours=11-23 kind=solo loud=raised mood=hurry
+Лена: О, ст+олик освобод+ился! Заним+ай, заним+ай!
+
+@ bill | cafe | hours=11-23 kind=solo mood=polite
+Дима: Прост+ите, а м+ожно счёт?
+
+@ closed | cafe, street | hours=22-2 mood=grumble
+Оля: Он+и уж+е закр+ылись.
+Паша: Ну вот. При+ехали.
+
+@ hungry | street, cafe | hours=12-3 mood=joking
+Саша: Есть хоч+у — умир+аю.
+Катя: Вон каф+е.
+Саша: Там +очередь.
+Катя: Зн+ачит, вк+усно.
+
+@ time | street, park, embankment | hours=17.3-17.7 mood=polite pair=strangers
+Николай: Извин+ите, не подск+ажете, кот+орый час?
+Аня: Полов+ина шест+ого.
+Николай: Спас+ибо.
+
+@ take-photo | street, embankment, park | hours=9-3 mood=tourist pair=strangers
+Нина: А вы нас не сфотограф^+ируете? Вот сюд+а наж+ать.
+Саша: Кон+ечно. Вст+аньте побл+иже!
+
+@ pharmacy | street, stop | hours=8-21 mood=tourist pair=strangers
+Зинаида: Д+евушка, а апт+ека тут ^+есть?
+Аня: За угл+ом, напр+аво.
+
+@ map | street, embankment | hours=9-2 mood=tourist
+Лена: По к+арте нам туд+а.
+Дима: К+арта вверх ног+ами.
+
+@ toilet | street, park | hours=9-22 mood=tourist pair=strangers
+Виктор: Прост+ите, а туал+ет тут где-ниб+удь ^+есть?
+Нина: Ч+ерез дор+огу, в торг+овом ц+ентре.
+
+@ seryoga | street, park, stop | loud=shout kind=solo mood=friendly hours=8-3
+Паша: Серёга! <0.4> Серёга, стой!
+
+@ bumped | street, stop, transit | mood=polite pair=strangers hours=8-3
+Олег: Ой, прост+ите.
+Нина: Ничег+о стр+ашного.
+
+@ stop-laughing | street, cafe, park | hours=12-3 mood=laugh
+Катя: И он так+ой сто+ит с +этим арб+узом!
+Лена: Хв+атит, я сейч+ас умр+у!
+
+@ new-year | street, yard | season=winter hours=18-4 loud=shout mood=festive days=363-10
+Оля: С н+овым г+одом!
+Костя: С н+овым г+одом! С н+овым сч+астьем!
+
+@ snow-roof | street, yard | season=winter hours=8-17 kind=solo loud=shout mood=work role=roof
+Степан: Отойд+ите от стен+ы! Снег сбр+асываем!
+
+@ hello-long-time | street, stop, park | hours=10-2 mood=friendly
+Маша: Ой, прив+ет! Ск+олько лет!
+Лена: Прив+ет! Ты чег+о не звон+ишь?
+
+@ grocery | street, yard | hours=9-21 mood=home
+Нина: Молок+о взял?
+Виктор: Взял.
+Нина: А +яйца?
+Виктор: Как+ие +яйца?

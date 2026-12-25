@@ -1,5 +1,7 @@
 /**
- * System `audio`: the sound of the city, fully procedural (WebAudio synthesis, no files).
+ * System `audio`: the sound of the city. Recordings under CC0 or in the public domain (`public/data/sounds/`,
+ * docs/sounds.md; recordings.js says which stands behind which name) are loaded in the background after the first
+ * picture, when a sound first needs them; until they come, and wherever one is missing, WebAudio synthesis plays.
  *
  * Sets `ctx.audio` to the AudioEngine (engine.js has the API in its header; the sound names are in library.js):
  *
@@ -13,22 +15,27 @@
  * The AudioContext is created or resumed from the first user gesture anywhere on the page (pointer, key, touch,
  * or the `ui:start` event of the interface): before that, and wherever the browser refuses audio (a sandboxed
  * frame, no WebAudio), everything is silent and harmless. Settings (category «Звук»): `audio.enabled`,
- * `audio.master`, `audio.ambience`, `audio.traffic`, `audio.nature`, `audio.steps`, `audio.bells` (volumes in %),
+ * `audio.master`, `audio.speech` (people: talk, announcements, the crowd), `audio.ambience`, `audio.traffic`,
+ * `audio.nature`, `audio.steps`, `audio.bells` (volumes in %),
  * `audio.distance` (hearing distance, m), `audio.voices` (simultaneous emitters), `audio.reverb`,
  * `audio.background` (keep playing in a hidden tab).
  *
- * What runs here besides the engine: the ambience of the place (ambience.js, from tile data), the listener's own
+ * What runs here besides the engine: the ambience of the place (ambience.js, from tile data), the people who speak
+ * (voices.js: passers-by, guides, barkers, announcements; `audio.speech`), the listener's own
  * steps, landings, splashes and flight (body.js; events `player:step`, `player:land`, `player:splash`), and the
  * schedule (schedule.js: the noon gun, the Peter and Paul chimes, church bells; emits `audio:noon-gun`).
  */
 import { AudioEngine } from './engine.js';
+import { SampleBank } from './samples.js';
 import { GROUPS } from './library.js';
 import { Ambience } from './ambience.js';
 import { Body } from './body.js';
 import { Schedule } from './schedule.js';
+import { Voices } from './voices.js';
 import { CITY_SOUNDS } from './places.js';
 
 const GROUP_LABELS = {
+  speech: 'Голоса прохожих',
   ambience: 'Фон города',
   traffic: 'Транспорт',
   nature: 'Птицы, вода и погода',
@@ -36,9 +43,16 @@ const GROUP_LABELS = {
   bells: 'Колокола и полуденная пушка',
 };
 
+const GROUP_HINTS = {
+  speech: 'Разговоры на улице, гиды, зазывалы, объявления в транспорте и гул толпы. 0 — выключить',
+};
+
 const GESTURES = ['pointerdown', 'mousedown', 'keydown', 'touchend', 'click'];
 
-/** Sounds rendered ahead of time once audio runs (one per frame). */
+/** The recordings may be fetched this long after the start at the latest, if no city comes, seconds. */
+const OPEN_AFTER = 25;
+
+/** Sounds fetched, or rendered (one per frame), ahead of time once audio runs. */
 const WARM = [
   'step.asphalt',
   'step.slabs',
@@ -46,6 +60,8 @@ const WARM = [
   'step.wet',
   'step.gravel',
   'step.grass',
+  'amb.city',
+  'car.engine',
   'amb.crowd',
   'amb.courtyard',
   'amb.leaves',
@@ -53,6 +69,7 @@ const WARM = [
   'amb.water',
   'pigeon.coo',
   'gull.call',
+  'sparrows',
   'car.passby',
   'cannon',
   'cannon.street',
@@ -67,10 +84,11 @@ let engine = null;
 let ambience = null;
 let body = null;
 let schedule = null;
+let voices = null;
 let cleanup = [];
 const ear = { x: 0, y: 0, z: 0 };
 /** Parts still running (a part that throws is switched off, the others go on). */
-const parts = { ambience: true, body: true, schedule: true };
+const parts = { ambience: true, body: true, schedule: true, voices: true };
 
 function fail(part, err) {
   parts[part] = false;
@@ -82,7 +100,7 @@ function defineSettings(settings) {
   settings.define({ key: 'audio.enabled', label: 'Звук', category: cat, type: 'bool', default: true });
   settings.define({ key: 'audio.master', label: 'Общая громкость', category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 80 });
   for (const g of GROUPS) {
-    settings.define({ key: `audio.${g}`, label: GROUP_LABELS[g], category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 100 });
+    settings.define({ key: `audio.${g}`, label: GROUP_LABELS[g], description: GROUP_HINTS[g], category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 100 });
   }
   settings.define({
     key: 'audio.distance',
@@ -160,7 +178,15 @@ export default {
   async init(ctx) {
     defineSettings(ctx.settings);
     const pool = ctx.workers;
-    engine = new AudioEngine({ render: pool && pool.call ? (name, variant) => pool.call('audio.render', { name, variant }) : undefined });
+    // ---- the recordings: the index now, the files after the first picture (nothing here delays the start)
+    const samples = typeof fetch === 'function' && ctx.city && ctx.city.baseUrl ? new SampleBank() : null;
+    engine = new AudioEngine({ samples, render: pool && pool.call ? (name, variant) => pool.call('audio.render', { name, variant }) : undefined });
+    if (samples) {
+      samples.load(`${ctx.city.baseUrl}sounds/index.json`);
+      const open = () => samples.open();
+      const timer = setTimeout(open, OPEN_AFTER * 1000);
+      cleanup.push(ctx.events.on('tiles:ready', open), () => clearTimeout(timer));
+    }
     engine.configure(readConfig(ctx.settings));
     ctx.audio = engine;
     const apply = () => engine && engine.configure(readConfig(ctx.settings));
@@ -214,8 +240,24 @@ export default {
       space: () => (ambience ? ambience.space : 'open'),
       openToGun: () => !!(ambience && ambience.place && ambience.place.neva && ambience.place.water < 60),
     });
-    parts.ambience = parts.body = parts.schedule = true;
+    if (samples) {
+      const city = ctx.city;
+      const touts = ((CITY_SOUNDS[city.id] || {}).touts || []).map((t) => ({ ...city.toWorld(t.lat, t.lon), near: t.near }));
+      voices = new Voices({ engine, ctx, ambience, touts });
+      const add = (index) => voices && voices.add(index);
+      // the lines of every city, then those of this one
+      samples.load(`${city.baseUrl}sounds/voices/index.json`, add);
+      const own = ctx.events.on('tiles:ready', () => {
+        own();
+        if (typeof city.dataUrl !== 'function' || !(CITY_SOUNDS[city.id] || {}).voices) return;
+        samples.load(city.dataUrl('voices/index.json'), add);
+        city.fetchJson('landmarks-info.json').then((info) => voices && voices.setLandmarks(info), () => {});
+      });
+      cleanup.push(own);
+    }
+    parts.ambience = parts.body = parts.schedule = parts.voices = true;
     engine.ambience = ambience;
+    engine.speech = voices;
     engine.parts = parts;
     engine.body = body;
     engine.schedule = schedule;
@@ -245,6 +287,13 @@ export default {
         fail('body', err);
       }
     }
+    if (voices && parts.voices) {
+      try {
+        voices.update(dt, ear, feet);
+      } catch (err) {
+        fail('voices', err);
+      }
+    }
     if (parts.schedule) {
       try {
         schedule.update(ctx.env, ear);
@@ -263,9 +312,10 @@ export default {
       }
     }
     cleanup = [];
+    if (voices) voices.dispose();
     if (ambience) ambience.dispose();
     if (body) body.dispose();
     if (engine) engine.dispose();
-    engine = ambience = body = schedule = null;
+    engine = ambience = body = schedule = voices = null;
   },
 };

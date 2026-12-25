@@ -1293,8 +1293,10 @@ Rules:
 
 ## 11. Sound
 
-All sound is synthesised in the browser (WebAudio): no recordings. This section gives what is heard where, how
-loud each thing is against the others, when the timed sounds happen, and a recipe for each source.
+The sounds are recordings under CC0 or in the public domain where there are any (`docs/sounds.md`), and synthesised in
+the browser (WebAudio) where there are none. People say real sentences: lines written for the game and spoken by speech
+synthesis beforehand (`docs/sounds.md`, Voices). This section gives what is heard where, how loud each thing is against
+the others, when the timed sounds happen, and a recipe for the synthesis of each source.
 
 ### 11.1 Structure
 
@@ -1351,9 +1353,9 @@ Building blocks: `noise(white|pink|brown)` is a looped 3 s generated buffer; `bp
 | motorbike | 85–95 at 7.5 m | `saw` 80 → 250 Hz rising in 2 s, through a waveshaper | summer, mostly 22:00–03:00 along the Neva embankments, one burst per 10 min |
 | car horn | 90 at 5 m | `square` 420 + 500 Hz, 0.2–0.5 s | rare (§3.4) |
 | **footsteps** (listener and anyone within 8 m in a quiet place) | 45–55 | one grain per step, step rate = speed / 0.72 m: asphalt `noise` → `bp(700, 1)`, 40 ms; **granite slab** add a hard heel tick `bp(2200, 6)`, 15 ms; setts: as granite with random level; garden gravel: 120 ms crunch `bp(3500, 1)` of 8 micro-grains; timber deck of a pier or terrace: `sine` 180 Hz, 80 ms thump; dry snow below −5 °C: a squeak, `bp` sweeping 900 → 2 200 Hz in 150 ms; slush: `lp(600)` squelch; puddle: a splash | in yards, arches and on Palace Square at night the echo of the step is as loud as the step |
-| crowd murmur bed | `48 + 10·log10(P)`, P = people within 20 m, at most 68 | 8 voices, each `noise(pink)` → `bp(F, 3)` with F jumping among 400, 700, 1 200, 2 300 Hz every 100–200 ms and a syllable envelope of 3–6 Hz | add a laugh (three rising chirps) every 20–60 s and a child's shout every 1–3 min |
+| crowd murmur bed | `48 + 10·log10(P)`, P = people within 20 m, at most 68 | recorded beds of a dozen, forty and a hundred and fifty people, cross-faded by P (`src/audio/murmur.js`). Stand-in while they are missing: 8 voices, each `noise(pink)` → `bp(F, 3)` with F jumping among 400, 700, 1 200, 2 300 Hz every 100–200 ms and a syllable envelope of 3–6 Hz | add a laugh (three rising chirps) every 20–60 s and a child's shout every 1–3 min |
 | suitcase wheels | 60 at 5 m | `noise(white)` → `bp(1800, 2)` amplitude-modulated at `v / 0.6` Hz (slab joints) | near hotels, stations, metro |
-| megaphone voice (barkers, boat guides, tour guides) | 65–72 at 30 m | speech-like: `saw` at 110–180 Hz (or 190–260) with a wandering pitch → three `bp` formants (300–800, 900–2 300, 2 500 Hz) retuned every 80–180 ms, noise bursts for consonants → `bp(1500, 0.7)` band-limit 500–3 500 Hz → soft clip → an 80 ms echo. Or, where the browser has a Russian voice, `speechSynthesis` with: «Приглашаем на прогулку по рекам и каналам Санкт-Петербурга! Отправление через пять минут!» | phrases of 3–6 s with 1–3 s gaps; a passing boat's guide is heard for 20–40 s, clearest under and just after a bridge |
+| megaphone voice (barkers, boat guides, tour guides) | 65–72 at 30 m | recorded lines (`docs/sounds.md`, Voices) through the band of a loudspeaker, from the figure with the megaphone or from the boat (`src/audio/voices.js`). The recipe without them, not in use: speech-like `saw` at 110–180 Hz (or 190–260) with a wandering pitch → three `bp` formants (300–800, 900–2 300, 2 500 Hz) retuned every 80–180 ms, noise bursts for consonants → `bp(1500, 0.7)` band-limit 500–3 500 Hz → soft clip → an 80 ms echo. | phrases of 3–6 s with 1–3 s gaps; a passing boat's guide is heard for 20–40 s, clearest under and just after a bridge |
 | busker: guitar | 65–75 at 10 m, 75–85 amplified | Karplus–Strong strings strummed with 15 ms between strings; loops Am–F–C–G, Am–Dm–G–C or Em–C–G–D at 90–120 beats per minute | with the crowd-murmur bed raised 6 dB when the audience exceeds 20: they sing along |
 | busker: saxophone, violin, accordion, brass | 75–80 at 10 m | sax: `saw` → `lp(1800)` + breath noise, 5 Hz vibrato, phrases from a minor pentatonic scale; violin: `saw` → `bp(2500, 2)` with vibrato; accordion: two `square`s 12 cents apart, a waltz in 3/4; brass: four `saw` voices → `lp(1200)`, a slow chorale | §6.5 for places |
 | **pigeon** | coo 45 at 5 m | `sine` gliding 330 → 300 Hz with a 12 Hz tremolo, a phrase "oo-ROO-oo" of 1.2 s | 3–6 phrases with gaps of 2–4 s from ledges; the signature sound of a courtyard |

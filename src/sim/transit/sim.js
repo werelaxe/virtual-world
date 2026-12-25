@@ -880,7 +880,7 @@ export class TransitSim {
       const open = v.stood > 1.5 && v.stood < v.dwell - 2.5;
       const target = open ? 1 : 0;
       const before = v.door;
-      v.door = Math.max(0, Math.min(1, v.door + (target > v.door ? dt / 1.8 : -dt / 1.6)));
+      v.door = Math.max(0, Math.min(1, v.door + (target > v.door ? dt / 1.8 : target < v.door ? -dt / 1.6 : 0)));
       if (before === 0 && v.door > 0) v.events |= 1;
       if (before === 1 && v.door < 1) v.events |= 2;
       if (v === this.ridden && v.stood > v.dwell - 3 && this.holdDoors) v.dwell = v.stood + 3;

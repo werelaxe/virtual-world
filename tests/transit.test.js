@@ -310,12 +310,13 @@ describe.skipIf(!have)('transit service on the real city', () => {
     sim.setPlayer(x, 0, z, false);
     sim.setClock(hours, 1, 40);
     const dt = 1 / 20;
-    const out = { sim, maxBogie: 0, overlaps: 0, missed: 0, checked: 0, maxHeadErr: 0, modes: new Set(), ms: 0 };
+    const out = { sim, maxBogie: 0, overlaps: 0, missed: 0, checked: 0, maxHeadErr: 0, modes: new Set(), ms: 0, doors: 0 };
     const hit = { de: -1, lane: 0, s: 0, dist: 0 };
     const S = nav.createSample();
     const t0 = performance.now();
     for (let i = 0; i < seconds / dt; i++) {
       sim.step(dt);
+      for (const v of sim.vehicles) if (v.events & 3) out.doors++;
       nav.signals.time += dt;
       nav.occupancy.time += dt;
       nav.tramOccupancy.time += dt;
@@ -365,6 +366,8 @@ describe.skipIf(!have)('transit service on the real city', () => {
     expect(r.modes.has('trolleybus')).toBe(true);
     expect(r.modes.has('bus')).toBe(true);
     expect(st.stopsServed).toBeGreaterThan(5);
+    // the doors open once and close once at a stop (each is a sound)
+    expect(r.doors).toBeLessThanOrEqual(2 * (st.stopsServed + r.sim.vehicles.length));
     expect(r.checked).toBeGreaterThan(3);
     expect(r.missed).toBe(0);
     expect(r.overlaps).toBe(0);

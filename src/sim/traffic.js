@@ -788,11 +788,11 @@ class TrafficSound {
             }
           }
         }
-        // the far bed: 45 + 10 log10(N) dB, at most 72 (life.md §12); as a 0..1 gain over 40..72 dB
+        // the far bed: 45 + 10 log10(N) dB, at most 72 (life.md §12); the sound is at 72 dB with gain 1
         const db = within300 > 0 ? Math.min(72, 45 + 10 * Math.log10(within300)) : 40;
-        const level = Math.max(0.05, (db - 40) / 32);
+        const level = 10 ** ((db - 72) / 20);
         if (!this.bed) this.bed = A.loopOn('traffic.bed', () => cam, { gain: 0, volume: 0, follow: true }) || null;
-        if (this.bed && Math.abs(level - this.bedLevel) > 0.02) {
+        if (this.bed && Math.abs(level - this.bedLevel) > 0.005) {
           this.bedLevel = level;
           setGain(this.bed, level);
         }

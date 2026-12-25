@@ -2,7 +2,8 @@
  * The audio engine (`ctx.audio`): one AudioContext, created or resumed from the first user gesture, a mixer with
  * a volume per group, a listener that follows the camera, spatial one-shots and loops with distance attenuation,
  * air absorption, stereo panning and Doppler, a voice limit, culling by hearing distance, and a convolution
- * reverb for the space the listener stands in. Every sound is synthesised (library.js); nothing is downloaded.
+ * reverb for the space the listener stands in. Sounds are recordings (kind `sample`: recordings.js, samples.js,
+ * docs/sounds.md) or synthesised (library.js); a recording has the synthesised sound of its name behind it.
  *
  * Until the first gesture (or when the browser refuses audio, or there is no WebAudio at all) every call is
  * harmless: one-shots are dropped, loops wait as virtual voices and start when the context runs.
@@ -28,11 +29,22 @@
  * `duration`, `surface`, `snow`, ...). A handle: `setGain(g)`, `setVolume(g)`, `setRate(r)`, `set(key, value)`,
  * `setPosition(p)`, `stop(fade = 0.15)`, `.playing` (audible right now), `.alive`.
  *
+ * Recordings: a sound of the kind `sample` (recordings.js) plays a file of `public/data/sounds/` through a
+ * `SampleBank` (samples.js) given as `opts.samples`. Its `synth` is the synthesised sound of the same name in
+ * library.js: it plays when there is no bank, when the file is missing or fails, or when it is not there after
+ * `PATIENCE` seconds; a loop that began as synthesis cross-fades to the recording when that comes. Callers see no
+ * difference. `record(name, def)` lays a recording over a sound (or adds a sound that only exists as a recording).
+ *
+ * A SoundDef may stand in place of a name (`playAt(def, pos, o)`): voices.js makes one per spoken line. `o.part`
+ * `[start, seconds]` plays that piece of a recording instead of one of its cuts (one turn of a talk).
+ *
  * Levels: a sound's `level` is dB(A) at `ref` metres; 75 dB(A) (the kerb of Nevsky) is gain 1 (life.md §11.1).
  * A point source falls 6 dB per doubling of distance and loses its treble as `lp(20000 / (1 + d / 60))`
  * (life.md §11.4).
  */
 import { GROUPS, LIBRARY, ALIASES, DISPATCH } from './library.js';
+import { RECORDED } from './recordings.js';
+import { playCut } from './samples.js';
 import { Rng, Biquad, analyze, fillNoise, drift, seamless, len } from './dsp.js';
 import { makeImpulse, REVERB } from './reverb.js';
 import { renderSound } from './render.js';
@@ -40,8 +52,8 @@ import { seedFrom } from '../core/rng.js';
 
 /**
  * @typedef {Object} SoundDef
- * @property {'buffer'|'live'|'sequence'} kind
- * @property {string} group one of `ambience`, `traffic`, `nature`, `steps`, `bells`
+ * @property {'buffer'|'live'|'sequence'|'sample'} kind
+ * @property {string} group one of `speech`, `ambience`, `traffic`, `nature`, `steps`, `bells`
  * @property {number} level dB(A) at `ref` metres
  * @property {number} [cal] dB added to the output: a live sound whose raw output sits below the convention (beds
  *   about -13 dBFS RMS, one-shots about -6 dBFS peak) because its crest factor leaves no room
@@ -61,6 +73,15 @@ import { seedFrom } from '../core/rng.js';
  * @property {boolean} [doppler] loops: the pitch follows the radial speed
  * @property {number} [baseFreq] kind `buffer`: pitch of the rendering, Hz, for the `freq` option
  * @property {(inst: SoundInstance, env: Object, t: number) => void} [env] called twice a second with `ctx.env`
+ * @property {string} [file] kind `sample`: id of the file in the index of the recordings; its cuts are the variants
+ * @property {string[]} [files] kind `sample` with `create`: the files the factory takes from `kit.sample(id)`
+ * @property {[number, number]} [jitter] kind `sample`, one-shots: random change of the rate (0.04: +-4 %) and of the
+ *   level (dB, +-); default [0.03, 1.5]
+ * @property {number} [wide] kind `sample`, beds: 0..1, play the mono loop twice from different places, this far left
+ *   and right
+ * @property {number} [late] seconds a one-shot may come late while its sound is loaded or rendered (default 0.6)
+ * @property {SoundDef|null} [synth] kind `sample`: the synthesised sound that stands in for the recording
+ * @property {number} [prio] weight under the voice limit (default 1): speech is not cut off by footsteps
  * @property {string} [desc]
  */
 
@@ -78,6 +99,7 @@ import { seedFrom } from '../core/rng.js';
  * @property {(colour: 'white'|'pink'|'brown', stereo?: boolean) => AudioBuffer} noise a 4 s seamless noise loop
  * @property {() => AudioBuffer} control smoothed random values in [-1, 1] changing once a second at rate 1
  * @property {(name: string, variant?: number) => AudioBuffer|null} buffer the rendering of a `buffer` sound
+ * @property {(id: string) => import('./samples.js').Sample|null} sample a decoded recording
  * @property {() => number} random a seeded random number in [0, 1)
  */
 
@@ -87,7 +109,17 @@ const SPEED_OF_SOUND = 340;
 const MIX = 0.7;
 const SILENT = 1e-4;
 /** How much of each group goes to the reverb (times the place's wet level). */
-const SEND = { ambience: 0.25, traffic: 0.5, nature: 0.6, steps: 1, bells: 0.35 };
+const SEND = { speech: 0.6, ambience: 0.25, traffic: 0.5, nature: 0.6, steps: 1, bells: 0.35 };
+
+/**
+ * The groups against each other. The levels of the sounds are those of the real city (life.md §11), where a talk ten
+ * metres off drowns at the kerb of an avenue; here it is the talk one came for, so the traffic steps back a little.
+ */
+const BALANCE = { speech: 1.12, ambience: 0.84, traffic: 0.7, nature: 1.08, steps: 1, bells: 1 };
+/** What the mix gains in a place shut off from the street, dB. */
+const HUSH = 7;
+/** Groups that step back further while somebody speaks close by (`duck`). */
+const DUCKED = ['ambience', 'traffic'];
 
 /** Gain of a level in dB(A) (life.md §11.1: 75 dB is 1.0). */
 export function dbToGain(db) {
@@ -101,6 +133,13 @@ export function airCutoff(d) {
 
 /** Seconds a one-shot may come late while its buffer is rendered elsewhere. */
 const LATE = 0.6;
+/** Seconds to wait for a recording before the synthesised sound stands in for it. */
+const PATIENCE = 8;
+/** Cross-fade from the stand-in to the recording, seconds. */
+const SWAP = 1.2;
+const JITTER = [0.03, 1.5];
+/** What a recording takes over from the synthesised sound of its name. */
+const INHERIT = ['group', 'level', 'ref', 'loop', 'far', 'maxDistance', 'street', 'doppler', 'env', 'opts', 'baseFreq'];
 /** Rendered buffer data shared by every engine (and every context: AudioBuffers are context-free). */
 const DATA = new Map();
 
@@ -122,6 +161,20 @@ export function renderData(name, def, variant = 0) {
 function finite(v, fallback) {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
+
+/** Transfer curve of the last stage: straight up to 0.8, then bending to 0.98 (inputs beyond 1 stay there). */
+export function softClip(n = 2049) {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (2 * i) / (n - 1) - 1;
+    const a = Math.abs(x);
+    c[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.18 * Math.sin((Math.PI / 2) * ((a - 0.8) / 0.2)));
+  }
+  return c;
+}
+
+/** What a voice counts for when there are too many. */
+const weight = (h) => h.audibility * (h.def.prio || 1);
 
 /** No-op handle returned when nothing can play. */
 const DEAD = Object.freeze({
@@ -204,6 +257,7 @@ export class AudioEngine {
    * @param {(name: string, variant: number) => Promise<{channels: Float32Array[], sr: number}>} [opts.render] renders a
    *   buffer sound of the library elsewhere (a worker). A sound that is not there yet does not stall the frame: a loop
    *   begins when it has come, a one-shot is played up to `LATE` seconds late or not at all
+   * @param {import('./samples.js').SampleBank} [opts.samples] the recordings (absent: everything is synthesised)
    */
   constructor(opts = {}) {
     const g = globalThis;
@@ -214,6 +268,13 @@ export class AudioEngine {
     this._local = new Set();
     /** One-shots waiting for their buffers: [handle, audio time wanted]. */
     this._late = [];
+    /** @type {import('./samples.js').SampleBank|null} */
+    this.samples = opts.samples || null;
+    /** Voices of loops that gave way to their recording and are fading out. */
+    this._ghosts = [];
+    /** Name -> the variants of a recording heard last (half of them, see `_pick`). */
+    this._heard = new Map();
+    this._bankAt = -1;
     this.OAC = opts.OfflineAudioContext !== undefined ? opts.OfflineAudioContext : g.OfflineAudioContext || g.webkitOfflineAudioContext || null;
     /** @type {AudioContext|null} */
     this.ac = null;
@@ -227,6 +288,8 @@ export class AudioEngine {
     this.env = null;
     /** The space the listener is in (set by the ambience): reverb preset, wet level, muffling of the street. */
     this.place = { reverb: 'open', wet: 0, muffle: 0, snow: false };
+    /** Gain of the traffic and the beds while somebody speaks close by (1: nobody). */
+    this.ducking = 1;
     /** @type {Map<string, SoundDef>} */
     this.library = new Map();
     /** @type {Map<string, [string, Object]>} */
@@ -250,10 +313,12 @@ export class AudioEngine {
       noise: (c, st) => this._noiseBuffer(this.ac, c, st),
       control: () => this._controlBuffer(this.ac),
       buffer: (name, v = 0) => this._buffer(this.ac, name, v),
+      sample: (id) => (this.samples ? this.samples.get(id) : null),
       random: () => this.rng.next(),
     };
     for (const [name, def] of Object.entries(LIBRARY)) this.define(name, def);
-    for (const [name, [target, o]] of Object.entries(ALIASES)) this.alias(name, target, o);
+    if (this.samples) for (const [name, rec] of Object.entries(RECORDED)) if (!this.library.has(name)) this.record(name, rec);
+    for (const [name, [target, o]] of Object.entries(ALIASES)) if (!this.library.has(name)) this.alias(name, target, o);
     for (const [name, d] of Object.entries(DISPATCH)) this.dispatch.set(name, d);
   }
 
@@ -270,12 +335,28 @@ export class AudioEngine {
     if (typeof def === 'function') def = { kind: 'live', group: 'ambience', level: 60, ref: 1, ...extra, create: def };
     if (!def || typeof def !== 'object') throw new Error(`audio.define(${name}): bad definition`);
     if (!def.kind) def = { ...def, kind: def.recipe ? 'buffer' : def.score ? 'sequence' : 'live' };
+    // a sound another system brings gets the recording of its name as well, if there is one
+    if (this.samples && def.kind !== 'sample' && Object.hasOwn(RECORDED, name)) return this.record(name, RECORDED[name], def);
     if (!GROUPS.includes(def.group)) def = { ...def, group: 'ambience' };
     if (typeof def.level !== 'number') def = { ...def, level: 60 };
     this.library.set(name, def);
     for (const k of [...DATA.keys()]) if (k.startsWith(`${name}#`)) DATA.delete(k);
     for (const k of [...this._abuf.keys()]) if (k.startsWith(`${name}#`)) this._abuf.delete(k);
     return this;
+  }
+
+  /**
+   * Lay a recording over a sound: the sound of that name in the library stays behind it as `synth`, and what the
+   * recording does not say itself (group, level, reference distance, loop, ...) is taken from it.
+   * @param {string} name @param {Partial<SoundDef>} rec with `file`, or `files` and `create`
+   * @param {SoundDef|null} [synth] the synthesised sound, if it is not the one the library has under that name
+   */
+  record(name, rec, synth) {
+    const was = this.library.get(name);
+    if (synth === undefined) synth = was && was.kind === 'sample' ? was.synth : was || null;
+    const def = { kind: 'sample', synth };
+    if (synth) for (const k of INHERIT) if (synth[k] !== undefined) def[k] = synth[k];
+    return this.define(name, Object.assign(def, rec, { kind: 'sample', synth }));
   }
 
   /** Another name for a sound, with options merged under the caller's. */
@@ -286,7 +367,10 @@ export class AudioEngine {
 
   /** True when the name (or an alias of it) can be played. */
   has(name) {
-    return this.library.has(name) || this.aliases.has(name) || this.dispatch.has(name);
+    const def = this.library.get(name);
+    // a sound that is only a recording needs its file (or an index still on its way)
+    if (def && def.kind === 'sample' && !def.synth) return !!this.samples && (this.samples.pending > 0 || (def.files || [def.file]).every((id) => !/none|failed/.test(this.samples.state(id))));
+    return !!def || this.aliases.has(name) || this.dispatch.has(name);
   }
 
   /** Names of all sounds of the library (without aliases). */
@@ -299,6 +383,7 @@ export class AudioEngine {
    * @returns {{name: string, def: SoundDef, o: Object}|null}
    */
   resolve(name, o = {}) {
+    if (name && typeof name === 'object') return { name: name.name || 'custom', def: name, o };
     let level;
     for (let hop = 0; hop < 4; hop++) {
       const d = this.dispatch.get(name);
@@ -395,7 +480,7 @@ export class AudioEngine {
     if (this.ac && this._bus) {
       const t = this.ac.currentTime;
       this._ramp(this._master.gain, cfg.enabled ? cfg.master : 0, t, 0.05);
-      for (const k of GROUPS) this._ramp(this._bus[k].gain.gain, cfg.groups[k], t, 0.05);
+      for (const k of GROUPS) this._ramp(this._bus[k].gain.gain, this._groupGain(k), t, 0.05);
       this._applyPlace(0.1);
       if (!cfg.enabled) this.suspend();
       else if (this.ac.state === 'suspended' && this._wanted) this.resume();
@@ -410,17 +495,33 @@ export class AudioEngine {
     this._wanted = true;
     this._pre = ac.createGain();
     this._pre.gain.value = MIX;
+    // glue first: slow and gentle, a bus that passes presses the rest down a little and nothing pumps
+    // (browsers add a make-up gain by themselves, here about 6 dB: the city comes out at -17 to -21 LUFS)
+    const glue = ac.createDynamicsCompressor();
+    glue.threshold.value = -20;
+    glue.knee.value = 12;
+    glue.ratio.value = 2.5;
+    glue.attack.value = 0.02;
+    glue.release.value = 0.4;
+    // then the limiter, for bells, horns and the gun
     const lim = ac.createDynamicsCompressor();
-    lim.threshold.value = -8;
+    lim.threshold.value = -7;
     lim.knee.value = 4;
     lim.ratio.value = 16;
-    lim.attack.value = 0.003;
-    lim.release.value = 0.25;
+    lim.attack.value = 0.002;
+    lim.release.value = 0.2;
     this._master = ac.createGain();
     this._master.gain.value = this.config.enabled ? this.config.master : 0;
-    this._pre.connect(lim);
+    this._pre.connect(glue);
+    glue.connect(lim);
     lim.connect(this._master);
-    this._master.connect(ac.destination);
+    // what is quicker than the limiter is rounded off: nothing ever clips
+    if (typeof ac.createWaveShaper === 'function') {
+      this._out = ac.createWaveShaper();
+      this._out.curve = softClip();
+      this._master.connect(this._out);
+    } else this._out = this._master;
+    this._out.connect(ac.destination);
     // reverb: two convolvers, cross-faded when the place changes
     const verbIn = ac.createGain();
     const mk = () => {
@@ -436,7 +537,7 @@ export class AudioEngine {
     this._bus = {};
     for (const k of GROUPS) {
       const gain = ac.createGain();
-      gain.gain.value = this.config.groups[k];
+      gain.gain.value = this._groupGain(k);
       gain.connect(this._pre);
       const send = ac.createGain();
       send.gain.value = 0;
@@ -451,6 +552,29 @@ export class AudioEngine {
       this._bus[k] = { gain, send, street, streetLp: slp };
     }
     this._applyPlace(0.01);
+  }
+
+  _groupGain(k) {
+    return this.config.groups[k] * BALANCE[k] * (DUCKED.includes(k) ? this.ducking : 1);
+  }
+
+  /**
+   * Let the traffic and the beds step back for speech (or come again): a slow change of a few dB, as the ear itself
+   * does when one listens to somebody.
+   * @param {number} db 0..6
+   */
+  duck(db) {
+    const g = Math.pow(10, -Math.max(0, Math.min(6, db)) / 20);
+    if (Math.abs(g - this.ducking) < 0.02) return;
+    const down = g < this.ducking;
+    this.ducking = g;
+    if (!this._bus) return;
+    for (const k of DUCKED) this._ramp(this._bus[k].gain.gain, this._groupGain(k), this.ac.currentTime, down ? 0.25 : 0.8);
+  }
+
+  /** How loud the sounds of a group come out in the mix, relative to their levels. */
+  balance(group) {
+    return BALANCE[group] || 1;
   }
 
   _ramp(param, v, t, tau) {
@@ -489,6 +613,8 @@ export class AudioEngine {
       this._ramp(b.streetLp.frequency, 20000 * Math.pow(400 / 20000, pl.muffle), t, tau);
       this._ramp(b.street.gain, Math.pow(10, (-22 * pl.muffle) / 20), t, tau);
     }
+    // and the ear gets used to the quiet: within some seconds the small sounds of the yard come forward
+    this._ramp(this._pre.gain, MIX * Math.pow(10, (HUSH * pl.muffle) / 20), t, pl.muffle > 0.5 ? 2.5 : tau);
     if (wet > 0.001) this._wantReverb(pl.reverb, pl.snow);
   }
 
@@ -633,6 +759,8 @@ export class AudioEngine {
     const t = this.ac.currentTime;
     try {
       this._switchReverb();
+      if (this.samples) this.samples.update(t);
+      if (this._ghosts.length) this._sweep(t);
       if (t >= this._reselectAt) {
         this._reselect();
         this._reselectAt = t + 0.25;
@@ -651,9 +779,10 @@ export class AudioEngine {
         }
         if (h.spatial) this._spatial(h, dt, t);
         if (v.inst && typeof v.inst.tick === 'function') v.inst.tick(t + 0.3);
-        if (doEnv && h.def.env && v.inst) {
+        const envOf = v.synth ? h.def.synth.env : h.def.env;
+        if (doEnv && envOf && v.inst) {
           try {
-            h.def.env(v.inst, this.env, t);
+            envOf(v.inst, this.env, t);
           } catch {
             /* ignore */
           }
@@ -735,10 +864,10 @@ export class AudioEngine {
     for (const x of this.active) {
       if (!x.spatial || !x.voice || x.voice.dying) continue;
       n++;
-      if (!quiet || x.audibility < quiet.audibility) quiet = x;
+      if (!quiet || weight(x) < weight(quiet)) quiet = x;
     }
     if (n < this.config.voices) return true;
-    if (quiet && quiet.audibility < h.audibility * 0.7) {
+    if (quiet && weight(quiet) < weight(h) * 0.7) {
       this.counters.stolen++;
       if (quiet.loop) this._virtualize(quiet, 0.05);
       else this._stop(quiet, 0.05);
@@ -759,6 +888,10 @@ export class AudioEngine {
       }
       this._locate(h);
       h.audibility = this._audibility(h);
+      if (h.def.kind === 'sample' && h.voice && !h.voice.dying && this.samples) {
+        if (!h.voice.synth) this._touch(h.def);
+        else if (h.audibility > SILENT && this._recording(h.def, h.audibility) === 'ready') this._swap(h);
+      }
       if (!h.spatial) {
         if (!h.voice && h.audibility > SILENT * 2) this._realize(h, this.ac.currentTime, 0.3);
         else if (h.voice && !h.voice.dying && h.audibility <= SILENT) this._virtualize(h, 0.3);
@@ -766,7 +899,7 @@ export class AudioEngine {
       }
       spatial.push(h);
     }
-    spatial.sort((a, b) => b.audibility - a.audibility);
+    spatial.sort((a, b) => weight(b) - weight(a));
     const slots = Math.max(0, this.config.voices - oneShots);
     for (let i = 0; i < spatial.length; i++) {
       const h = spatial[i];
@@ -859,7 +992,7 @@ export class AudioEngine {
     const gainNode = ac.createGain();
     gainNode.gain.value = 0;
     let node = gainNode;
-    const v = { gain: gainNode, lp: null, pan: null, inst: null, g: 0, lpF: 20000, panV: 0, killAt: Infinity, dying: false };
+    const v = { gain: gainNode, lp: null, pan: null, inst: null, synth: false, g: 0, lpF: 20000, panV: 0, killAt: Infinity, dying: false };
     if (h.spatial) {
       v.lp = ac.createBiquadFilter();
       v.lp.type = 'lowpass';
@@ -878,6 +1011,7 @@ export class AudioEngine {
     v.out = node;
     try {
       const o = h.params.size ? { ...h.o, ...Object.fromEntries(h.params) } : h.o;
+      v.synth = def.kind === 'sample' && this._recording(def, h.audibility) !== 'ready';
       v.inst = this._instantiate(ac, h.name, def, { ...o, rate: h.rate * h.doppler, variant: h.variant }, gainNode, when);
     } catch (err) {
       try {
@@ -919,6 +1053,7 @@ export class AudioEngine {
     o = def.opts ? { ...def.opts, ...o } : o;
     if (def.kind === 'live') return def.create(ac, out, { ...o, when }, this._kitFor(ac));
     if (def.kind === 'sequence') return this._sequence(ac, def, o, out, when);
+    if (def.kind === 'sample') return this._sample(ac, name, def, o, out, when);
     // buffer
     const nv = def.variants || 1;
     const variant = this._variant(name, def, Number.isInteger(o.variant) ? ((o.variant % nv) + nv) % nv : Math.floor(this.rng.next() * nv));
@@ -948,6 +1083,94 @@ export class AudioEngine {
     };
   }
 
+  /** One of `n` variants, none of those heard last (half of them): a gull is not the gull of ten seconds ago. */
+  _pick(name, n) {
+    let last = this._heard.get(name);
+    // (longer than that: another file stands behind the name now)
+    if (!last || last.length > n >> 1) this._heard.set(name, (last = []));
+    let left = Math.floor(this.rng.next() * (n - last.length));
+    let k = 0;
+    while (last.includes(k) || left-- > 0) k++;
+    last.push(k);
+    if (last.length > n >> 1) last.shift();
+    return k;
+  }
+
+  /** A recording, or the synthesised sound while there is none. */
+  _sample(ac, name, def, o, out, when) {
+    if (this._recording(def, 1) !== 'ready') {
+      const S = def.synth;
+      if (!S) throw new Error(`sound "${name}" has no recording`);
+      // the level of the handle is that of the recording: bring the stand-in to its own
+      const db = S.level + (S.cal || 0) - def.level - (def.cal || 0);
+      if (Math.abs(db) > 0.1) {
+        const g = ac.createGain();
+        g.gain.value = Math.pow(10, db / 20);
+        g.connect(out);
+        out = g;
+      }
+      return this._instantiate(ac, name, S, o, out, when);
+    }
+    if (def.create) return def.create(ac, out, { ...o, when }, this._kitFor(ac));
+    const s = this.samples.get(def.file);
+    const n = s.cuts.length;
+    const k = Number.isInteger(o.variant) ? ((o.variant % n) + n) % n : this._pick(name, n);
+    const pitch = o.freq && def.baseFreq ? o.freq / def.baseFreq : 1;
+    const jit = def.jitter || JITTER;
+    const loop = !!def.loop;
+    const jr = loop ? 1 : 1 + jit[0] * (2 * this.rng.next() - 1);
+    const jg = loop ? 1 : Math.pow(10, (jit[1] * (2 * this.rng.next() - 1)) / 20);
+    const g = ac.createGain();
+    g.gain.value = s.gain * jg;
+    g.connect(out);
+    const rate = Math.max(0.05, finite(o.rate, 1)) * pitch * jr;
+    const srcs = [];
+    let duration = 0;
+    if (loop && def.wide && typeof ac.createStereoPanner === 'function') {
+      const at = this.rng.next();
+      for (const side of [-1, 1]) {
+        const p = ac.createStereoPanner();
+        p.pan.value = side * def.wide;
+        p.connect(g);
+        srcs.push(playCut(ac, s, k, p, { when, rate: rate * (1 + side * 0.012), loop, at: (at + (side > 0 ? 0.37 + 0.26 * this.rng.next() : 0)) % 1 }).src);
+      }
+    } else {
+      const c = playCut(ac, s, k, g, { when, rate, loop, at: this.rng.next() * 0.98, part: o.part });
+      srcs.push(c.src);
+      duration = c.length;
+    }
+    return {
+      duration,
+      stop: (t) => {
+        for (const src of srcs) {
+          try {
+            src.stop(t);
+          } catch {
+            /* already stopped */
+          }
+        }
+      },
+      setRate: (r, t) => {
+        for (const src of srcs) this._ramp(src.playbackRate, Math.max(0.05, r) * pitch * jr, t, 0.1);
+      },
+    };
+  }
+
+  /** One stroke of a sequence: the recording of the sound, or its rendering. */
+  _stroke(ac, name) {
+    const d = this.library.get(name);
+    if (!d) return null;
+    if (d.kind === 'sample' && !d.create && this._recording(d, 1) === 'ready') {
+      const s = this.samples.get(d.file);
+      const [at, length] = s.cuts[Math.floor(this.rng.next() * s.cuts.length)];
+      return { buffer: s.buffer, at, length, gain: s.gain, baseFreq: d.baseFreq };
+    }
+    const b = d.kind === 'sample' ? d.synth : d;
+    if (!b || b.kind !== 'buffer') return null;
+    const buffer = this._buffer(ac, name, this._variant(name, b, Math.floor(this.rng.next() * (b.variants || 1))));
+    return buffer && { buffer, at: 0, length: buffer.duration, gain: 1, baseFreq: b.baseFreq };
+  }
+
   /** A sequence voice: strokes of buffer sounds scheduled 0.3 s ahead (`tick`). */
   _sequence(ac, def, o, out, when) {
     const rng = new Rng(seedFrom('seq', o.seed ?? Math.floor(this.rng.next() * 1e9)));
@@ -958,9 +1181,8 @@ export class AudioEngine {
     const live = new Set();
     let tail = 0;
     for (const n of notes) {
-      const d = this.library.get(n[1]);
-      const b = d && d.kind === 'buffer' ? this._buffer(ac, n[1], 0) : null;
-      if (d) tail = Math.max(tail, n[0] + (b ? b.duration * ((d.baseFreq || n[2] || 1) / (n[2] || d.baseFreq || 1)) : 2));
+      const b = this._stroke(ac, n[1]);
+      if (b) tail = Math.max(tail, n[0] + b.length * ((b.baseFreq || n[2] || 1) / (n[2] || b.baseFreq || 1)));
     }
     const engine = this;
     let stopAt = Infinity;
@@ -972,18 +1194,16 @@ export class AudioEngine {
           const at = when + t - offset;
           if (at > until || at >= stopAt) break;
           i++;
-          const d = engine.library.get(name);
-          if (!d || d.kind !== 'buffer') continue;
-          const buf = engine._buffer(ac, name, engine._variant(name, d, Math.floor(engine.rng.next() * (d.variants || 1))));
-          if (!buf) continue;
+          const b = engine._stroke(ac, name);
+          if (!b) continue;
           const src = ac.createBufferSource();
-          src.buffer = buf;
-          src.playbackRate.value = freq && d.baseFreq ? freq / d.baseFreq : 1;
+          src.buffer = b.buffer;
+          src.playbackRate.value = freq && b.baseFreq ? freq / b.baseFreq : 1;
           const gn = ac.createGain();
-          gn.gain.value = finite(g, 1);
+          gn.gain.value = finite(g, 1) * b.gain;
           src.connect(gn);
           gn.connect(out);
-          src.start(Math.max(at, ac.currentTime));
+          src.start(Math.max(at, ac.currentTime), b.at, b.length);
           live.add(src);
           src.onended = () => {
             live.delete(src);
@@ -1044,6 +1264,35 @@ export class AudioEngine {
     v.killAt = t + fade + 0.1;
   }
 
+  /** The recording of a loop has come: fade its stand-in out under it. */
+  _swap(h) {
+    this._fadeOut(h, SWAP);
+    this._ghosts.push(h.voice);
+    h.voice = null;
+    this.active.delete(h);
+    this._realize(h, this.ac.currentTime, SWAP);
+  }
+
+  /** Disconnect the stand-ins that have faded out. */
+  _sweep(t) {
+    for (let i = this._ghosts.length - 1; i >= 0; i--) {
+      if (t < this._ghosts[i].killAt) continue;
+      this._cut(this._ghosts[i]);
+      this._ghosts.splice(i, 1);
+    }
+  }
+
+  _cut(v) {
+    for (const n of [v.gain, v.lp, v.pan]) {
+      if (!n) continue;
+      try {
+        n.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
   /** Disconnect a finished voice. */
   _release(h) {
     const v = h.voice;
@@ -1055,14 +1304,7 @@ export class AudioEngine {
     } catch {
       /* ignore */
     }
-    for (const n of [v.gain, v.lp, v.pan]) {
-      if (!n) continue;
-      try {
-        n.disconnect();
-      } catch {
-        /* ignore */
-      }
-    }
+    this._cut(v);
     if (!h.loop) h.alive = false;
     h._prevDist = -1;
   }
@@ -1075,8 +1317,45 @@ export class AudioEngine {
       noise: (c, st) => this._noiseBuffer(ac, c, st),
       control: () => this._controlBuffer(ac),
       buffer: (name, v = 0) => this._buffer(ac, name, v),
+      sample: this.kit.sample,
       random: () => this.rng.next(),
     };
+  }
+
+  /** The synthesised sound of a name (itself, or what stands behind its recording). */
+  _synth(name) {
+    const d = this.library.get(name);
+    return d && d.kind === 'sample' ? d.synth : d;
+  }
+
+  /**
+   * What there is of a recording: `ready` (every file of it decoded), `wait` (asked for, not long ago), `synth`
+   * (missing, failed or slow: the synthesised sound plays).
+   */
+  _recording(def, prio) {
+    const S = this.samples;
+    if (!S) return 'synth';
+    const files = def.files || (def._files || (def._files = [def.file]));
+    let state = 'ready';
+    for (const id of files) {
+      const st = S.state(id);
+      if (st === 'ready') continue;
+      if (st === 'none') {
+        // the index itself may still be on its way
+        if (this._bankAt < 0) this._bankAt = S.time;
+        if (!S.pending || S.time - this._bankAt > PATIENCE) return 'synth';
+        state = 'wait';
+        continue;
+      }
+      S.want(id, prio);
+      if (st === 'failed' || S.waited(id) > PATIENCE) state = 'synth';
+      else if (state === 'ready') state = 'wait';
+    }
+    return state;
+  }
+
+  _touch(def) {
+    for (const id of def.files || (def._files || (def._files = [def.file]))) this.samples.touch(id);
   }
 
   /** Is the data of a buffer sound here? If not, it is asked for. */
@@ -1084,7 +1363,7 @@ export class AudioEngine {
     const key = `${name}#${variant}`;
     if (!this._render || DATA.has(key) || this._local.has(key)) return true;
     // a sound another system defined is known only here
-    const own = this.library.get(name);
+    const own = this._synth(name);
     if (!own || !LIBRARY[name] || LIBRARY[name].recipe !== own.recipe) return true;
     if (!this._asked.has(key)) {
       this._asked.add(key);
@@ -1104,12 +1383,24 @@ export class AudioEngine {
 
   /** Can a sound start now: every buffer it is made of there in one variant at least? */
   _ready(h) {
-    const def = h.def;
+    let def = h.def;
+    if (def.kind === 'sample') {
+      const st = this._recording(def, h.audibility);
+      if (st !== 'synth') return st === 'ready';
+      def = def.synth;
+      if (!def) return false; // only a recording: silent without it
+    }
     if (!this._render || def.kind === 'live') return true;
     if (def.kind === 'buffer') return this._has(h.name, this._variant(h.name, def, 0));
     let all = true;
     for (const n of def.score(h.o, new Rng(1)) || []) {
-      const d = this.library.get(n[1]);
+      let d = this.library.get(n[1]);
+      if (d && d.kind === 'sample') {
+        const st = this._recording(d, h.audibility);
+        if (st === 'wait') all = false;
+        if (st !== 'synth') continue;
+        d = d.synth;
+      }
       if (d && d.kind === 'buffer' && !this._has(n[1], 0)) all = false;
     }
     return all;
@@ -1127,7 +1418,7 @@ export class AudioEngine {
     const t = this.ac.currentTime;
     for (let i = this._late.length - 1; i >= 0; i--) {
       const [h, when] = this._late[i];
-      const over = !h.alive || t > when + LATE;
+      const over = !h.alive || t > when + (h.def.late || LATE);
       if (!over && !this._ready(h)) continue;
       this._late.splice(i, 1);
       if (over) {
@@ -1145,7 +1436,7 @@ export class AudioEngine {
     const key = `${name}#${variant}`;
     let b = this._abuf.get(key);
     if (b) return b;
-    const def = this.library.get(name);
+    const def = this._synth(name);
     if (!def || !def.recipe) return null;
     const d = renderData(name, def, variant);
     b = ac.createBuffer(d.channels.length, d.channels[0].length, d.sr);
@@ -1203,6 +1494,11 @@ export class AudioEngine {
   warm(names) {
     for (const n of names) {
       const r = this.resolve(n, {});
+      if (r && r.def.kind === 'sample') {
+        // the recording; its stand-in is rendered only if it has to stand in
+        this._recording(r.def, 0);
+        continue;
+      }
       if (!r || r.def.kind !== 'buffer') continue;
       for (let v = 0; v < (r.def.variants || 1); v++) this._warm.push([r.name, v]);
     }
@@ -1221,13 +1517,17 @@ export class AudioEngine {
    * last, where is its spectral centroid. The level of the library is not applied (the raw sound at gain 1).
    * @param {string} name
    * @param {Object} [o] options of the sound, plus `seconds` (render length; default: the one-shot's duration
-   *   + 0.5 s, 4 s for loops) and `sampleRate` (default 44100)
+   *   + 0.5 s, 4 s for loops), `sampleRate` (default 44100), `synth` (true: the stand-in of a recording) and
+   *   `pcm` (true: the result carries the samples as `channels`)
    * @returns {Promise<(import('./dsp.js').SoundMetrics & {name: string})|null>} null without OfflineAudioContext
    */
   async measure(name, o = {}) {
     if (!this.OAC) return null;
     const r = this.resolve(name, o);
     if (!r) throw new Error(`no sound "${name}"`);
+    // a recording: give its files ten seconds to come
+    if (r.def.kind === 'sample') for (let k = 0; k < 100 && !o.synth && this._recording(r.def, 9) === 'wait'; k++) await new Promise((done) => setTimeout(done, 100));
+    if (o.synth && r.def.synth) r.def = r.def.synth;
     const sr = o.sampleRate || 44100;
     let seconds = o.seconds;
     if (!seconds) {
@@ -1245,7 +1545,7 @@ export class AudioEngine {
     const buf = await oac.startRendering();
     const chans = [];
     for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
-    return { name: r.name, ...analyze(chans, sr) };
+    return { name: r.name, ...analyze(chans, sr), ...(o.pcm ? { channels: chans, sr } : null) };
   }
 
   /* ---------------------------------------------------------------------------------------- misc */
@@ -1274,6 +1574,7 @@ export class AudioEngine {
       loops: this.loops.size,
       virtual,
       buffers: this._abuf.size,
+      samples: this.samples ? this.samples.stats() : null,
       place: { ...this.place },
       ...this.counters,
     };

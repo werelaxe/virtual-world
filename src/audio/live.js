@@ -73,14 +73,14 @@ export class Live {
 
 /* ------------------------------------------------------------------------------------------ helpers */
 
-function gain(ac, v, ...to) {
+export function gain(ac, v, ...to) {
   const g = ac.createGain();
   g.gain.value = v;
   for (const n of to) g.connect(n);
   return g;
 }
 
-function filt(ac, type, f, q = 0.707, to = null) {
+export function filt(ac, type, f, q = 0.707, to = null) {
   const b = ac.createBiquadFilter();
   b.type = type;
   b.frequency.value = f;
@@ -98,7 +98,7 @@ function osc(ac, type, f, to = null) {
 }
 
 /** A looping noise source of a colour (random start offset so that two instances never phase). */
-function noise(L, kit, colour, to, opts = {}) {
+export function noise(L, kit, colour, to, opts = {}) {
   const s = L.ac.createBufferSource();
   s.buffer = kit.noise(colour, !!opts.stereo);
   s.loop = true;
@@ -112,7 +112,7 @@ function noise(L, kit, colour, to, opts = {}) {
  * Slow random modulation of an AudioParam: `param += depth * drift`, where the drift changes about `hz` times a
  * second (a smoothed-noise control buffer played slowly).
  */
-function wobble(L, kit, param, hz, depth) {
+export function wobble(L, kit, param, hz, depth) {
   const s = L.ac.createBufferSource();
   s.buffer = kit.control();
   s.loop = true;
@@ -123,7 +123,7 @@ function wobble(L, kit, param, hz, depth) {
   return g;
 }
 
-function setp(param, v, t, tau = 0.08) {
+export function setp(param, v, t, tau = 0.08) {
   try {
     param.setTargetAtTime(v, t, tau);
   } catch {

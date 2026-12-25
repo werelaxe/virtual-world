@@ -5,8 +5,15 @@
  */
 export const CITY_SOUNDS = Object.freeze({
   spb: {
+    /** The city has its own spoken lines and stop names: `data/spb/voices/index.json`. */
+    voices: true,
     /** The noon gun on the Naryshkin Bastion of the Peter and Paul Fortress (life.md §11.5). */
     gun: { lat: 59.9488, lon: 30.317, y: 8 },
+    /** Where the buses of the city tours stand and call through a loudspeaker [E]; `near` as in the lines of the voices. */
+    touts: [
+      { lat: 59.9344, lon: 30.3334, near: ['gostiny-dvor'] },
+      { lat: 59.9307, lon: 30.3608, near: ['moskovsky-station'] },
+    ],
     /** The bell tower of the Peter and Paul Cathedral (carillon, quarter chimes, the hour). */
     chimes: { lat: 59.95035, lon: 30.3163, y: 75, landmark: 'peter-paul' },
     /**

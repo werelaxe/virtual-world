@@ -1,0 +1,32 @@
+{
+  "comment": "The persons of the lines. engine silero: a speaker of Silero v5 CIS base (MIT); engine piper: denis, dmitri (CC0). pitch, rate: factors on the speaker's own; shift: everything, formants too, moves up by this factor (a child, a lighter or heavier body); k: how much livelier than the model the melody goes; shake: trembling of an old voice.",
+  "persons": {
+    "Аня":          { "sex": "f", "age": 25, "spk": "ru_saida" },
+    "Катя":         { "sex": "f", "age": 28, "spk": "ru_ekaterina", "rate": 1.16 },
+    "Лена":         { "sex": "f", "age": 32, "spk": "ru_kermen" },
+    "Оля":          { "sex": "f", "age": 27, "spk": "ru_oksana", "rate": 1.24 },
+    "Маша":         { "sex": "f", "age": 20, "spk": "ru_zhadyra", "shift": 1.04, "rate": 1.05 },
+    "Нина":         { "sex": "f", "age": 48, "spk": "ru_zara", "pitch": 0.96, "rate": 1.05 },
+    "Вера":         { "sex": "f", "age": 40, "spk": "ru_vika", "rate": 1.15 },
+    "Тамара":       { "sex": "f", "age": 74, "spk": "ru_ramilia", "shift": 0.95, "shake": 0.03, "rate": 1.1 },
+    "Зинаида":      { "sex": "f", "age": 70, "spk": "ru_zinaida", "shift": 0.96, "rate": 0.95, "shake": 0.025 },
+    "Гидесса":      { "sex": "f", "age": 45, "spk": "ru_albina", "rate": 1.12 },
+    "Зазывалка":    { "sex": "f", "age": 35, "spk": "ru_aigul", "rate": 1.08 },
+    "Учительница":  { "sex": "f", "age": 50, "spk": "ru_alfia" },
+    "Диктор":       { "sex": "f", "age": 35, "spk": "ru_alfia", "pitch": 0.96, "k": 1.0 },
+    "ДикторМетро":  { "sex": "m", "age": 45, "spk": "ru_dmitriy", "k": 1.0, "rate": 1.05 },
+    "Саша":         { "sex": "m", "age": 21, "spk": "ru_marat", "shift": 1.04 },
+    "Гоша":         { "sex": "m", "age": 20, "spk": "ru_gamat", "rate": 1.12 },
+    "Костя":        { "sex": "m", "age": 27, "spk": "ru_eduard", "rate": 1.1 },
+    "Дима":         { "sex": "m", "age": 35, "spk": "ru_bogdan" },
+    "Паша":         { "sex": "m", "age": 24, "spk": "ru_roman", "shift": 1.03 },
+    "Олег":         { "sex": "m", "age": 42, "spk": "ru_alexandr" },
+    "Виктор":       { "sex": "m", "age": 50, "spk": "denis", "engine": "piper", "shift": 0.94 },
+    "Николай":      { "sex": "m", "age": 62, "spk": "ru_miyau", "shift": 0.98, "rate": 1.0 },
+    "Степан":       { "sex": "m", "age": 72, "spk": "ru_safarhuja", "shift": 0.97, "rate": 0.95, "shake": 0.02 },
+    "Гид":          { "sex": "m", "age": 40, "spk": "ru_eduard", "shift": 0.97, "rate": 1.04 },
+    "Зазывала":     { "sex": "m", "age": 30, "spk": "ru_igor", "rate": 1.2 },
+    "Миша":         { "sex": "c", "age": 6, "spk": "ru_alfia2", "shift": 1.15, "pitch": 1.3, "k": 1.5 },
+    "Соня":         { "sex": "c", "age": 7, "spk": "ru_ekaterina", "shift": 1.2, "pitch": 1.27, "k": 1.4, "rate": 1.08 }
+  }
+}

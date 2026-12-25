@@ -1,0 +1,370 @@
+# Lines with the places, words and habits of Saint Petersburg. Same format as lines-general.txt; besides:
+#   near=<id of public/data/spb/landmarks-info.json or a place>: say it only there      role=barker|guide|announcer|teacher
+#   fx=megaphone|amp|pa: the voice is already sent through that loudspeaker in the file (dry = none)
+# Facts of the guides: landmarks-info.json and docs/style/landmarks.md only. Hours of the bridges: docs/style/life.md 10.4.
+
+# ---------------------------------------------------------------- tourists and the way
+@ way-savior | street, canal | near=griboedov-north hours=9-1 mood=tourist pair=strangers
+Нина: Извин+ите, а как пройт+и к Сп+асу на Кров+и?
+Саша: По кан+алу пр+ямо, не промахнётесь.
+
+@ way-hermitage | street | near=morskaya-arch hours=9-20 mood=tourist pair=strangers
+Виктор: Подскаж+ите, Эрмит+аж — +это туд^+а?
+Аня: Да. Под +арку и ч+ерез пл+ощадь.
+
+@ way-isaac | street | near=nevsky-west,admiralty hours=9-22 mood=tourist pair=strangers
+Зинаида: Д+евушка, а до Иса+акия далек^+о?
+Катя: Мин+ут д+есять пешк+ом. Вон, к+упол в+идно.
+
+@ way-nevsky | street | near=nevsky hours=9-22 mood=tourist pair=strangers
+Олег: А Н+евский где?
+Тамара: Так вы на нём сто+ите, молод+ой челов+ек.
+
+@ way-metro | street | near=nevsky-west,palace-square hours=8-23 mood=tourist pair=strangers
+Дима: А метр+о где тут ближ+айшее?
+Вера: Адмиралт+ейская. На М+алой Морск+ой.
+
+@ way-summer-garden | street, embankment | near=field-of-mars,summer-garden,palace-embankment season=spring,summer,autumn hours=9-20 mood=tourist pair=strangers
+Лена: А в Л+етний сад как л+учше пройт+и?
+Николай: По н+абережной, до Фонт+анки.
+
+@ way-fortress | embankment, bridge | near=palace-embankment,trinity-bridge hours=9-20 mood=tourist pair=strangers
+Паша: А до кр+епости м+ожно пешк^+ом?
+Нина: М+ожно, ч+ерез Тр+оицкий мост. Т+олько там в+етер.
+
+@ tourist-plan | street, square | hours=9-14 mood=tourist
+Лена: Снач+ала Иса+акий, пот+ом Эрмит+аж.
+Дима: А по+есть?
+Лена: А по+есть — в+ечером.
+
+@ sphinxes | embankment | near=sphinxes mood=tourist
+Оля: А сф+инксы насто^+ящие?
+Паша: Насто+ящие. Из Ег+ипта привезл+и.
+
+@ column-stands | square | near=alexander-column mood=tourist
+Маша: Он+а что, пр+авда нич+ем не закрепл^+ена?
+Гоша: Нич+ем. Сто+ит под с+обственным в+есом.
+
+@ atlantes | street | near=atlantes mood=tourist
+Катя: Потр+и ем+у п+алец, на сч+астье.
+Саша: Как+ой?
+Катя: Больш+ой!
+
+@ chizhik | embankment, canal | near=chizhik-pyzhik hours=9-23 mood=joking
+Аня: Кид+ай мон+етку!
+Костя: М+имо.
+Аня: Дав+ай ещё одн+у!
+
+@ third-day-rain | street, embankment, cafe | weather=rain mood=tourist
+Нина: Мы тр+етий день здесь, и тр+етий день д+ождь.
+Виктор: Зат+о муз+еи посмотр+ели.
+
+@ beauty | embankment, square, canal | mood=delight kind=solo loud=quiet hours=8-4
+Вера: Г+осподи, красот+а-то как+ая.
+
+@ which-canal | canal | near=griboedov mood=tourist
+Лена: +Это М+ойка +или Фонт^+анка?
+Дима: +Это кан+ал Грибо+едова.
+
+@ which-river-moika | canal | near=moika mood=tourist
+Олег: Подожд+и, +это уж+е Фонт^+анка?
+Маша: Да нет, +это ещё М+ойка.
+
+@ queue-hermitage | queue, square | near=winter-palace hours=10-16 mood=tourist pair=strangers
+Виктор: +Это +очередь в Эрмит^+аж?
+Нина: Да.
+Виктор: А кон+ец где?
+Нина: Вон, за угл+ом.
+
+@ meet-singer | street | near=nevsky hours=10-22 kind=phone mood=friendly
+Маша: Встреч+аемся у д+ома З+ингера. <0.6> Ну где гл+обус, на угл+у!
+
+@ meet-gostiny | street | near=gostiny-dvor,gostiny-front hours=10-22 kind=phone mood=friendly
+Саша: Я у Гост+иного, под +арками. <0.6> С Н+евского, да.
+
+@ bookshop | street | season=autumn,winter near=singer hours=9-22 mood=friendly
+Маша: Зайдём погр^+еться?
+Гоша: В кн+ижный? Мы же отт+уда до в+ечера не в+ыйдем.
+
+@ horse | square, street | near=palace-square,bronze-horseman kind=child hours=10-22 mood=child
+Соня: Мам, смотр+и, лош+адка!
+Вера: В+ижу. Т+олько близк+о не подход+и.
+
+@ snake | square | near=bronze-horseman kind=child hours=9-22 mood=child
+Соня: Пап, а зач+ем там зме+я?
+Дима: Конь её т+опчет. В+идишь?
+
+@ griffins | canal, bridge | near=bank-bridge hours=9-23 mood=tourist
+Лена: Смотр+и, кр+ылья как+ие!
+Костя: +Это гриф+оны. Он+и банк охран+яли.
+
+@ field-lawn | park | near=field-of-mars season=summer weather=sun hours=11-22 mood=soft
+Оля: Дав+ай пр+ямо на трав+е посид+им.
+Паша: Дав+ай. Все же сид+ят.
+
+@ theatre-late | street | near=mariinsky hours=18-19 loud=raised mood=hurry
+Вера: Быстр+ее, в семь нач+ало!
+Николай: Усп+еем. Вон он, те+атр.
+
+# ---------------------------------------------------------------- bridges and white nights
+@ bridge-when | embankment, bridge, street | season=summer hours=22-1 mood=night days=100-320
+Аня: А Дворц+овый во ск+олько разв+одят?
+Костя: В час д+есять.
+Аня: Усп+еем.
+
+@ bridge-stuck | embankment, street | season=spring,summer,autumn hours=2-4 mood=night days=100-320
+Дима: Всё. Мост+ы развел+и.
+Оля: И что теп+ерь?
+Дима: Теп+ерь гул+яем до пят+и утр+а.
+
+@ bridge-rise | embankment, bridge | near=palace-bridge season=spring,summer,autumn hours=1-2 loud=raised mood=delight days=100-320
+Катя: Смотр+и, смотр+и, подним+ается!
+Саша: Сним+ай, сним+ай скор+ее!
+
+@ bridge-run | embankment, street | season=spring,summer,autumn hours=0.6-1 mood=hurry days=100-320
+Паша: Ч+ерез дв+адцать мин+ут развед+ут.
+Гоша: Тогд+а побеж+али!
+
+@ bridge-vasilievsky | embankment | near=palace-embankment,admiralty season=spring,summer,autumn hours=0-1 mood=hurry days=100-320
+Виктор: Нам на Вас+ильевский. Мост ещё не развел^+и?
+Аня: Нет, но вы поспеш+ите!
+
+@ bridge-winter | embankment, bridge | season=winter hours=9-23 mood=tourist
+Нина: А мост+ы сейч+ас разв^+одят?
+Олег: Нет, зим+ой не разв+одят. Т+олько с апр+еля.
+
+@ night-crowd | embankment | season=summer hours=1-2 mood=night days=145-205
+Лена: Втор+ой час н+очи, а нар+оду — как днём.
+Николай: Так б+елые н+очи.
+
+@ wn-read | embankment, park, street | season=summer hours=0.6-1.6 loud=quiet mood=soft days=145-200
+Оля: Час н+очи, а чит+ать м+ожно.
+Паша: Чит+ай, я посл+ушаю.
+
+@ wn-sleep | park, yard, stop | season=summer hours=8-20 mood=old days=145-205
+Тамара: Не мог+у я спать в +эти б+елые н+очи.
+Зинаида: А шт+оры на чт+о?
+
+@ wn-dawn | embankment, street | season=summer hours=23-3 mood=soft days=145-200
+Маша: +Это зак+ат +или уж+е рассв^+ет?
+Гоша: А тут не поймёшь.
+
+@ wn-strelka | embankment, street, bridge | near=neva season=summer hours=21-1 mood=soft days=140-215
+Катя: Дав+ай до Стр+елки дойдём?
+Саша: А пот+ом?
+Катя: А пот+ом обр+атно.
+
+@ salute | embankment, square, street | season=spring,summer hours=18-22 mood=festive days=129-129,147-147,163-163
+Маша: А сал+ют во ск+олько?
+Костя: В д+есять. Пойдём пор+аньше, а то не прот+олкнёмся.
+
+# ---------------------------------------------------------------- weather, river, habits
+@ five-minutes-weather | street, embankment, stop | mood=joking
+Николай: Не нр+авится пог+ода — подожд+и п+ять мин+ут.
+Виктор: Я уж+е тр+идцать лет жду.
+
+@ sunny-day | street, embankment, park | weather=sun season=autumn,winter,spring mood=joy
+Нина: С+олнечный день в Петерб+урге!
+Олег: Н+адо отм+етить.
+
+@ neva-ice | embankment | near=neva season=winter hours=9-20 mood=calm
+Костя: Смотр+и-ка! Нев+а-то вст+ала.
+Аня: Т+олько на лёд не ход+и.
+
+@ gulf-wind | embankment, bridge | season=autumn,winter,spring near=neva weather=wind loud=raised mood=grumble
+Вера: Ну и в+етер с зал+ива! Держ+и ш+апку!
+
+@ smelt | street, stop, embankment | season=spring hours=9-20 mood=old days=100-145
+Тамара: К+орюшкой п+ахнет.
+Зинаида: Зн+ачит, весн+а.
+
+@ fishermen | embankment, bridge | near=neva season=spring,summer,autumn hours=5-21 loud=quiet mood=calm pair=strangers
+Степан: Ну что, клюёт?
+Николай: Да так. С утр+а три шт+уки.
+
+@ icicles | street, yard | season=winter hours=8-20 kind=solo loud=raised mood=care
+Вера: Отойд+и от стен+ы! Сос+ульки!
+
+@ paradnaya | street, yard | hours=9-23 mood=friendly
+Паша: А пар+адная как+ая?
+Лена: Втор+ая. Код на двер+и.
+
+@ porebrik | yard | hours=8-22 loud=raised kind=solo mood=work
+Олег: Дав+ай, дав+ай, дав+ай, ещё ч+уть-_чуть. <0.4> Стоп! Пор+ебрик!
+
+@ shaverma | street, stop | hours=12-3 mood=student
+Гоша: Пойдём шав+ерму возьмём?
+Маша: Оп^+ять?
+Гоша: Не оп+ять, а сн+ова.
+
+@ pyshki | street | hours=9-20 kind=child mood=child
+Соня: Пап, а пойдём за п^+ышками?
+Дима: Пойдём. Т+олько чур, не пр+ыгать пот+ом.
+
+@ yard-echo | yard | hours=10-23 mood=soft
+Маша: Сл+ышишь, как+ое +эхо?
+Гоша: Аг+а. Как в кол+одце.
+
+@ noon-gun | street, square, embankment | near=noon-gun hours=12-12 mood=old role=noon
+Зинаида: Ой, г+осподи!
+Тамара: П+олдень. П+ушка.
+
+@ nevsky-crowd | street | near=konyushennaya hours=12-22 mood=grumble
+Катя: Дав+ай по Кон+юшенной, тут не протолкн+уться.
+Саша: Дав+ай.
+
+@ bridge-count | canal, bridge | hours=10-3 season=spring,summer,autumn mood=joking
+Паша: +Это как+ой уж+е мост?
+Оля: Я сб+илась на восьм+ом.
+
+@ roof-view | embankment, bridge | near=neva weather=sun hours=20-23 season=summer mood=soft
+Лена: Смотр+и, шпиль г+орит.
+Дима: +Это с+олнце на нём.
+
+# ---------------------------------------------------------------- barkers at the piers and corners
+@ barker-rivers | pier, bridge, street | role=barker fx=megaphone loud=shout season=spring,summer,autumn hours=10-22 near=nevsky-bridges,pier
+Зазывала: Экск+урсии по р+екам и кан+алам! <0.2> Отправл+ение ч+ерез д+есять мин+ут!
+
+@ barker-invite | pier, bridge, street | role=barker fx=megaphone loud=shout season=spring,summer,autumn hours=10-22 near=nevsky-bridges,pier
+Зазывалка: Приглаш+аем на прог+улку по р+екам и кан+алам Санкт-Петерб+урга!
+
+@ barker-seats | pier, bridge | role=barker fx=megaphone loud=shout season=spring,summer,autumn hours=10-21 near=nevsky-bridges,pier
+Зазывала: Фонт+анка, М+ойка, Нев+а! <0.2> Есть своб+одные мест+а! Проход+им, проход+им!
+
+@ barker-night | pier, bridge, embankment | role=barker fx=megaphone loud=shout season=spring,summer,autumn hours=20-24 near=nevsky-bridges,pier
+Зазывалка: Ночн+ая прог+улка под разводн+ыми мост+ами! <0.2> Бил+еты здесь, у прич+ала!
+
+@ barker-blankets | pier, bridge | role=barker fx=megaphone loud=shout season=spring,autumn hours=10-21 near=nevsky-bridges,pier
+Зазывала: Пл+еды на борт+у, экскурсов+од на борт+у! <0.2> Ближ+айший рейс ч+ерез п+ять мин+ут!
+
+@ barker-last | pier | role=barker fx=megaphone loud=shout season=spring,summer,autumn hours=11-22 near=pier
+Зазывалка: Отправл+яемся! <0.2> Посл+едние два м+еста! Кто на теплох+од?
+
+@ barker-bus | street, square | role=barker fx=megaphone loud=shout hours=9-13.5 near=gostiny-dvor,palace-square,moskovsky-station
+Зазывалка: Авт+обусная экск+урсия по г+ороду! <0.2> Отправл+ение в п+олдень и в два час+а!
+
+@ barker-bus-winter | street, square | role=barker fx=megaphone loud=shout season=winter hours=9-18 near=gostiny-dvor,palace-square,moskovsky-station
+Зазывала: Обз+орная экск+урсия! <0.2> В авт+обусе тепл+о! Заход+им, гр+еемся!
+
+@ barker-walk | pier, bridge, street | role=barker loud=raised season=spring,summer,autumn hours=11-22 near=nevsky-bridges,pier
+Зазывала: Молод+ые л+юди, на к+атере прок+атимся? <0.3> Час — и весь г+ород!
+
+# ---------------------------------------------------------------- guides with a group
+@ guide-column | square | role=guide near=alexander-column loud=raised hours=10-19
+Гид: Посмотр+ите на кол+онну. С+орок семь с полов+иной м+етров. <0.3> И он+а нич+ем не закреплен+а! Сто+ит т+олько под с+обственной т+яжестью.
+
+@ guide-winter-palace | square | role=guide near=winter-palace loud=raised hours=10-19
+Гидесса: П+еред н+ами З+имний двор+ец, архит+ектор Растр+елли. <0.3> На кр+ыше — б+ольше полут+ора с+отен ст+атуй и ваз.
+
+@ guide-staff-arch | square | role=guide near=general-staff loud=raised hours=10-19
+Гид: Обрат+ите вним+ание на +арку. Карл Р+осси соедин+ил ей два к+орпуса Гл+авного шт+аба. <0.3> А наверх+у — колесн+ица Сл+авы.
+
+@ guide-cornice | square | role=guide near=winter-palace loud=raised hours=10-19
+Гидесса: В+ыше З+имнего дворц+а стр+оить б+ыло нельз+я. <0.3> По+этому г+ород так+ой р+овный.
+
+@ guide-isaac-height | square | role=guide near=isaac loud=raised hours=10-19
+Гидесса: Иса+акиевский соб+ор стр+оили с+орок лет. <0.3> Высот+а — сто од+ин с полов+иной метр.
+
+@ guide-isaac-columns | square | role=guide near=isaac loud=raised hours=10-19
+Гид: К+аждая кол+онна — ц+ельный кус+ок гран+ита. <0.3> И в+есит он+а б+ольше ста тонн.
+
+@ guide-horseman-name | square | role=guide near=bronze-horseman loud=raised hours=10-19
+Гид: М+едным вс+адника назв+ал П+ушкин. <0.3> А на с+амом д+еле он бр+онзовый.
+
+@ guide-horseman-stone | square | role=guide near=bronze-horseman loud=raised hours=10-19
+Гидесса: Под конём — Гром-к+амень. <0.3> +Эту гран+итную скал+у привезл+и из Л+ахты.
+
+@ guide-kazan-columns | square, street | role=guide near=kazan loud=raised hours=10-19
+Гидесса: В колонн+аде девян+осто шесть кол+онн. <0.3> Он+а напомин+ает о соб+оре Свят+ого Петр+а в Р+име.
+
+@ guide-kazan-kutuzov | square, street | role=guide near=kazan loud=raised hours=10-19
+Гид: В соб+оре похор+онен Кут+узов. <0.3> А п+амятник ем+у — вот он, п+еред колонн+адой.
+
+@ guide-savior | canal, square | role=guide near=savior-on-blood loud=raised hours=10-19
+Гид: Храм сто+ит на том с+амом м+есте, где б+ыл см+ертельно р+анен Алекс+андр Втор+ой.
+
+@ guide-savior-mosaic | canal, square | role=guide near=savior-on-blood loud=raised hours=10-19
+Гидесса: Внутр+и моз+аикой покр+ыто б+ольше сем+и т+ысяч квадр+атных м+етров.
+
+@ guide-peter-paul | square, park | role=guide near=peter-paul loud=raised hours=10-18
+Гид: Шпиль Петроп+авловского соб+ора — сто дв+адцать два с полов+иной м+етра. <0.3> Наверх+у — +ангел.
+
+@ guide-umbrella | street, square, embankment | role=guide loud=raised hours=10-19
+Гидесса: Гр+уппа, не отстаём! <0.3> Идём за кр+асным зонт+иком!
+
+@ guide-count | street, square | role=guide loud=raised hours=10-19
+Гид: Все собр+ались? <0.4> Так. Одног+о не хват+ает.
+
+@ guide-gather | square | role=guide loud=raised hours=10-19 near=alexander-column,isaac,kazan
+Гидесса: Встреч+аемся здесь ч+ерез полчас+а. <0.3> У кол+онны! Не потер+яйтесь!
+
+@ teacher-pairs | street, square, crossing | role=teacher kind=solo loud=shout season=autumn,winter,spring hours=10-15 mood=school
+Учительница: Д+ети, вст+али пар+ами! <0.4> Не толк+аемся!
+
+@ teacher-crossing | crossing | role=teacher kind=solo loud=raised season=autumn,winter,spring hours=10-15 mood=school
+Учительница: Сто+им. Ждём зелёный. <0.4> Пошл+и!
+
+# ---------------------------------------------------------------- the guide's loudspeaker on a canal boat
+@ boat-heads | boat | role=guide fx=amp near=bridge-ahead season=spring,summer,autumn hours=10-23
+Гид: Проход+им под мост+ом. <0.3> Пож+алуйста, не встав+айте!
+
+@ boat-welcome | boat | role=guide fx=amp near=pier season=spring,summer,autumn hours=10-23
+Гидесса: Добр+о пож+аловать на борт! <0.3> Пл+еды леж+ат под сид+еньями.
+
+@ boat-castle | boat | role=guide fx=amp near=mikhailovsky-castle season=spring,summer,autumn hours=10-23
+Гидесса: П+еред н+ами Мих+айловский з+амок. <0.3> П+авел П+ервый пр+ожил в нём всег+о с+орок дней.
+
+@ boat-anichkov | boat | role=guide fx=amp near=anichkov-bridge season=spring,summer,autumn hours=10-23
+Гид: Впер+еди Ан+ичков мост. <0.3> Чет+ыре гр+уппы Кл+одта: челов+ек шаг за ш+агом покор+яет д+икого кон+я.
+
+@ boat-neva | boat | role=guide fx=amp near=neva-ahead season=spring,summer,autumn hours=10-23
+Гидесса: Выход+им в Нев+у! <0.3> Придерж+ите шл+япы и телеф+оны!
+
+@ boat-fortress | boat | role=guide fx=amp near=peter-paul-fortress season=spring,summer,autumn hours=10-23
+Гид: П+еред н+ами Петроп+авловская кр+епость. <0.3> Шпиль соб+ора — сто дв+адцать два с полов+иной м+етра.
+
+@ boat-holland | boat | role=guide fx=amp near=new-holland season=spring,summer,autumn hours=10-23
+Гид: +Это Н+овая Голл+андия. Рукотв+орный +остров, где флот хран+ил кораб+ельный лес.
+
+@ boat-winter-canal | boat | role=guide fx=amp near=winter-canal season=spring,summer,autumn hours=10-23
+Гидесса: З+имняя кан+авка. <0.3> Од+ин из с+амых романт+ичных в+идов г+орода.
+
+@ boat-bridge-palace | boat, embankment | role=guide fx=amp near=palace-bridge season=spring,summer,autumn hours=0-2
+Гид: Вним+ание на мост! <0.3> Сейч+ас кр+ылья пойд+ут вверх!
+
+# ---------------------------------------------------------------- trams, trolleybuses, buses, metro
+@ pa-doors | transit | role=announcer fx=pa hours=5-1
+Диктор: Остор+ожно, дв+ери закрыв+аются.
+
+@ pa-next | transit | role=announcer fx=pa hours=5-1 join=stop
+Диктор: Сл+едующая остан+овка —
+
+@ pa-stop | transit | role=announcer fx=pa hours=5-1 join=stop
+Диктор: Остан+овка —
+
+@ pa-final | transit | role=announcer fx=pa hours=5-1
+Диктор: Кон+ечная. <0.2> Пр+осьба освобод+ить сал+он.
+
+@ pa-seats | transit | role=announcer fx=pa hours=5-1
+Диктор: Уваж+аемые пассаж+иры! <0.2> Уступ+айте мест+а пожил+ым л+юдям и пассаж+ирам с детьм+и.
+
+@ pa-things | transit | role=announcer fx=pa hours=5-1
+Диктор: Уваж+аемые пассаж+иры! <0.2> Не забыв+айте сво+и в+ещи.
+
+@ pa-ticket | transit | role=announcer fx=pa hours=5-1
+Диктор: Не заб+удьте оплат+ить про+езд.
+
+@ metro-doors-gostiny | platform | role=announcer fx=hall hours=6-24 near=metro
+ДикторМетро: Остор+ожно, дв+ери закрыв+аются. <0.3> Сл+едующая ст+анция — Гост+иный двор.
+
+@ metro-doors-nevsky | platform | role=announcer fx=hall hours=6-24 near=metro
+ДикторМетро: Остор+ожно, дв+ери закрыв+аются. <0.3> Сл+едующая ст+анция — Н+евский просп+ект.
+
+@ metro-escalator | metro | role=announcer fx=hall hours=6-24 near=metro
+ДикторМетро: Не бег+ите по эскал+атору. <0.3> Держ+итесь за п+оручень.
+
+@ metro-things | metro | role=announcer fx=hall hours=6-24 near=metro
+ДикторМетро: Уваж+аемые пассаж+иры! <0.3> Не оставл+яйте в+ещи без присм+отра.
+
+@ metro-close | metro | role=announcer fx=hall hours=23-1 near=metro
+ДикторМетро: Уваж+аемые пассаж+иры! <0.3> Ст+анция закрыв+ается на вход.
