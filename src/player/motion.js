@@ -20,6 +20,7 @@
  */
 import { Vector3 } from 'three';
 import { clamp } from '../core/geo.js';
+import { sidestep } from './unstuck.js';
 
 /** m/s^2: a little stronger than real for a crisp jump. */
 export const GRAVITY = 14;
@@ -84,6 +85,7 @@ const _probe = new Vector3();
  * @property {boolean} flyCollide
  * @property {number} flyRate 1/s, how fast the flight velocity follows the wish (inertia)
  * @property {number} flyBoost speed factor of `run` in flight
+ * @property {boolean} [sidestep] step round a post or a corner straight ahead (unstuck.js)
  */
 
 /** @returns {Intent} */
@@ -99,6 +101,7 @@ export const DEFAULT_PARAMS = Object.freeze({
   flyCollide: true,
   flyRate: 4,
   flyBoost: 3,
+  sidestep: true,
 });
 
 export class Motion {
@@ -130,6 +133,9 @@ export class Motion {
     this.climb = null;
     /** Seconds spent waiting in the air for the ground to load. */
     this.waiting = 0;
+    /** Seconds of pushing against something, and the side (-1, 1) of the step round it (unstuck.js). */
+    this.stalled = 0;
+    this.side = 0;
     /** Smoothed height of the feet for the camera (steps move the feet at once, the eye follows). */
     this.smoothY = null;
     /** Kind of surface under the feet (`SurfaceInfo.material`), for footsteps. */
@@ -396,6 +402,7 @@ export class Motion {
     const reach = this._reach(prevY);
     _from.copy(pos);
     this._moveHorizontal(dt, prevY, reach);
+    if (params.sidestep && p.grounded && !this.swimming && !this.inWater) sidestep(this, dt, _from.x, _from.z, tx, tz);
 
     // ---- vertical
     this._vertical(dt, prevY, intent);

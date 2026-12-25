@@ -166,7 +166,7 @@ describe('barriers: layout', () => {
     expect(res.segs.length).toBe(0);
   });
 
-  it('opens a gate in a garden railing and closes it with leaves in a yard', () => {
+  it('opens a gate in a garden railing and on a footpath, and closes that of a drive with leaves', () => {
     const fence = { k: 'fence', h: 1.8, pl: [10000, 5000, 12000, 5000] };
     const gate = { k: 'gate', x: 11000, y: 5000, d: 0, w: 3 };
     const garden = placeBarriers({ barriers: [fence], props: [gate], areas: [{ k: 'park', p: [square(90, 30, 130, 49.9)] }], buildings: [] }, { i: 0, j: 0, tileSize: T });
@@ -187,11 +187,17 @@ describe('barriers: layout', () => {
     expect(walk(garden.segs, [110, -47], [110, -53])).toBe(true);
     expect(walk(garden.segs, [104, -47], [104, -53])).toBe(false);
 
-    const yardRes = placeBarriers({ barriers: [{ ...fence, t: 'bars' }], props: [gate] }, { i: 0, j: 0, tileSize: T });
+    const yardRes = placeBarriers({ barriers: [{ ...fence, t: 'bars' }], props: [{ ...gate, w: 4 }] }, { i: 0, j: 0, tileSize: T });
     const y = records(yardRes);
     const leaves = y.filter((r) => r.id === 'bars' && r.x > 108.4 && r.x < 111.5);
     expect(leaves.length).toBeGreaterThan(0);
     expect(walk(yardRes.segs, [110, -47], [110, -53])).toBe(false);
+    const wicket = placeBarriers({ barriers: [{ ...fence, t: 'bars' }], props: [{ ...gate, w: 1.6 }] }, { i: 0, j: 0, tileSize: T });
+    expect(walk(wicket.segs, [110, -47], [110, -53])).toBe(true);
+    // a mapped footpath without a gate gets an opening
+    const way = placeBarriers({ barriers: [{ ...fence, t: 'bars' }], ways: [{ k: 'footway', w: 2, pl: [11000, 4000, 11000, 6000] }] }, { i: 0, j: 0, tileSize: T });
+    expect(walk(way.segs, [110, -47], [110, -53])).toBe(true);
+    expect(walk(way.segs, [104, -47], [104, -53])).toBe(false);
   });
 
   it('keeps walls to their mapped height and puts piers between pairs of bays', () => {

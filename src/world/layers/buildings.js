@@ -35,6 +35,8 @@ import { SHOP_UNIFORMS, shopHour } from '../facade/hours.js';
 import { MidBatches } from '../facade/midBatch.js';
 import { needlessIn, trackCascades } from '../facade/shadowCull.js';
 
+/** The eyes the relief is kept round: the player's while the camera flies to him (opening.js), else the camera's. */
+const eyeOf = (ctx) => (ctx.world && ctx.world.viewFocus ? ctx.world.viewFocus.position : ctx.camera.position);
 const NONE = 0;
 const LOADING = 1;
 const SHOWN = 2;
@@ -713,7 +715,7 @@ export function buildingsLayer(ctx, tiles) {
       applyGroups(st);
       // A tile that appears next to the camera comes with its relief: no swap in front of the player.
       const dist = ctx.settings.get('facade.reliefDistance');
-      const cam = ctx.camera.position;
+      const cam = eyeOf(ctx);
       const wanted = [];
       for (let c = 0; c < 4; c++) if (distanceTo(st, c, cam) < dist) wanted.push(c);
       if (wanted.length) {
@@ -737,7 +739,7 @@ export function buildingsLayer(ctx, tiles) {
       if (!live.size) return;
       const dist = ctx.settings.get('facade.reliefDistance');
       const keep = dist > 0 ? dist * 1.15 + 15 : 0;
-      const cam = ctx.camera.position;
+      const cam = eyeOf(ctx);
       const shadows = !!ctx.settings.get('facade.reliefShadows');
       for (const st of live) {
         if (!st.group.parent) continue; // built, not on screen yet

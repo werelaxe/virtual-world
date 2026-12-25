@@ -28,6 +28,7 @@ const CSS = /* css */ `
   border: 1.5px solid rgba(244, 240, 230, 0.32); background: rgba(16, 20, 36, 0.5); color: inherit; padding: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 1px 8px rgba(0, 0, 0, 0.35); }
 .vtp-pad [data-b='fly'], .vtp-pad [data-b='jump'], .vtp-pad [data-b='down'] { grid-column: 2; }
+.vtp-pad [data-b='leave'] { grid-column: 2; }
 .vtp-pad [data-b='run'] { grid-column: 1; }
 .vtp-btn svg { width: 42%; height: 42%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .vtp-btn span { font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
@@ -46,6 +47,8 @@ const ICONS = {
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   run: '<path d="M13 4.5a1.5 1.5 0 1 0 0.01 0"/><path d="M9 21l3-6 3 2v5M7 12l3-4 4 1 3 4M12 15l-1-6"/>',
   fly: '<path d="M2 14c4-1 7-4 10-9 3 5 6 8 10 9-4 0-7 1-10 4-3-3-6-4-10-4z"/>',
+  bell: '<path d="M6 17a6 6 0 0 1 12 0zM4 17h16M12 11V8M10 20h4"/>',
+  leave: '<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',
   minus: '<path d="M6 12h12"/>',
   plus: '<path d="M6 12h12M12 6v12"/>',
 };
@@ -81,7 +84,7 @@ export class TouchControls {
     this._fingers = new Map();
     this._stick = null; // { id, ox, oy, x, y }
     this._look = { dx: 0, dy: 0 };
-    this._edges = { jump: false, fly: false, run: false, speed: 0 };
+    this._edges = { jump: false, fly: false, run: false, leave: false, speed: 0 };
     this._held = { jump: false, down: false };
     this._mode = '';
     this._listeners = [];
@@ -207,6 +210,7 @@ export class TouchControls {
         <button class="vtp-btn" data-b="fly" aria-label="Полёт">${svg('fly')}<span>Полёт</span></button>
         <button class="vtp-btn" data-b="run" aria-label="Бег">${svg('run')}<span>Бег</span></button>
         <button class="vtp-btn" data-b="jump" aria-label="Прыжок">${svg('jump')}<span>Прыжок</span></button>
+        <button class="vtp-btn" data-b="leave" aria-label="Сойти" hidden>${svg('leave')}<span>Сойти</span></button>
         <button class="vtp-btn" data-b="down" aria-label="Вниз" hidden>${svg('down')}<span>Вниз</span></button>
       </div>`;
     // the HUD and menus of the interface go on top: this layer is the first child of the root
@@ -235,6 +239,7 @@ export class TouchControls {
       } else if (name === 'down') this._held.down = true;
       else if (name === 'run') this._edges.run = true;
       else if (name === 'fly') this._edges.fly = true;
+      else if (name === 'leave') this._edges.leave = true;
       else if (name === 'slower') this._edges.speed += 2;
       else if (name === 'faster') this._edges.speed -= 2;
     };
@@ -276,15 +281,20 @@ export class TouchControls {
   /**
    * Reflect the controller's state on the buttons.
    * @param {'walk'|'fly'} mode @param {boolean} running @param {number} flySpeed m/s
+   * @param {boolean} [riding] on a scooter: the jump button rings the bell, one more gets off
    */
-  sync(mode, running, flySpeed) {
+  sync(mode, running, flySpeed, riding = false) {
     if (!this.el || !this.layout) return;
     const fly = mode === 'fly';
-    if (mode !== this._mode) {
-      this._mode = mode;
+    const state = riding && !fly ? 'ride' : mode;
+    if (state !== this._mode) {
+      this._mode = state;
       const j = this.$btn.jump;
-      j.innerHTML = fly ? `${svg('up')}<span>Вверх</span>` : `${svg('jump')}<span>Прыжок</span>`;
-      j.setAttribute('aria-label', fly ? 'Вверх' : 'Прыжок');
+      const [icon, word] = fly ? ['up', 'Вверх'] : state === 'ride' ? ['bell', 'Звонок'] : ['jump', 'Прыжок'];
+      j.innerHTML = `${svg(icon)}<span>${word}</span>`;
+      j.setAttribute('aria-label', word);
+      this.$btn.leave.hidden = state !== 'ride';
+      this.$btn.run.hidden = this.$btn.fly.hidden = state === 'ride';
       this.$btn.down.hidden = !fly;
       this.$speed.hidden = !fly;
       this.$btn.fly.classList.toggle('vtp-active', fly);
@@ -332,10 +342,11 @@ export class TouchControls {
       if (this._held.down) f.up -= 1;
       if (this._edges.fly) f.fly = true;
       if (this._edges.run) f.runToggle = true;
+      if (this._edges.leave) f.leave = true;
       f.speedSteps += this._edges.speed;
     }
     this._look.dx = this._look.dy = 0;
-    this._edges.jump = this._edges.fly = this._edges.run = false;
+    this._edges.jump = this._edges.fly = this._edges.run = this._edges.leave = false;
     this._edges.speed = 0;
   }
 

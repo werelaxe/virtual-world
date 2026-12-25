@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MAT, MAT_COUNT, GROUND_MATERIALS, materialName, roadMat, areaMat, wayTier, dominantAngle, angleByte } from '../src/world/roads/surfaces.js';
 import { difference, intersection, union, bufferLines, bufferPolygons } from '../src/world/roads/clipping.js';
 import { buildTerrain, groundTriangles, kerbLines, GROUND_KIND } from '../src/world/geom/terrain.js';
-import { buildStreet, DECAL, GAUGE, cumulative, slicePolyline, pointAt, offsetPolyline, trackNeighbours } from '../src/world/roads/street.js';
+import { buildStreet, DECAL, GAUGE, WALL_DIRT, cumulative, slicePolyline, pointAt, offsetPolyline, trackNeighbours } from '../src/world/roads/street.js';
 import { classify } from '../src/world/geom/grid.js';
 import { QueryStore } from '../src/world/query.js';
 import { Ground } from '../src/world/ground.js';
@@ -885,5 +885,54 @@ describe('kerb stones, inlets at the crossings, worn lawn edges', () => {
     // 14 m before the zebra (6 m wide crossing at e = 90) on both sides: base towards the driver, apex 4 m on
     const xs = [...new Set(red.map((p) => Math.round(p[0])))].sort((a, b) => a - b);
     expect(xs).toEqual([73, 77, 103, 107]);
+  });
+
+  /** The strips of dirt at the foot of the walls: corners of each triangle in plan metres. */
+  const grime = (buildings, parts, density = 1) => {
+    const t = { ...streetTile(), buildings, parts };
+    const { mesh: m } = buildStreet(t, { i: 0, j: 0, ...CITY, density });
+    const g = m.attributes;
+    const tris = [];
+    for (let k = 0; k < m.index.length; k += 3) {
+      const v = m.index[k];
+      if (g.aGround[v * 4] !== DECAL.DIRT || g.aGround[v * 4 + 1] !== 0) continue;
+      tris.push([0, 1, 2].map((q) => [g.position[m.index[k + q] * 3], -g.position[m.index[k + q] * 3 + 2]]));
+    }
+    return tris;
+  };
+  const area = (tris) => tris.reduce((sum, [a, b, c]) => sum + ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2, 0);
+  // 10 x 20 m, clear of the streets
+  const HOUSE = [2000, 2000, 3000, 2000, 3000, 4000, 2000, 4000];
+
+  it('lays dirt along the open walls of a house, outside it and face up', () => {
+    const tris = grime([{ id: 7, k: 'house', p: [HOUSE] }]);
+    for (const t of tris) {
+      expect(area([t])).toBeGreaterThan(0);
+      const x = (t[0][0] + t[1][0] + t[2][0]) / 3;
+      const y = (t[0][1] + t[1][1] + t[2][1]) / 3;
+      expect(x > 20.01 && x < 29.99 && y > 20.01 && y < 39.99).toBe(false);
+    }
+    // four walls and four wedges at the corners
+    expect(area(tris)).toBeCloseTo(60 * WALL_DIRT + 4 * (WALL_DIRT * WALL_DIRT) / 2, 1);
+    // an outline that runs the other way round gives the same
+    const back = [];
+    for (let k = HOUSE.length - 2; k >= 0; k -= 2) back.push(HOUSE[k], HOUSE[k + 1]);
+    expect(area(grime([{ id: 7, k: 'house', p: [back] }]))).toBeCloseTo(area(tris), 1);
+  });
+
+  it('leaves the dirt out at party walls, passage mouths, arcades and on the low setting', () => {
+    const whole = area(grime([{ id: 7, k: 'house', p: [HOUSE] }]));
+    const party = area(grime([{ id: 7, k: 'house', p: [HOUSE], wf: [[0, 1, 0, 0]] }]));
+    expect(party).toBeCloseTo(whole - 20 * WALL_DIRT - WALL_DIRT * WALL_DIRT, 1);
+    const mouth = area(grime([{ id: 7, k: 'house', p: [HOUSE], ao: [[0, 1, 500, 900, 350]] }]));
+    expect(mouth).toBeCloseTo(whole - 4 * WALL_DIRT, 1);
+    // the south half of the house hangs over an open arcade
+    const north = [2000, 3000, 3000, 3000, 3000, 4000, 2000, 4000];
+    const south = [2000, 2000, 3000, 2000, 3000, 3000, 2000, 3000];
+    const arcade = area(grime([{ id: 7, k: 'house', hp: 1, p: [HOUSE] }], [{ id: 8, b: 7, p: [north] }, { id: 9, b: 7, mh: 400, p: [south] }]));
+    expect(arcade).toBeGreaterThan(28 * WALL_DIRT);
+    expect(arcade).toBeLessThan(32 * WALL_DIRT + WALL_DIRT * WALL_DIRT);
+    expect(grime([{ id: 7, k: 'roof', p: [HOUSE] }]).length).toBe(0);
+    expect(grime([{ id: 7, k: 'house', p: [HOUSE] }], [], 0.4).length).toBe(0);
   });
 });

@@ -34,6 +34,7 @@ git pull && npm run bundle
 - `npm run dev` — сервер разработки Vite;
 - `npm test` — тесты (vitest);
 - `npm run check` — загрузка набора точек в браузере без ошибок;
+- `npm run robot` — робот-пешеход обходит весь город без картинки и пишет список мест, где игрок застрянет (`scripts/robot.mjs`);
 - `npm run shot -- ...` — снимок экрана из командной строки (см. `CLAUDE.md`).
 
 Устройство проекта, правила и стиль города описаны в `CLAUDE.md` и `docs/style/README.md`.

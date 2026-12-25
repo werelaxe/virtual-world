@@ -408,9 +408,12 @@ export class Tiles {
 
   update() {
     const ctx = this.ctx;
-    const cam = ctx.camera.position;
+    // while the camera flies to a street (opening.js) the city loads round that street, not round the camera
+    const focus = ctx.world ? ctx.world.viewFocus : null;
+    const cam = focus ? focus.position : ctx.camera.position;
     const now = this._now();
-    ctx.camera.getWorldDirection(_dir);
+    if (focus) _dir.copy(focus.direction);
+    else ctx.camera.getWorldDirection(_dir);
     this._bytesThisFrame = Math.max(0, this._bytesThisFrame - this._uploadBudget());
     if (
       this._dirty ||

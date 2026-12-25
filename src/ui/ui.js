@@ -19,11 +19,11 @@
  *
  * More of the API (see the object built at the end of `create`): `openMenu(panel?)`, `closeMenu()`,
  * `toggleMenu(panel?)`, `openSetting(key)`, `travelTo(placeId)`, `travelToPoint(x, z, 'walk'|'fly')`,
- * `showOnMap(placeId)`, `showPlaceInList(placeId)`, `showPlace(placeId)`, `showBuilding(info)`, `hideCard()`,
+ * `showOnMap(placeId)`, `routeTo(placeId)`, `showPlaceInList(placeId)`, `showPlace(placeId)`, `showBuilding(info)`, `hideCard()`,
  * `interact()`, `setPhotoMode(on)`, `savePhoto()`, `setHudVisible(on)`, `showStart()`, `start()`,
  * `removePanel(id)`; `state` (read only: `phase`, `started`, `menu`, `photo`, `shown`, `touch`, `lockRefused`),
  * `layer` (the `.vw-ui` element), `info` (places and tile queries, worldInfo.js), `map` (the city plan,
- * mapData.js). Built-in panel ids: `places`, `map`, `time`, `settings`, `help`.
+ * mapData.js). Built-in panel ids: `places`, `map`, `walks`, `time`, `settings`, `help`.
  *
  * Events (on `ctx.events`): `ui:ready {ui}` — the API above is in place (a system that started earlier adds
  * its panel then: `if (ctx.ui.addPanel) add(); else ctx.events.on('ui:ready', add)`); `ui:start {}` — fired
@@ -48,6 +48,8 @@ import { createMapPanel } from './panels/map.js';
 import { createTimePanel } from './panels/time.js';
 import { createSettingsPanel } from './panels/settings.js';
 import { createHelpPanel } from './panels/help.js';
+import { createWalksPanel } from './panels/walks.js';
+import { createWalks } from './walks.js';
 import { keyName } from './text.js';
 import { returnHash } from '../core/release.js';
 
@@ -96,6 +98,8 @@ function create(ctx) {
     lockRefused: false,
     /** True once the player pressed «Начать прогулку» (the user gesture that unlocks audio has happened). */
     started: false,
+    /** True while the camera falls to the street at the start (src/world/opening.js); any key or touch ends it. */
+    opening: false,
   };
   const emit = (type, payload) => events.emit(type, payload);
   const api = {};
@@ -111,6 +115,8 @@ function create(ctx) {
   const mapKey = keyName(input.bindingOf('map')[0] || 'KeyM');
   menu.addPanel({ id: 'places', title: 'Места', icon: ICONS.places, order: 10, create: createPlacesPanel });
   menu.addPanel({ id: 'map', title: 'Карта', icon: ICONS.map, order: 20, key: mapKey, create: createMapPanel });
+  app.walks = createWalks(app);
+  menu.addPanel({ id: 'walks', title: 'Прогулки', icon: ICONS.walk, order: 25, create: createWalksPanel });
   menu.addPanel({ id: 'time', title: 'Время и погода', icon: ICONS.time, order: 30, create: createTimePanel });
   menu.addPanel({ id: 'settings', title: 'Настройки', icon: ICONS.settings, order: 40, create: createSettingsPanel });
   menu.addPanel({ id: 'help', title: 'Управление', icon: ICONS.help, order: 50, create: createHelpPanel });
@@ -170,7 +176,7 @@ function create(ctx) {
     root.classList.toggle('vw-touch', state.touch);
     root.classList.toggle('vw-in-photo', state.photo);
     root.style.setProperty('--vw-scale', String(settings.get('ui.scale') || 1));
-    const hudOn = state.shown && state.phase === 'play' && !state.menu && !state.photo && !!settings.get('ui.hud');
+    const hudOn = state.shown && state.phase === 'play' && !state.menu && !state.photo && !state.opening && !!settings.get('ui.hud');
     hud.setVisible(hudOn);
     if (hudWas !== null && hudOn !== hudWas) emit('ui:hud', { visible: hudOn });
     hudWas = hudOn;
@@ -207,6 +213,7 @@ function create(ctx) {
   /** Open the menu, on a page (`'places' | 'map' | 'time' | 'settings' | 'help'` or an added one). */
   function openMenu(id) {
     if (!state.shown || state.phase !== 'play') return;
+    skipOpening();
     if (state.photo) setPhotoMode(false);
     if (!menu.isOpen) {
       releaseMenu = input.block('menu');
@@ -237,6 +244,7 @@ function create(ctx) {
   /** Show the start screen (it comes up by itself on a normal page load). */
   function showStart() {
     if (!state.shown) return;
+    skipOpening();
     if (menu.isOpen) closeMenu();
     if (state.photo) setPhotoMode(false);
     cards.hide();
@@ -253,11 +261,30 @@ function create(ctx) {
     state.phase = 'play';
     state.started = true;
     start.hide();
-    if (releaseStart) releaseStart();
-    releaseStart = null;
+    // the fall from the sky, where there is one; the player stands still until the camera is down
+    const flight = ctx.world.opening;
+    state.opening = !!(flight && flight.play && flight.play());
+    if (!state.opening) release();
     apply();
     emit('ui:start', {});
     lock(true);
+    if (!state.opening) welcome();
+  }
+  function release() {
+    if (releaseStart) releaseStart();
+    releaseStart = null;
+  }
+  function landed() {
+    if (!state.opening) return;
+    state.opening = false;
+    release();
+    apply();
+    welcome();
+  }
+  function skipOpening() {
+    if (state.opening) ctx.world.opening.skip();
+  }
+  function welcome() {
     if (!state.touch) {
       const k = (action, fallback) => keyName(input.bindingOf(action)[0] || fallback);
       toast(`${k('menu', 'Tab')} — меню · ${k('map', 'KeyM')} — карта · ${k('interact', 'KeyE')} — о здании`, { ms: 7000, id: 'welcome' });
@@ -326,6 +353,12 @@ function create(ctx) {
     openMenu('map');
     const p = panelObject('map');
     if (p && p.select) p.select(id);
+  }
+  /** The way on foot to a place (system `guide`), shown on the map. */
+  function routeTo(id) {
+    showOnMap(id);
+    const p = panelObject('map');
+    if (p && p.route) p.route();
   }
   /** Open the «Места» page with the text of a place unfolded. */
   function showPlaceInList(id) {
@@ -422,6 +455,12 @@ function create(ctx) {
       return;
     }
 
+    if (state.opening) {
+      if (!e.repeat) skipOpening();
+      consume(e);
+      return;
+    }
+
     if (menu.isOpen) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!typing && e.repeat && (code === 'Escape' || is('menu', code) || is('map', code))) {
@@ -499,6 +538,7 @@ function create(ctx) {
     }
   }
   window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('pointerdown', skipOpening, true);
 
   // A click on the city takes the pointer back (after Esc, or when the first request was refused).
   const canvas = ctx.renderer && ctx.renderer.domElement;
@@ -522,6 +562,10 @@ function create(ctx) {
         expectUnlock = false;
         return;
       }
+      if (state.opening) {
+        skipOpening();
+        return;
+      }
       // Esc, or the window lost focus: pause in the menu.
       if (state.shown && state.phase === 'play' && !menu.isOpen) openMenu();
     }),
@@ -529,6 +573,7 @@ function create(ctx) {
       if (e && typeof e.key === 'string' && e.key.startsWith('ui.')) apply();
     }),
     events.on('settings:preset', apply),
+    events.on('opening:end', landed),
     // the page is older than the site (core/release.js): some of its code can no longer be loaded
     events.on('release:changed', () => {
       const go = () => {
@@ -555,6 +600,8 @@ function create(ctx) {
     info: app.info,
     /** The city plan used by the map and the minimap (src/ui/mapData.js). */
     map: app.map,
+    /** Guided walks and the memory of streets and places (src/ui/walks.js). */
+    walks: app.walks,
     openMenu,
     closeMenu,
     toggleMenu,
@@ -593,9 +640,10 @@ function create(ctx) {
      * hint of the system that says what E does: a toast "E — сесть ...").
      * @param {() => boolean} fn @param {() => boolean} [wants] @returns {() => void} removes the claim
      */
-    claimInteract(fn, wants) {
+    claimInteract(fn, wants, first) {
       const claim = { act: fn, wants };
-      interactClaims.push(claim);
+      if (first) interactClaims.unshift(claim);
+      else interactClaims.push(claim);
       return () => {
         const k = interactClaims.indexOf(claim);
         if (k >= 0) interactClaims.splice(k, 1);
@@ -604,6 +652,7 @@ function create(ctx) {
     travelTo,
     travelToPoint,
     showOnMap,
+    routeTo,
     showPlaceInList,
     openSetting,
     showStart,
@@ -636,6 +685,7 @@ function create(ctx) {
     failed: new Set(),
     dispose() {
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', skipOpening, true);
       if (canvas) canvas.removeEventListener('pointerdown', onCanvasDown);
       for (const fn of off) fn();
       for (const t of toasts.slice()) dropToast(t);
@@ -646,6 +696,7 @@ function create(ctx) {
       hud.dispose();
       cards.dispose();
       photo.dispose();
+      app.walks.dispose();
       app.info.dispose();
       app.map.dispose();
       root.remove();
@@ -706,6 +757,7 @@ export default {
     if (s.state.menu) run('menu', () => s.menu.update(dt));
     run('hud', () => s.hud.update(dt));
     run('cards', () => s.cards.update());
+    run('walks', () => s.app.walks.update());
     if (s.state.photo) run('photo', () => s.photo.update());
   },
 

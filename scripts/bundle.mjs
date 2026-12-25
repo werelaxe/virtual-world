@@ -67,7 +67,8 @@ if (!args['no-install']) {
   else say('Зависимости уже на месте.');
 }
 
-// ---- 3. Build
+// ---- 3. The address index of the map search follows the baked chunks; then the build
+run(process.execPath, [path.join(ROOT, 'scripts', 'addresses.mjs')], 'Сверяю указатель адресов с данными города…');
 run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], 'Собираю сайт (vite build)…');
 const DIST = path.join(ROOT, 'dist');
 if (!existsSync(path.join(DIST, 'index.html'))) fail('сборка не создала dist/index.html');

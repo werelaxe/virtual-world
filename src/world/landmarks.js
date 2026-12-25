@@ -914,9 +914,12 @@ class Landmarks {
     // the view direction (the camera looks down its local -z)
     const e = cam.matrixWorld.elements;
     _fwd.set(-e[8], -e[9], -e[10]).normalize();
+    const focus = ctx.world ? ctx.world.viewFocus : null;
     for (const m of this.models) {
       const dc = _cam.distanceTo(m.centre);
       m.distance = Math.max(0, dc - m.radius);
+      // the camera is on its way to a street (opening.js): the models there are wanted as if it had arrived
+      if (focus) m.distance = Math.min(m.distance, Math.max(0, focus.position.distanceTo(m.centre) - m.radius));
       m.centreDistance = dc;
       // the share of the sphere's depth that lies ahead of the camera: 1 in front, 0 behind; a big sphere round
       // the camera (the General Staff arc seen from the square) counts by its part ahead, not as the whole screen

@@ -52,7 +52,7 @@ export function createPlacesPanel(app) {
           { class: 'vw-place-detail' },
           facts.children.length ? facts : null,
           p.text ? h('p', null, p.text) : h('p', null, 'Для этого места пока нет описания.'),
-          h('div', { style: 'margin-top:0.8em' }, h('button', { class: 'vw-btn vw-btn-primary', onclick: () => app.api.travelTo(p.id) }, 'Отправиться туда')),
+          h('div', { style: 'margin-top:0.8em' }, h('button', { class: 'vw-btn vw-btn-primary', onclick: () => app.api.travelTo(p.id) }, 'Отправиться туда'), ctx.world.guide && p.inCity ? h('button', { class: 'vw-btn', style: 'margin-left:0.5em', onclick: () => app.api.routeTo(p.id) }, 'Маршрут') : null),
         );
         r.el.appendChild(r.detail);
       }

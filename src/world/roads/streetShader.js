@@ -10,7 +10,7 @@ import { MeshStandardMaterial, Vector2 } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial } from '../../core/decal.js';
 import { DECAL, DASH } from './street.js';
-import { glslColor } from './groundShader.js';
+import { glslColor, SHADE } from './groundShader.js';
 
 const dashGlsl = DASH.map((d, k) => `if (sV == ${k}) sDash = vec2(${d[0].toFixed(2)}, ${d[1].toFixed(2)});`).join('\n        ');
 
@@ -234,11 +234,42 @@ if (!(dot(vNormal, vViewPosition) > 0.0) || !(abs(fract(vGnd.x + 0.5) - 0.5) < 0
     sSnowHide = 0.9;
   } else if (sT == ${DECAL.STAIN}) {
     float r = length(sUv) + (vwNoise2(sUv * 2.3 + sSeed) - 0.5) * 0.7;
-    sA = (1.0 - smoothstep(0.25, 0.95, r)) * 0.62;
-    sCol = vec3(0.022, 0.021, 0.022);
-    stRough = 0.35;
-    stSky = 0.3;
+    if (sV == 1) {
+      // damp ground round a grating: the water of the last rain, brown at its rim
+      sA = (1.0 - smoothstep(0.35, 0.8, r)) * 0.34 + 0.12 * (1.0 - smoothstep(0.0, 0.1, abs(r - 0.72)));
+      sCol = vec3(0.05, 0.046, 0.04);
+      stRough = 0.6;
+    } else {
+      // a pool soaked into the asphalt and the single drops round it
+      vec2 dq = sUv * 4.5 + sSeed;
+      vec2 dh = vwHash22(floor(dq));
+      float drop = step(dh.x, 0.4) * (1.0 - smoothstep(0.1 + 0.16 * dh.y, 0.2 + 0.2 * dh.y + 2.0 * max(sF.x, sF.y), length(fract(dq) - 0.5))) * (1.0 - smoothstep(0.75, 0.98, length(sUv)));
+      sA = max((1.0 - smoothstep(0.12, 0.72, r)) * (0.45 + 0.3 * sN), 0.42 * drop);
+      sCol = vec3(0.022, 0.021, 0.022);
+      stRough = 0.4;
+      stSky = 0.25;
+    }
     sWetDark = 1.0;
+  } else if (sT == ${DECAL.DIRT}) {
+    // what the broom and the rain leave against a wall (variant 0) or in the joint behind the kerb stones (1)
+    // (plinths and steps stand out over the first hand or two of the strip)
+    float d = sV == 1 ? sUv.y * 0.45 : max(sUv.y * 1.15 - 0.2, 0.0);
+    float along = vwNoise2(vec2(sUv.x * 0.43, sSeed));
+    float rag = d + (sN - 0.5) * 0.3 + (vwNoise2(sP * 3.7) - 0.5) * 0.1;
+    float edge = 1.0 - smoothstep(0.7, 1.0, sUv.y); // nothing left at the rim of the strip
+    if (sV == 1) {
+      sA = 0.55 * (1.0 - smoothstep(0.04, 0.16 + 0.26 * along, rag)) * edge;
+    } else {
+      // black in the very corner, a grimy band, damp tongues where the wall sheds its water
+      float tongue = smoothstep(0.62, 0.8, vwNoise2(vec2(sUv.x * 0.31, sSeed + 7.0)));
+      float band = 1.0 - smoothstep(0.05, 0.36 + 0.3 * along + 0.4 * tongue, rag);
+      sA = max(0.55 * (1.0 - smoothstep(0.0, 0.2 + sF.y * 0.4, d)), band * (0.36 + 0.16 * along + 0.16 * tongue)) * edge;
+    }
+    sA *= 0.85 + 0.3 * (sG - 0.5);
+    sCol = mix(vec3(0.034, 0.03, 0.025), vec3(0.13, 0.115, 0.09), smoothstep(0.55, 0.8, along) * sG * uStreetSeason.y);
+    stRough = 0.92;
+    sWetDark = 0.8;
+    sSnowHide = 0.7;
   } else if (sT == ${DECAL.RUT}) {
     // variant 0: a shallow trough darkened by the rubber of the tyres, broken up along its length;
     // variant 1: the dark band of oil drips down the middle of a lane, between the wheel tracks
@@ -373,6 +404,7 @@ export function createStreetMaterial(opts) {
     fragment: {
       color_fragment: COLOR,
       roughnessmap_fragment: { after: 'roughnessFactor = stRough;' },
+      lights_fragment_maps: { before: SHADE },
       lights_fragment_end: { after: SKY },
     },
   });

@@ -113,6 +113,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * @param {{busLanes?: string[]}} [opts] `busLanes`: names of the streets whose kerb lane is a bus lane where a
  *   direction has at least three lanes (`DE.BUS_LANE`; the city config `sim.busLanes`)
  * @param {number[][]} [opts.moves] points of the streets to put elsewhere, see `movePoints`
+ * @param {number[]} [opts.closed] ways on foot that are none, see `closeWays`
  * @returns {Object} `{ format, bounds, names, streets, tram, rail, water, squares, stations, transit, stats }`
  */
 export function buildNav(json, opts = {}) {
@@ -121,7 +122,7 @@ export function buildNav(json, opts = {}) {
   if (json.format !== undefined && json.format !== 1) throw new Error(`nav: format ${json.format} is not supported`);
   const scale = json.scale > 0 ? json.scale : 10;
   const names = Array.isArray(json.names) && json.names.length ? json.names : [''];
-  const streets = buildGraph(json.streets, 'streets', scale, opts && opts.moves);
+  const streets = buildGraph(json.streets, 'streets', scale, opts && opts.moves, opts && opts.closed);
   markBusLanes(streets, names, (opts && opts.busLanes) || []);
   const tram = buildGraph(json.tram, 'tram', scale);
   const rail = buildGraph(json.rail, 'rail', scale);
@@ -161,6 +162,32 @@ export function buildNav(json, opts = {}) {
       stops: transit.stopX.length,
     },
   };
+}
+
+/**
+ * Take ways on foot out of the graph that lead through the wall of a house or a fence without a gate: a pavement mapped
+ * under an overhanging corner, a passage the outline of the house does not have. The robot walker (scripts/robot.mjs
+ * `--close`) finds them. `closed`: flat records of 5, `x, y` of both ends of the edge in the units of the file, side (0 the
+ * way itself, 1 / 2 the pavement to its left / right). An edge that is not there any more is left out.
+ */
+function closeWays({ nx, ny, ea, eb, edgeFlags, edgeSl, edgeSr }, closed) {
+  const by = new Set();
+  const ends = new Set();
+  for (let i = 0; i + 4 < closed.length; i += 5) {
+    by.add(closed.slice(i, i + 5).join());
+    ends.add(closed[i] * 1e6 + closed[i + 1]);
+  }
+  for (let k = 0; k < ea.length; k++) {
+    const a = ea[k];
+    if (!ends.has(nx[a] * 1e6 + ny[a])) continue;
+    const key = `${nx[a]},${ny[a]},${nx[eb[k]]},${ny[eb[k]]}`;
+    if (by.has(`${key},0`)) {
+      // cars do not go through a wall either
+      if ((edgeFlags[k] & EDGE.WALK) !== 0) edgeFlags[k] = (edgeFlags[k] & ~EDGE.WALK) | EDGE.GATED;
+    }
+    if (by.has(`${key},1`)) edgeSl[k] = 0;
+    if (by.has(`${key},2`)) edgeSr[k] = 0;
+  }
 }
 
 /**
@@ -229,7 +256,7 @@ export function markBusLanes(g, names, streets) {
  * @param {number[][]} [moves] see `movePoints`
  * @returns {GraphData}
  */
-export function buildGraph(src, kind, scale, moves) {
+export function buildGraph(src, kind, scale, moves, closed) {
   src = src || {};
   const nodes = src.nodes || {};
   const nx = nodes.x || [];
@@ -406,6 +433,7 @@ export function buildGraph(src, kind, scale, moves) {
     if (cwn) edgeNarrow[k] = cwn[k] * 0.1;
   }
   for (const k of gated) edgeFlags[k] |= EDGE.GATED;
+  if (closed && closed.length) closeWays({ nx, ny, ea, eb, edgeFlags, edgeSl, edgeSr }, closed);
   // the line between two carriageways drawn too close: from the data, or worked out here for a file baked
   // before the column existed
   let edgeMedian;

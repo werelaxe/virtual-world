@@ -1,0 +1,85 @@
+/**
+ * The search on the map (src/ui/addressSearch.js) and its index: `public/data/spb/addresses.vwz` must be what
+ * scripts/addresses.mjs makes of the baked chunks today.
+ */
+import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { AddressIndex, houseKey, houseParts, houseScore, nameScore, streetKey, words } from '../src/ui/addressSearch.js';
+import { buildIndex } from '../scripts/addresses.mjs';
+
+const DIR = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
+const FILE = `${DIR}addresses.vwz`;
+const have = existsSync(`${DIR}manifest.json`);
+
+describe('words and numbers', () => {
+  it('brings the spellings of a street to one key', () => {
+    expect(streetKey('набережная Обводного Канала')).toBe(streetKey('набережная Обводного канала'));
+    expect(streetKey('Глухоозёрское шоссе')).toBe(streetKey('Глухоозерское шоссе'));
+    expect(streetKey('13-я линии В.О.')).toBe(streetKey('13-я линия В.О.'));
+    expect(streetKey('15-я линия Васильевского острова')).toBe(streetKey('15-я линия В.О.'));
+    expect(streetKey('Большой проспект П.С.')).not.toBe(streetKey('Большой проспект В.О.'));
+    expect(words('пр-т Невский')).toEqual(['проспект', 'невский']);
+  });
+  it('brings the spellings of a house number to one key', () => {
+    expect(houseKey('9 К2 лит. Б')).toBe(houseKey('9 к2 литБ'));
+    expect(houseKey('д. 12, корп. 3'.replace(',', ''))).toBe(houseKey('12 к3'));
+    expect(houseKey('12 стр. 1')).toBe(houseKey('12 с1'));
+    expect(houseKey('5A')).toBe(houseKey('5а')); // Latin A
+    expect(houseKey('9 литА')).not.toBe(houseKey('9А'));
+  });
+  it('fits numbers', () => {
+    const score = (q, h) => houseScore(houseKey(q), houseKey(h), houseParts(houseKey(h)));
+    expect(score('28', '28')).toBe(100);
+    expect(score('28', '28/21')).toBeGreaterThan(80);
+    expect(score('28', '28 литБ')).toBeGreaterThan(score('28', '28 к2'));
+    expect(score('18', '16-18')).toBeGreaterThan(80);
+    expect(score('17', '15-19')).toBeGreaterThan(70);
+    expect(score('16', '15-19')).toBe(0); // the other side of the street
+    expect(score('2', '28')).toBeGreaterThan(0); // still typing
+    expect(score('28', '2')).toBe(0);
+  });
+  it('fits names in any order, cut short, with a slip', () => {
+    const n = words('набережная реки Мойки');
+    for (const q of ['наб. Мойки', 'мойки набережная', 'НАБ Р МОЙКИ', 'мойка']) expect(nameScore(words(q), n), q).toBeGreaterThan(0.4);
+    expect(nameScore(words('наб фонтанки'), n)).toBe(0);
+    expect(nameScore(words('невкий'), words('Невский проспект'))).toBeGreaterThan(0.4);
+  });
+  it('finds places without an address index', () => {
+    const index = new AddressIndex(null, [{ id: 'isaac', name: 'Исаакиевский собор', x: 1, z: 2 }]);
+    expect(index.search('исаак')[0]).toMatchObject({ kind: 'place', id: 'isaac', x: 1, z: 2 });
+    expect(index.search('')).toEqual([]);
+    expect(index.search('  ,. ')).toEqual([]);
+  });
+});
+
+describe.skipIf(!have)('the address index of Saint Petersburg', () => {
+  const data = existsSync(FILE) ? JSON.parse(gunzipSync(readFileSync(FILE)).toString('utf8')) : null;
+
+  it('matches the baked chunks (else run: node scripts/addresses.mjs)', { timeout: 120000 }, () => {
+    expect(data, 'run: node scripts/addresses.mjs').not.toBe(null);
+    const now = buildIndex(DIR);
+    expect(data.addresses, 'run: node scripts/addresses.mjs').toBe(now.addresses);
+    expect(JSON.stringify(data) === JSON.stringify(now), 'the chunks have changed; run: node scripts/addresses.mjs').toBe(true);
+    expect(statSync(FILE).size).toBeLessThan(250 * 1024);
+  });
+
+  it('finds what people type', () => {
+    const index = new AddressIndex(data, [{ id: 'kazan', name: 'Казанский собор', x: 520, z: 500 }]);
+    const first = (q) => (index.search(q)[0] || {}).title;
+    for (const q of ['Невский 28', 'невский пр. 28', '28 Невский проспект', 'пр-т Невский, д. 28', 'на Невском 28']) expect(first(q), q).toBe('Невский проспект, 28');
+    for (const q of ['наб. Мойки 12', 'Мойки 12 набережная', 'набережная реки мойки, 12', 'мойка 12']) expect(first(q), q).toBe('набережная реки Мойки, 12');
+    for (const q of ['Большая Морская, 47', 'б. морская 47', 'морская большая ул 47']) expect(first(q), q).toBe('Большая Морская улица, 47');
+    expect(first('кан. грибоедова 2')).toBe('набережная канала Грибоедова, 2');
+    expect(first('7 линия 34')).toBe('7-я линия В.О., 34');
+    expect(first('Большой пр. П.С. 18')).toBe('Большой проспект П.С., 18');
+    expect(first('казанский собор')).toBe('Казанский собор');
+    expect(first('невский')).toBe('Невский проспект');
+    // no such house: the street is offered, and says so
+    expect(index.search('Невский 999')[0]).toMatchObject({ kind: 'street', title: 'Невский проспект', sub: 'дома 999 в данных нет' });
+    // one line for a house, not one for each litera
+    expect(new Set(index.search('Литейный 60').map((h) => h.title)).size).toBe(index.search('Литейный 60').length);
+    expect(index.search('Невский 28')[0].x).toBeCloseTo(559, -1); // the Singer House, on the front
+  });
+});

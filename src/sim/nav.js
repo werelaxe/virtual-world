@@ -42,6 +42,7 @@
  */
 import { NavGraph, createSample, createConnection, createHit, createLaneHit } from './nav/graph.js';
 import { buildNav } from './nav/build.js';
+import { CLOSED_WAYS as SPB_CLOSED } from '../cities/spb/closedWays.js';
 import { Router, createPath, reservePath } from './nav/route.js';
 import { DrawGates } from './nav/draw.js';
 import { WalkNet, createWalkStep, createWalkHit, walkLane, wdEdge, wdSide, wdDe } from './nav/walk.js';
@@ -74,6 +75,8 @@ export const DRIVE_MOVES = Object.freeze({
     [-1564, 29815, -1559, 29791, 0], [-1557, 29817, -1543, 29806, 0],
   ]),
 });
+/** Ways on foot that lead through a wall, per city (`closeWays` in nav/build.js). */
+export const CLOSED_WAYS = Object.freeze({ spb: SPB_CLOSED });
 
 let state = null;
 
@@ -305,7 +308,7 @@ export default {
     const busLanes = Array.isArray(sim.busLanes) ? sim.busLanes : BUS_LANES[city.id] || [];
     if (stats.navBytes > 0) {
       try {
-        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz'), busLanes, moves: DRIVE_MOVES[city.id] });
+        data = await ctx.workers.call('nav.load', { url: city.dataUrl('nav.vwz'), busLanes, moves: DRIVE_MOVES[city.id], closed: CLOSED_WAYS[city.id] });
       } catch (err) {
         error = err;
         console.error('[nav] nav.vwz could not be loaded: the city has no traffic', err);

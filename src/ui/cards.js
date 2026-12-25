@@ -41,6 +41,13 @@ export function createCards(app) {
   let current = null; // { key, kind, id, anchor, startDist, limit }
   let checkAt = 0;
 
+  /** What the key does to the card: nothing to say while it does something else (gets off a scooter, opens a door). */
+  function drawKey() {
+    const key = keyName(ctx.input.bindingOf('interact')[0] || 'KeyE');
+    const text = app.state.touch || (app.keyTaken && app.keyTaken()) ? '' : `${key}${NBSP}— закрыть`;
+    if (footText.textContent !== text) footText.textContent = text;
+  }
+
   const api = {
     el,
     get isOpen() {
@@ -74,8 +81,7 @@ export function createCards(app) {
       for (const a of def.actions || []) {
         footActions.appendChild(h('button', { class: `vw-btn${a.primary ? ' vw-btn-primary' : ''}`, onclick: a.onClick }, a.label));
       }
-      const key0 = keyName(ctx.input.bindingOf('interact')[0] || 'KeyE');
-      footText.textContent = app.state.touch ? '' : `${key0}${NBSP}— закрыть`;
+      drawKey();
       body.scrollTop = 0;
       // Restart the entrance animation when one card replaces another.
       el.hidden = true;
@@ -156,6 +162,7 @@ export function createCards(app) {
       const pos = ctx.player.position;
       const d = Math.hypot(pos.x - current.anchor.x, pos.z - current.anchor.z);
       if (d > current.startDist + current.limit) api.hide();
+      else drawKey();
     },
 
     dispose() {

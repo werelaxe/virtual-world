@@ -149,6 +149,10 @@ export function createStart(app) {
     },
     update() {
       if (!open) return;
+      // the city from above behind the words (src/world/opening.js): a thinner veil, and the fall hides the rest of the loading
+      const flight = ctx.world.opening;
+      const sky = !!flight && flight.state === 'sky';
+      if (el.classList.contains('vw-start-sky') !== sky) el.classList.toggle('vw-start-sky', sky);
       const tiles = ctx.world.tiles;
       let text;
       let frac;
@@ -174,9 +178,12 @@ export function createStart(app) {
       progress = Math.max(progress, frac);
       bar.style.width = `${Math.round(progress * 100)}%`;
       if (!done && progress > 0.02 && progress < 1) text += ` ${Math.round(progress * 100)}${' '}%`;
+      if (sky && !done && !go.disabled) text = 'Можно начинать: улицы достроятся, пока вы спускаетесь';
       if (progressText.textContent !== text) progressText.textContent = text;
       // The walk may begin as soon as there is something to stand on (or after a while, whatever loads).
-      const near = tiles && tiles.stats ? tiles.stats.nearReadyMs !== null || done : true;
+      let near = tiles && tiles.stats ? tiles.stats.nearReadyMs !== null || done : true;
+      // the city seen from above is enough for the fall: the street arrives on the way, or the camera waits for it up there
+      if (!near && sky) near = flight.cityReady;
       const ready = engine.isReady && !city.error && (near || performance.now() - shownAt > 12000);
       if (go.disabled === ready) {
         go.disabled = !ready;

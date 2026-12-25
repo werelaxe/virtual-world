@@ -114,6 +114,12 @@ export const CSS = /* css */ `
     linear-gradient(to bottom, rgba(12, 15, 26, 0.35), rgba(12, 15, 26, 0.6));
   transition: opacity 0.5s;
 }
+.vw-start.vw-start-sky {
+  background:
+    radial-gradient(ellipse 62% 62% at 50% 46%, rgba(14, 18, 32, 0.62) 0%, rgba(12, 15, 26, 0.34) 70%, rgba(12, 15, 26, 0.12) 100%),
+    linear-gradient(to bottom, rgba(12, 15, 26, 0.1), rgba(12, 15, 26, 0.42));
+}
+.vw-start-sky .vw-start-mood, .vw-start-sky .vw-start-label, .vw-start-sky .vw-progress-text, .vw-start-sky .vw-keys, .vw-start-sky .vw-start-foot { color: var(--vw-ink); text-shadow: 0 1px 6px rgba(8, 10, 20, 0.9); }
 .vw-start.vw-leaving { opacity: 0; pointer-events: none; }
 .vw-start-inner { display: flex; flex-direction: column; align-items: center; gap: 1.15em; max-width: 44em; margin: auto 0; }
 .vw-start-over { font-size: 0.8em; letter-spacing: 0.32em; text-transform: uppercase; color: var(--vw-gold); padding-left: 0.32em; }
@@ -259,10 +265,10 @@ export const CSS = /* css */ `
 /* ---------------------------------------------------------------------------------------------- card */
 .vw-card {
   position: absolute;
-  top: 6.6em;
+  top: 7.1em;
   right: 1em;
   width: min(25em, calc(100vw - 2em));
-  max-height: calc(100% - 20em);
+  max-height: calc(100% - 20.5em);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--vw-line);
@@ -288,6 +294,7 @@ export const CSS = /* css */ `
 .vw-card-text { margin: 0.9em 0 0; font: 400 1.02em/1.6 var(--vw-serif); color: rgba(244, 240, 230, 0.92); }
 .vw-card-note { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px solid var(--vw-line); font-size: 0.8em; line-height: 1.5; color: var(--vw-ink-3); }
 .vw-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; padding: 0.55em 1.2em; border-top: 1px solid var(--vw-line); font-size: 0.78em; color: var(--vw-ink-3); }
+.vw-card-foot .vw-btn { color: var(--vw-ink); }
 
 /* ---------------------------------------------------------------------------------------------- menu */
 .vw-menu {
@@ -368,6 +375,24 @@ export const CSS = /* css */ `
 .vw-search input::placeholder { color: var(--vw-ink-3); }
 .vw-search input:focus { border-color: var(--vw-gold); outline: none; }
 .vw-empty { padding: 2em 0; color: var(--vw-ink-3); text-align: center; }
+
+/* walks */
+.vw-walk-total { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1em; padding: 0.7em 0; border-bottom: 1px solid var(--vw-line); }
+.vw-walk-total > span { flex: 1; min-width: 12em; }
+.vw-walk-total small { display: block; font-size: 0.8em; color: var(--vw-ink-3); }
+.vw-walk-total b { font-weight: 400; color: var(--vw-gold-2); }
+.vw-walks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21em, 100%), 1fr)); gap: 0 1.8em; align-items: start; }
+.vw-walk { min-width: 0; padding: 1em 0; border-bottom: 1px solid rgba(244, 240, 230, 0.07); }
+.vw-walk h3 { margin: 0; font: 400 1.25em/1.3 var(--vw-serif); }
+.vw-walk.vw-on h3 { color: var(--vw-gold-2); }
+.vw-walk p { margin: 0.35em 0 0; font-size: 0.92em; line-height: 1.5; color: var(--vw-ink-2); }
+.vw-walk ol { margin: 0.6em 0 0; padding-left: 1.7em; font-size: 0.92em; line-height: 1.6; color: var(--vw-ink-2); }
+.vw-walk li.vw-been::marker { content: '✓  '; color: var(--vw-gold); }
+.vw-walk li.vw-next { color: var(--vw-gold-2); }
+.vw-walk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; margin-top: 0.8em; }
+.vw-walk-acts .vw-btn-quiet { padding-left: 0.6em; padding-right: 0.6em; }
+.vw-walk-strip { display: flex; align-items: center; gap: 0.3em; max-width: 92vw; font-size: 0.86em; pointer-events: auto; }
+.vw-walk-strip > span { overflow: hidden; text-overflow: ellipsis; }
 
 /* settings */
 .vw-set-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7em 1.2em; padding: 0.2em 0 1em; border-bottom: 1px solid var(--vw-line); }
@@ -472,6 +497,30 @@ export const CSS = /* css */ `
 .vw-map-pin .vw-btn { font-size: 0.9em; padding: 0.4em 0.7em; justify-content: flex-start; }
 .vw-map-dot { position: absolute; width: 0.7em; height: 0.7em; margin: -0.35em 0 0 -0.35em; border: 2px solid #fff; border-radius: 50%; background: var(--vw-red); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); pointer-events: none; }
 
+.vw-map-hint { color: var(--vw-ink-3); font-size: 0.86em; }
+.vw-map-route { position: absolute; left: 50%; bottom: 2.6em; transform: translateX(-50%); display: flex; align-items: center; gap: 0.6em; max-width: calc(100% - 1.4em); padding: 0.55em 0.7em; border: 1px solid var(--vw-line-2); border-radius: 0.2em; background: rgba(19, 24, 42, 0.94); cursor: default; }
+.vw-map-route > span { min-width: 0; margin-right: 0.5em; }
+.vw-map-route b { display: block; font: 400 1.04em/1.25 var(--vw-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-map-route small { color: var(--vw-ink-2); font-size: 0.8em; white-space: nowrap; }
+.vw-map-route .vw-btn { flex: none; font-size: 0.9em; padding: 0.4em 0.7em; }
+.vw-find { z-index: 5; }
+.vw-find-list { position: absolute; top: calc(100% + 0.3em); right: 0; width: max(100%, 21em); max-width: calc(100vw - 2em); max-height: min(24em, 55vh); overflow: auto; border: 1px solid var(--vw-line-2); border-radius: 0.2em; background: #171c32; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5); }
+.vw-find-list button { display: flex; align-items: center; gap: 0.7em; width: 100%; padding: 0.5em 0.8em; border: 0; background: none; color: var(--vw-ink); text-align: left; }
+.vw-find-list button .vw-icon { position: static; flex: none; color: var(--vw-gold); }
+.vw-find-list button[aria-selected='true'] { background: rgba(220, 189, 116, 0.16); }
+.vw-find-list small { display: block; font-size: 0.8em; color: var(--vw-ink-3); }
+.vw-find-list p { margin: 0; padding: 0.7em 0.9em; font-size: 0.9em; color: var(--vw-ink-2); }
+/* the way on foot (src/world/guide.js) */
+.vw-guide { display: flex; align-items: center; gap: 0.5em; max-width: min(34em, 94vw); font-size: 0.92em; }
+.vw-guide .vw-icon { flex: none; color: var(--vw-gold); }
+.vw-guide b { font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vw-guide > span { color: var(--vw-ink-2); }
+.vw-guide-x { pointer-events: auto; display: flex; align-items: center; gap: 0.3em; margin: -0.28em -0.7em -0.28em 0; padding: 0.4em 0.6em; border: 0; background: none; color: var(--vw-ink-2); }
+.vw-guide-x .vw-icon { color: inherit; }
+.vw-guide-x:hover { color: var(--vw-ink); }
+.vw-ui.vw-touch .vw-guide-x { padding: 0.7em 0.8em; }
+.vw-ui.vw-touch .vw-guide-x .vw-kbd { display: none; }
+
 /* time and weather */
 .vw-time-hero { display: flex; align-items: center; gap: 1.6em; flex-wrap: wrap; padding: 0.3em 0 0.4em; }
 .vw-time-now { font: 400 3.3em/1 var(--vw-serif); letter-spacing: 0.02em; min-width: 2.9em; }
@@ -542,6 +591,9 @@ export const CSS = /* css */ `
   .vw-card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 62%; border-radius: 0; border-left: 0; border-right: 0; animation-name: vw-card-up; }
   .vw-compass { width: 14em; }
   .vw-search input { width: 11em; }
+  .vw-map-hint { display: none; }
+  .vw-find { flex: 1; }
+  .vw-find input { width: 100%; font-size: 16px; }
   .vw-start-go { min-width: 12em; }
 }
 @keyframes vw-card-up { from { opacity: 0; transform: translateY(1em); } to { opacity: 1; transform: none; } }
@@ -551,7 +603,7 @@ export const CSS = /* css */ `
   .vw-keys { display: none; }
 }
 /* Fingers: the bottom corners belong to the touch controls of the player system. */
-.vw-ui.vw-touch .vw-slot-br { bottom: auto; top: 6.5em; flex-direction: column; }
+.vw-ui.vw-touch .vw-slot-br { bottom: auto; top: 7.6em; flex-direction: column; }
 .vw-ui.vw-touch .vw-slot-bl { bottom: auto; top: 5.1em; flex-direction: column; }
 .vw-ui.vw-touch .vw-minimap { --vw-mm: 7.6em; }
 .vw-ui.vw-touch .vw-keys { display: none; }
@@ -563,6 +615,8 @@ export const CSS = /* css */ `
   .vw-plate-name { white-space: normal; }
   .vw-start-over { font-size: 0.7em; letter-spacing: 0.2em; padding-left: 0.2em; }
   .vw-flight { flex-direction: column; gap: 0; }
+  .vw-ui.vw-touch .vw-guide { margin-top: 6.7em; } /* under the mini-map */
+  .vw-ui.vw-touch .vw-toasts { bottom: 13.5em; width: 92vw; } /* above the stick and the buttons */
   .vw-ui.vw-touch .vw-slot-bl { top: 8.7em; left: 50%; transform: translateX(-50%); align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) {

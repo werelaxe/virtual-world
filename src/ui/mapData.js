@@ -75,6 +75,11 @@ export class MapData {
     this.baseScale = BASE_LONG_SIDE / Math.max(this.width, this.height, 1);
     /** True when the footprints are baked into `base`. */
     this.baseHasBuildings = false;
+    /**
+     * Drawn over the plan and under the markers, in world metres: the streets walked (walks.js).
+     * @type {((g: CanvasRenderingContext2D, v: MapView) => void)|null}
+     */
+    this.overlay = null;
     /** Bumped whenever a redraw would show something new. */
     this.version = 0;
     /** 'idle' | 'loading' | 'ready' */
@@ -90,6 +95,11 @@ export class MapData {
       const k = this._listeners.indexOf(fn);
       if (k >= 0) this._listeners.splice(k, 1);
     };
+  }
+
+  /** What lies over the plan has changed (`overlay`, the flag `visited` of a place): draw again. */
+  touch() {
+    this._changed();
   }
 
   _changed() {
@@ -329,6 +339,7 @@ export class MapData {
       }
       if (this.fp) this._drawBuildings(g, v);
     }
+    if (this.overlay) this.overlay(g, v);
     g.restore();
   }
 
@@ -412,7 +423,7 @@ export function drawPlaces(g, v, places, opts = {}) {
     toScreen(v, place.mapX ?? place.x, place.mapZ ?? place.z, p); // a far place is pinned to the edge of the city
     if (p.x < -20 || p.y < -20 || p.x > v.w + 20 || p.y > v.h + 20) continue;
     const active = opts.active === place.id;
-    const r = active ? 5.5 : place.inCity ? 4 : 3;
+    const r = active ? 5.5 : place.visited ? 5 : place.inCity ? 4 : 3;
     shown.push({ place, x: p.x, y: p.y, r, active });
     out.push({ id: place.id, x: p.x, y: p.y });
   }
@@ -423,6 +434,13 @@ export function drawPlaces(g, v, places, opts = {}) {
     g.fill();
     g.lineWidth = 1.5;
     g.strokeStyle = 'rgba(28, 24, 18, 0.9)';
+    g.stroke();
+    if (!m.place.visited) continue;
+    // been there: a tick on the marker
+    g.beginPath();
+    g.moveTo(m.x - 2.4, m.y + 0.1);
+    g.lineTo(m.x - 0.7, m.y + 1.9);
+    g.lineTo(m.x + 2.5, m.y - 1.9);
     g.stroke();
   }
   if (labels) {

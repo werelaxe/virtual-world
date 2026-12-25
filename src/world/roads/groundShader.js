@@ -11,6 +11,11 @@
  * Also here: wetness (`uWetness`: darker albedo, low roughness, puddles in the hollows, the sky mirrored at
  * grazing angles) and the snow cover (`uSnow`).
  *
+ * The wear of years of feet and wheels lies over every paved surface: grease stains and the tide lines of dried puddles,
+ * chewing gum, slabs that differ in tone and gloss, chipped corners, old trenches in the cast asphalt. How much of it is
+ * drawn is `GROUND_WEAR` (setting `roads.wear`): it costs 3 value noises and up to 2 hashes in full, 2 noises and 1 hash in the simple form, no texture reads.
+ * What gathers along kerbs and walls is a decal (streetShader, DECAL.DIRT).
+ *
  * Kinds that belong to other systems (embankment walls, deck sides, parapets, the bed) are left alone.
  * Names of the extension: attribute `aGround`, varying `vGnd`, fragment globals `gndRough`, `gndTilt`,
  * `gndMetal`, `gndBare`; another extension stacked on the same material may read them after `color_fragment`.
@@ -19,6 +24,9 @@ import { MeshStandardMaterial } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { hexToRgb, PAVING_COLORS, ROAD_COLORS } from '../palette.js';
 import { MAT } from './surfaces.js';
+
+/** How the wear of the paving is drawn, one uniform for all ground materials: 0 none, 1 simple, 2 full (`roads.wear`). */
+export const GROUND_WEAR = { value: 2 };
 
 /** A hex colour as a GLSL `vec3` in linear space. */
 export function glslColor(hex) {
@@ -42,6 +50,7 @@ uniform float uWetness;
 uniform float uSnow;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
+uniform float uGndWear;
 #include <vw_noise>
 float gndRough = -1.0;
 float gndMetal = 0.0;
@@ -108,7 +117,7 @@ const COLOR = /* glsl */ `
       // tone at three scales: stretches laid in different years, the mottle of a metre, the grain
       float gMot = vwNoise2(gPl * 0.85 + 3.1);
       float gMotV = 1.0 - smoothstep(0.25, 1.1, gFw);
-      gCol *= 1.0 + ((gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid) * (gRoad ? 0.8 : 0.7) + (gMot - 0.5) * 0.13 * gMotV;
+      gCol *= 1.0 + ((gN1 - 0.5) * 0.3 + (gN2 - 0.5) * 0.2 * gMid) * (gRoad ? 0.8 : 0.7) + (gMot - 0.5) * (gMat == ${MAT.YARD} ? 0.24 : 0.13) * gMotV;
       gCol *= 1.0 + (gGrain - 0.5) * (gRoad ? 0.34 : 0.12) * gFine + (gGrit - 0.5) * (gRoad ? 0.4 : 0.16) * gFiner;
       // worn asphalt shows its aggregate: pale chips of granite in the black binder, seen only close up
       float gAgg = smoothstep(0.7, 0.78, gGrit) * gFiner * (gRoad ? 0.6 : 0.12);
@@ -117,8 +126,9 @@ const COLOR = /* glsl */ `
       // laid clear of its painted lines
       float pm = 0.0;
       float pFresh = 0.0;
-      if (gMat == ${MAT.YARD}) {
-        vec2 pcs = vec2(6.0, 2.2);
+      if (gMat == ${MAT.YARD} || (gMat == ${MAT.PAVEMENT} && uGndWear > 0.5)) {
+        // (the pavements: long strips along the fronts, where the trench of a pipe was closed again, street.md 9.5)
+        vec2 pcs = gMat == ${MAT.YARD} ? vec2(6.0, 2.2) : vec2(13.0, 1.9);
         vec2 pc = gL / pcs;
         vec2 pf = fract(pc);
         vec2 ph = vwHash22(floor(pc) + 3.7);
@@ -130,7 +140,7 @@ const COLOR = /* glsl */ `
         pm = pOn * clamp(min(pe.x / pw.x, pe.y / pw.y) + 0.5, 0.0, 1.0);
         pFresh = 1.0 - step(0.55, fract(ph.y * 9.7));
         vec3 pCol = mix(gCol * 1.1, mix(gCol, ${cFresh}, 0.6) * (0.92 + 0.16 * gN2), pFresh);
-        gCol = mix(gCol, pCol, pm * 0.85);
+        gCol = mix(gCol, pCol, pm * (gMat == ${MAT.YARD} ? 0.85 : 0.6));
         // the sawn edge of a patch, sealed with a band of tar that runs over it a little
         vec2 pem = abs(pe) * pcs;
         float pd = min(pem.x, pem.y);
@@ -215,7 +225,7 @@ const COLOR = /* glsl */ `
     } else if (gMat == ${MAT.SLABS} || gMat == ${MAT.FLAGS} || gMat == ${MAT.CONCRETE} || gMat == ${MAT.KERB} || gMat == ${MAT.STEPS}) {
       vec2 sz = vec2(0.8, 0.5);
       vec2 jw = vec2(0.004, 0.004);
-      float tone = 0.14;
+      float tone = 0.21;
       if (gMat == ${MAT.FLAGS}) { sz = vec2(0.9, 0.62); jw = vec2(0.014); tone = 0.24; }
       else if (gMat == ${MAT.CONCRETE}) { sz = vec2(3.0, 1.75); jw = vec2(0.012); tone = 0.1; }
       else if (gMat == ${MAT.KERB}) { sz = vec2(1.15, 4.0); jw = vec2(0.0055, 0.0); tone = 0.26; }
@@ -241,6 +251,23 @@ const COLOR = /* glsl */ `
       gCol *= 1.0 + (gN1 - 0.5) * 0.12 + (gN2 - 0.5) * 0.1 * gMid;
       vec3 jc = gMat == ${MAT.FLAGS} ? mix(${cEarth} * 0.7, ${cMoss}, smoothstep(0.45, 0.6, gN2)) : gCol * 0.42;
       gCol = mix(gCol, jc, jt * (gMat == ${MAT.CONCRETE} || kb ? 0.9 : 0.75));
+      float gSlab = gMat == ${MAT.SLABS} || gMat == ${MAT.FLAGS} || gMat == ${MAT.CONCRETE} ? min(uGndWear, 1.0) : 0.0;
+      if (gSlab > 0.0) {
+        // one stone is a little warmer, the next one bluer
+        gCol *= 1.0 + (h2 - 0.5) * vis * gSlab * vec3(0.05, 0.005, -0.045);
+        // metres to the nearest joint; damp dirt keeps the stone dark beside it
+        vec2 em = (0.5 - abs(fract(q) - 0.5)) * sz;
+        float ed = min(em.x, em.y);
+        gCol *= 1.0 - 0.2 * gSlab * (1.0 - smoothstep(0.0, 0.045, ed)) * (1.0 - smoothstep(0.02, 0.09, gFw)) * smoothstep(0.25, 0.7, gN2);
+        // a corner knocked off, ragged, full of dirt: one corner in nine
+        float ch = vwHash12(id * 2.0 + step(0.5, fract(q)) + 53.0);
+        float cs = (ch - 0.89) * 0.9 * step(0.89, ch);
+        float chip = smoothstep(0.0, 0.006 + gFw, cs - (em.x + em.y) + (gGrain - 0.5) * 0.03) * step(0.001, cs);
+        // a slab cracked across: one in thirty
+        float cd = abs((fract(q.x) - 0.35 - 0.3 * h2) * sz.x + (fract(q.y) - 0.5) * sz.y * (h2 - 0.5) * 1.8 + (gGrain - 0.5) * 0.012);
+        float crk = step(fract(h2 * 17.3), 0.034) * (1.0 - smoothstep(0.002, 0.005 + gFw, cd)) * (1.0 - smoothstep(0.01, 0.05, gFw));
+        gCol *= 1.0 - gSlab * vis * max(0.42 * chip, 0.5 * crk);
+      }
       if (gMat == ${MAT.FLAGS}) {
         // worn hollows hold dirt; the stone itself is uneven
         gCol *= 1.0 - 0.18 * smoothstep(0.55, 0.8, vwNoise2(gPl * 1.7 + 11.0)) * gMid;
@@ -263,7 +290,8 @@ const COLOR = /* glsl */ `
       } else {
         gPud = 0.5;
       }
-      gRough = gMat == ${MAT.CONCRETE} ? 0.93 : 0.8;
+      // some stones are walked smooth, others keep the grain of the flame
+      gRough = gMat == ${MAT.CONCRETE} ? 0.93 : 0.8 + (h2 - 0.6) * 0.26 * vis * min(uGndWear, 1.0);
     } else if (gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED} || gMat == ${MAT.WORN}) {
       float g1 = vwFbm2(gPl * 0.085 + 2.0);
       gCol *= 0.82 + 0.3 * g1;
@@ -348,6 +376,47 @@ const COLOR = /* glsl */ `
       gPor = 0.4;
     }
 
+    // ---- the wear of the years on everything paved: old grease, tide lines of dried puddles, gum
+    bool gPaved = gMat <= ${MAT.CONCRETE} || gMat == ${MAT.PLAZA} || gMat == ${MAT.YARD};
+    if (uGndWear > 0.5 && gPaved && gUp > 0.5) {
+      bool gRd = gMat == ${MAT.ASPHALT};
+      vec2 wp = vec2(0.812 * gPl.x + 0.583 * gPl.y, 0.812 * gPl.y - 0.583 * gPl.x);
+      float w1 = vwNoise2(wp * 0.93 + 61.0);
+      float w2 = 0.5;
+      float w3 = 0.5;
+      float wVis = 1.0 - smoothstep(0.2, 0.9, gFw);
+      if (wVis > 0.0) {
+        w2 = vwNoise2(wp * 3.1 + 12.0); // (without it the stains are round and read as shadows of nothing)
+        if (uGndWear > 1.5) w3 = vwNoise2(gPl * 10.7 + 7.0);
+      }
+      float wf = w1 * 0.56 + w2 * 0.29 + w3 * 0.15;
+      // thicker in some stretches of a street than in others; dry stains fade under the film of rain
+      float wk = wVis * (uGndWear > 1.5 ? 1.0 : 0.75) * (0.5 + 0.5 * smoothstep(0.35, 0.65, gN1 * 0.65 + gN2 * 0.35)) * (1.0 - 0.6 * uWetness);
+      float wt = 0.65 - 0.06 * gN2 + (gRd ? 0.03 : 0.0);
+      float wEdge = (uGndWear > 1.5 ? 0.012 : 0.03) + 0.12 * gFw;
+      // grease and spilt drinks: a dark core with ragged rims, half worn off inside
+      float stain = smoothstep(wt - wEdge, wt + wEdge, wf);
+      float worn = 0.62 + 0.38 * smoothstep(0.3, 0.62, w3 * 0.6 + w2 * 0.4);
+      gCol *= 1.0 - (gMat == ${MAT.PLAZA} ? 0.17 : gRd ? 0.24 : gMat == ${MAT.PAVEMENT} || gMat == ${MAT.PAVERS} ? 0.26 : 0.34) * wk * stain * worn * vec3(0.94, 1.0, 1.06);
+      // where a puddle dried: a fine dark rim, dust left inside
+      float wd = 0.335 + 0.03 * gN2;
+      float tide = smoothstep(wd + 0.02, wd - 0.03, wf);
+      float rim = 1.0 - smoothstep(0.0, 0.011 + 0.1 * gFw, abs(wf - wd));
+      gCol *= 1.0 + wk * (0.07 * tide - 0.13 * rim * (1.0 - smoothstep(0.03, 0.15, gFw)));
+      gRough -= 0.12 * wk * stain;
+      // chewing gum trodden flat: only where many people walk, a few to the square metre
+      float gumFar = 1.0 - smoothstep(0.012, 0.035, gFw);
+      if (uGndWear > 1.5 && gumFar > 0.0 && (gMat == ${MAT.SLABS} || gMat == ${MAT.PAVERS} || gMat == ${MAT.PAVEMENT})) {
+        vec2 gq = gPl / 0.36;
+        vec2 gh = vwHash22(floor(gq) + 19.0);
+        float gd = length(fract(gq) - 0.5 - (gh - 0.5) * 0.8) * 0.36;
+        float gr = 0.011 + 0.012 * fract(gh.x * 9.3);
+        float gOn = step(fract(gh.y * 23.7), (gMat == ${MAT.PAVEMENT} ? 0.12 : 0.3) * smoothstep(0.25, 0.75, gN2));
+        float gum = gOn * (1.0 - smoothstep(gr - 0.5 * gFw, gr + 0.5 * gFw + 0.003, gd)) * gumFar;
+        gCol = mix(gCol, fract(gh.x * 5.1) < 0.75 ? gCol * 0.5 : gCol * 1.12 + 0.02, 0.75 * gum);
+      }
+    }
+
     // ---- rain: damp first in patches, then dark and glossy, water standing in the hollows
     float gW = uWetness;
     // grass and earth drink the rain: no film, no mirror; setts and slabs are polished by feet and wheels
@@ -387,6 +456,22 @@ const COLOR = /* glsl */ `
 }
 `;
 
+/**
+ * The light of the sky on the ground of a street comes past the fronts, which send back the sun on their plaster: in
+ * open shade grey stone is grey, not navy, and a third lighter (street.md 9.1: a roadway in open shade has about a
+ * quarter of the light of the wall beside it). Only the ground: walls look at the street and have that light already
+ * (`ambientGround`). Under cloud and at night, when the light is grey or warm, it changes next to nothing.
+ */
+export const SHADE = /* glsl */ `
+#if defined( RE_IndirectDiffuse )
+  {
+    float gLum = dot(irradiance, vec3(0.2126, 0.7152, 0.0722));
+    float gBlue = clamp((irradiance.b - irradiance.r) / max(gLum, 1e-4) * 4.0, 0.0, 1.0);
+    irradiance = mix(irradiance, gLum * 1.3 * vec3(1.05, 1.0, 0.94), 0.85 * gBlue);
+  }
+#endif
+`;
+
 const SKY = /* glsl */ `
 #ifndef USE_ENVMAP
   if (gndRough >= 0.0) {
@@ -412,7 +497,7 @@ export function groundExtension(opts) {
   const u = opts.uniforms;
   return {
     id: 'vw-ground',
-    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon },
+    uniforms: { uWetness: u.uWetness, uSnow: u.uSnow, uSkyZenith: u.uSkyZenith, uSkyHorizon: u.uSkyHorizon, uGndWear: GROUND_WEAR },
     vertexHeader: /* glsl */ `
       attribute vec4 aGround;
       varying vec4 vGnd;`,
@@ -425,6 +510,7 @@ export function groundExtension(opts) {
       normal_fragment_maps: {
         after: 'if (gndRough >= 0.0) normal = normalize(normal + (viewMatrix * vec4(gndTilt.x, 0.0, gndTilt.y, 0.0)).xyz);',
       },
+      lights_fragment_maps: { before: SHADE },
       lights_fragment_end: { after: SKY },
     },
   };

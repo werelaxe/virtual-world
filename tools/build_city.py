@@ -139,6 +139,8 @@ def main(argv=None) -> int:
         times.append((name, time.time() - t0))
 
     print("timing: " + ", ".join(f"{n} {t:.1f}s" for n, t in times) + f"; total {time.time() - t_all:.1f}s")
+    if "chunks" in stages and city.out_dir.resolve() == (ROOT / "public" / "data" / city.id).resolve():
+        print(f"next: node scripts/addresses.mjs --city={city.id}   (addresses.vwz, the search on the map, follows the chunks)")
     return 0
 
 

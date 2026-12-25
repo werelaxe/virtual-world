@@ -36,6 +36,7 @@
  * API for other systems
  * - `ctx.player.attachTo(object3d, offset, { turn })` / `ctx.player.detach()`: ride something; while attached
  *   the controller does not move the body (look only), see src/core/player.js.
+ * - `ctx.player.vehicle = { drive(dt, frame, motion) }`: drive the body oneself with the frame input (a scooter).
  * - `ctx.player.swimming`, `ctx.player.running`, `ctx.player.grounded`, `ctx.player.velocity` are kept current.
  * - `controller.api` (also `ctx.player.controller`): `{ motion, touch, gamepad, frame }` for tests and tools;
  *   `ctx.player.controller.motion.tryClimbOut()` etc.
@@ -44,6 +45,7 @@
  */
 import { Vector3 } from 'three';
 import { clamp, DEG2RAD } from '../core/geo.js';
+import { Rescue } from './unstuck.js';
 import { Motion, FLY_MIN, FLY_MAX, DEFAULT_PARAMS } from './motion.js';
 import { defineSettings, setting } from './settings.js';
 import { TouchControls, isTouchDevice } from './touch.js';
@@ -73,22 +75,25 @@ const _right = new Vector3();
  * @property {boolean} run held run (key, trigger) @property {boolean} runToggle a toggle press (key in toggle
  *   mode, touch button, stick press)
  * @property {boolean} jump @property {boolean} jumpHeld @property {boolean} fly toggle flight
+ * @property {boolean} leave get off the vehicle (touch button)
  * @property {number} lookYaw @property {number} lookPitch radians to add
  * @property {number} speedSteps wheel notches for the flight speed (positive: slower)
  */
 function newFrame() {
-  return { moveX: 0, moveY: 0, up: 0, run: false, runToggle: false, jump: false, jumpHeld: false, fly: false, lookYaw: 0, lookPitch: 0, speedSteps: 0 };
+  return { moveX: 0, moveY: 0, up: 0, run: false, runToggle: false, jump: false, jumpHeld: false, fly: false, leave: false, lookYaw: 0, lookPitch: 0, speedSteps: 0 };
 }
 
 function clearFrame(f) {
   f.moveX = f.moveY = f.up = f.lookYaw = f.lookPitch = f.speedSteps = 0;
-  f.run = f.runToggle = f.jump = f.jumpHeld = f.fly = false;
+  f.run = f.runToggle = f.jump = f.jumpHeld = f.fly = f.leave = false;
 }
 
 /** The controller's state; one per page (systems are singletons). */
 const S = {
   ctx: null,
   motion: null,
+  /** Sets a player who is shut in somewhere back to the pavement. @type {Rescue|null} */
+  rescue: null,
   touch: null,
   gamepad: null,
   frame: newFrame(),
@@ -232,7 +237,7 @@ function cameraFeel(ctx, dt) {
   let bob = 0;
   let sway = 0;
 
-  if (p.mode === 'walk' && !p.attachment && (p.grounded || m.swimming)) {
+  if (p.mode === 'walk' && !p.attachment && !p.vehicle && (p.grounded || m.swimming)) {
     if (m.swimming) {
       // strokes: one every ~1.1 s while moving
       if (speed > 0.25) {
@@ -309,7 +314,7 @@ function wantTouchLayout(ctx) {
 function touchVisible(ctx) {
   const ui = ctx.ui || {};
   const st = ui.state;
-  if (st) return !!st.shown && st.phase === 'play' && !st.menu && !st.photo;
+  if (st) return !!st.shown && st.phase === 'play' && !st.menu && !st.photo && !st.opening;
   return !(ctx.engine && ctx.engine.shot);
 }
 
@@ -321,7 +326,7 @@ function updateTouch(ctx) {
     S.touch.setLayout(want);
     if (!want) S.touch.release();
   }
-  if (want) S.touch.sync(ctx.player.mode, ctx.player.mode === 'fly' ? false : S.runLatched || ctx.player.running, ctx.player.flySpeed);
+  if (want) S.touch.sync(ctx.player.mode, ctx.player.mode === 'fly' ? false : S.runLatched || ctx.player.running, ctx.player.flySpeed, !!ctx.player.vehicle);
 }
 
 /* --------------------------------------------------------------------------------------------- api */
@@ -361,6 +366,7 @@ const controller = {
     S.touchWanted = null;
     S.motion = new Motion({ player: ctx.player, world: ctx.world, city: ctx.city, emit });
     S.motion.reset(ctx.player.mode === 'walk');
+    S.rescue = new Rescue();
 
     const canvas = ctx.renderer && ctx.renderer.domElement ? ctx.renderer.domElement : ctx.input && ctx.input.element;
     const root = ctx.ui && ctx.ui.root;
@@ -370,6 +376,7 @@ const controller = {
     S.off = [
       ctx.events.on('player:teleport', (e) => {
         S.motion.reset(!!e.snap);
+        S.rescue.reset();
         S.landDip = S.landVel = 0;
       }),
       ctx.events.on('player:land', (e) => {
@@ -426,7 +433,7 @@ const controller = {
       toggled = true;
     }
     if (f.jump) {
-      if (!toggled && setting(ctx.settings, 'player.doubleTapFly', true) && S.time - S.lastJumpAt < DOUBLE_TAP && !S.motion.swimming && !p.attachment) {
+      if (!toggled && setting(ctx.settings, 'player.doubleTapFly', true) && S.time - S.lastJumpAt < DOUBLE_TAP && !S.motion.swimming && !p.attachment && !p.vehicle) {
         toggleFly(ctx);
         toggled = true;
         S.lastJumpAt = -10;
@@ -450,8 +457,13 @@ const controller = {
       S.motion.fly(dt, intent, S.params);
       p.running = run;
       p.swimming = false;
+    } else if (p.vehicle) {
+      p.vehicle.drive(dt, f, S.motion);
+      p.running = false;
+      p.swimming = S.motion.swimming;
     } else {
       S.motion.walk(dt, intent, S.params);
+      S.rescue.update(dt, S.motion, Math.abs(f.moveX) > 0.05 || Math.abs(f.moveY) > 0.05);
       p.running = run && !S.motion.swimming && (Math.abs(f.moveX) > 0.05 || Math.abs(f.moveY) > 0.05);
       p.swimming = S.motion.swimming;
     }

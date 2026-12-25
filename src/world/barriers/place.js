@@ -10,8 +10,9 @@
  *   rendered walls, granite retaining walls, road guard rails, handrails.
  * - Bays are laid along each straight run (n = round(run / nominal) bays, so a bay is within ±25 % of its
  *   model); posts or piers at the ends, at the vertices and between bays.
- * - Gates: a `gate` prop within 1 m of the line cuts it; in a garden the gate stands open (piers only), elsewhere
- *   closed leaves fill it. A `liftgate` (drawn by the furniture) cuts an open gap.
+ * - Gates: a `gate` prop within 1 m of the line cuts it; in a garden, and on a footpath, the gate stands open (posts
+ *   only), across a drive closed leaves fill it. A `liftgate` (drawn by the furniture) cuts an open gap.
+ * - A way of the map that goes through the line where no gate is mapped finds an open wicket there (`wayCuts`).
  * - Bridges (decks.js): a line along a railing of the bridge kit is that railing and is left out; the joints of the
  *   leaves of a drawbridge cut a line, so that a bay belongs either to the leaf or to the fixed deck.
  * - The low wall round the stairs of an underpass (roads/wells.js) becomes its whole stair well (`layWell`).
@@ -188,6 +189,50 @@ function arcLengths(pts) {
   const s = new Float64Array(n);
   for (let k = 1; k < n; k++) s[k] = s[k - 1] + Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
   return s;
+}
+
+/** Widest gate of a footpath, metres: it stands open. */
+const FOOT_GATE = 3;
+/** Foot ways of the map; the others are roads and drives. */
+const FOOT = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
+
+/**
+ * The openings the ways of the tile need in a line: a way drawn through a fence is one people go through.
+ * @param {Float64Array|number[]} pts metres @param {ArrayLike<number>} S arc lengths
+ * @param {Array<{w: Object, pts: number[], width: number}>} ways of the tile (Context.ways)
+ * @param {number[][]} cuts intervals already cut (gates); a way near one of them goes through that
+ * @returns {number[][]} intervals along the line
+ */
+export function wayCuts(pts, S, ways, cuts) {
+  const out = [];
+  const L = S[S.length - 1];
+  for (const { w, pts: q, width } of ways) {
+    // on a bridge the way runs over the line
+    if (w.br !== undefined) continue;
+    const want = FOOT.has(w.k) ? Math.max(1.6, Math.min(3, width + 0.4)) : Math.max(3, Math.min(5, width + 0.5));
+    for (let k = 0; k + 3 < pts.length; k += 2) {
+      const ax = pts[k];
+      const ay = pts[k + 1];
+      const dx = pts[k + 2] - ax;
+      const dy = pts[k + 3] - ay;
+      for (let m = 0; m + 3 < q.length; m += 2) {
+        const ex = q[m + 2] - q[m];
+        const ey = q[m + 3] - q[m + 1];
+        const det = dx * ey - dy * ex;
+        if (det === 0) continue;
+        const t = ((q[m] - ax) * ey - (q[m + 1] - ay) * ex) / det;
+        const u = ((q[m] - ax) * dy - (q[m + 1] - ay) * dx) / det;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const s = S[k >> 1] + (S[(k >> 1) + 1] - S[k >> 1]) * t;
+        if (cuts.some((c) => s > c[0] - 2 && s < c[1] + 2)) continue;
+        const sin = Math.abs(det) / (Math.hypot(dx, dy) * Math.hypot(ex, ey) || 1);
+        const half = Math.min(3, want / 2 / Math.max(0.3, sin));
+        // no stump of a bay is left at the end of the line
+        out.push([s - half < 0.8 ? -1 : s - half, s + half > L - 0.8 ? L + 1 : s + half]);
+      }
+    }
+  }
+  return out;
 }
 
 /** Subtract intervals [a, b] from [0, L]. */
@@ -399,18 +444,22 @@ export function placeBarriers(tile, opts) {
       if (sAt < 0) continue;
       const w = Math.max(1.0, Math.min(6, g.w > 0 ? g.w : 1.4));
       cuts.push([sAt - w / 2, sAt + w / 2]);
-      if (g.k === 'gate') gateSpots.push([sAt, w]);
+      if (g.k === 'gate' && w > FOOT_GATE) gateSpots.push([sAt, w]);
     }
     if (decks) {
       // (a guard rail stands along the roadway, whatever the railing at the edge of the deck)
       if (b.k !== 'guard_rail') for (const c of railCuts(pts, S, decks.rails, b.k === 'retaining_wall' ? decks.plans : null)) cuts.push(c);
       if (decks.leaves.length) for (const c of leafCuts(pts, S, decks)) cuts.push(c);
     }
+    for (const c of wayCuts(pts, S, C.ways, cuts)) {
+      cuts.push(c);
+      counts.wicket = (counts.wicket || 0) + 1;
+    }
     const fam = cls.family;
     const seed = u;
     for (const [s0, s1] of freeIntervals(L, cuts)) metres += s1 - s0;
     for (const [s0, s1] of freeIntervals(L, cuts)) layStretch(out, pts, S, s0, s1, fam, cls, base, seed);
-    // gates: open in gardens (piers only), closed leaves elsewhere
+    // gates: open in gardens (posts only), closed leaves elsewhere
     for (const [s, w] of gateSpots) {
       const s0 = Math.max(0, s - w / 2);
       const s1 = Math.min(L, s + w / 2);

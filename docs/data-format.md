@@ -11,6 +11,7 @@ public/data/<id>/manifest.json
 public/data/<id>/chunks/<ci>_<cj>.vwz   gzip(JSON): a chunk of chunkTiles x chunkTiles tiles
 public/data/<id>/far.vwz                gzip(JSON): whole-city far LOD buildings
 public/data/<id>/nav.vwz                gzip(JSON): whole-city navigation graph, transit routes, waterways
+public/data/<id>/addresses.vwz          gzip(JSON): streets and house numbers for the search on the map
 public/data/<id>/overview.png           whole-city ground overview (RGBA; water has alpha 0)
 ```
 
@@ -778,6 +779,25 @@ FarBuilding = { "id": 123456, "h": 21.5, "mh": 0, "lv": 5, "rs": "hipped", "rh":
   written as the one part they were cut from.
 - Every building of the chunks is present, either itself or through at least one of its parts
   (`tools/validate.py` checks this). Saint Petersburg: 30 517 volumes, 220 000 vertices, 1.5 MB.
+
+## addresses.vwz
+
+What the search on the map finds: every named street and every address of the chunks. It is not a stage of the bake:
+`node scripts/addresses.mjs` derives it from the finished chunk files, so **run it after every bake that writes chunks**
+(`npm run bundle` does it by itself, and `tests/address-search.test.js` fails while the file and the chunks differ). The
+page fetches it when the search box is first used.
+
+```jsonc
+{ "format": 1, "addresses": 18162, "streets": [Street, ...] }          // streets sorted by name
+Street = ["Невский проспект", 1792, -713,                               // name; a point of the street near its middle: e, n
+          "1/4|2|3 литА|...", [e0, n0, de1, dn1, ...]]                  // optional: house numbers by number, and a point of each
+```
+
+All coordinates are planar metres, whole. The points of the houses are differences, each to the one before it. The point of
+a house lies on its outline, in the middle of the side nearest to the street of its address (where no such street runs
+within 120 m: on a wall flagged STREET). Spellings of one street (`Канала` / `канала`, `е` / `ё`, `линии В.О.` / `линия
+В.О.`) are one entry under the name the map draws; an address on several buildings is the largest of them; the few
+addresses without a street are left out. Numbers are kept as in `ad`: `16/21`, `4 к2`, `9 литБ`, `12 с1`.
 
 ## nav.vwz
 

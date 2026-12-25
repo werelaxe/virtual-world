@@ -169,7 +169,7 @@ export function rampart(g, o) {
   const plan = planRampart(o);
   const { outer, holes, edges, topRing, pin, gates, tan, foot, walk, top, batter } = plan;
   const byI = new Map(edges.map((e) => [e.i, e]));
-  const nArch = g.seg(12, 6, 3);
+  const nArch = g.seg(12, 5, 3);
   const outerCut = new Map(), innerCut = new Map();
   for (const gt of gates) {
     if (!outerCut.has(gt.e.i)) outerCut.set(gt.e.i, []);

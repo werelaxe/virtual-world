@@ -34,6 +34,7 @@ import { LAYOUT, STRIDE, KIND, ARM } from './look.js';
 import { ZONE, weddingSeason, whiteNights } from './demand.js';
 import { sitesOf } from './sites.js';
 import { createWalkStep } from '../nav/walk.js';
+import { inSeason } from '../scooter/rules.js';
 import { DRAW_SPANS, DRAW_TIMES, SEASON, drawClosed } from '../../world/bridges/schedule.js';
 
 /** `WHY` code of the crowd for a figure of a scene. */
@@ -79,6 +80,9 @@ const MEGA = [0xf2f2f0, 0xd4342f, 0xe8e2d4];
 const BOAT_SEASON = [110, 319];
 /** Fleets of the rental scooters (street.md 10.12): yellow, purple, white-black. */
 const SCOOTER_TINTS = [0xf5d21f, 0x7a3fc2, 0xf2f2f0];
+/** Scooters the player has left somewhere, at most: the oldest is fetched away. */
+const SCOOTERS_LEFT = 12;
+const spotKey = (it) => `${Math.round(it.x * 20)}_${Math.round(it.z * 20)}`;
 /** Rings round the player in which the bridge watchers are placed, nearest first, metres. */
 const WATCH_RINGS = [0, 45, 90, 1e9];
 /** The same for the cafes and the bars: a scene's share of the figures goes to the doors the player is near. */
@@ -133,6 +137,9 @@ export class Scenes {
     /** Things standing in the street now (references into the layouts). */
     this.list = [];
     this.listN = 0;
+    /** Parked scooters the player rode away from their row (`spotKey`), and the ones left standing elsewhere. */
+    this.scootersTaken = new Set();
+    this.scootersLeft = [];
     this._ground = null;
     /** Fixed spots whose figure holds something. */
     this.held = [];
@@ -345,6 +352,7 @@ export class Scenes {
 
   _show(it) {
     if (!this._near(it.x, it.z, 40)) return;
+    if (it.kind === GEAR.SCOOTER && !it.left && this.scootersTaken.size && this.scootersTaken.has(spotKey(it))) return;
     if (!(it.y === it.y)) it.y = this.c._heightAt(it.x, it.z);
     this.list[this.listN++] = it;
   }
@@ -2030,7 +2038,12 @@ export class Scenes {
   _scooters() {
     const c = this.c;
     const day = c.day;
-    if (day < 121 || day > 304) return;
+    if (!inSeason(day)) {
+      this.scootersLeft.length = 0;
+      this.scootersTaken.clear();
+      return;
+    }
+    this._showAll(this.scootersLeft);
     if (!c.walk || !c.nLanes) return;
     const R2 = (Math.min(c.radius, this.distance + 30)) ** 2;
     let n = 0;
@@ -2056,6 +2069,46 @@ export class Scenes {
       this._showAll(lay);
       n++;
     }
+  }
+
+  /** The parked scooter nearest to a point within `r` metres, or null (src/sim/scooter.js boards it). */
+  scooterNear(x, z, r) {
+    let best = null;
+    let d1 = r * r;
+    for (let k = 0; k < this.listN; k++) {
+      const it = this.list[k];
+      if (it.kind !== GEAR.SCOOTER) continue;
+      const d2 = (it.x - x) ** 2 + (it.z - z) ** 2;
+      if (d2 <= d1) {
+        d1 = d2;
+        best = it;
+      }
+    }
+    return best;
+  }
+
+  /** Take a parked scooter out of the street at once. */
+  takeScooter(it) {
+    const left = this.scootersLeft.indexOf(it);
+    if (left >= 0) this.scootersLeft.splice(left, 1);
+    else this.scootersTaken.add(spotKey(it));
+    for (let k = 0; k < this.listN; k++) {
+      if (this.list[k] !== it) continue;
+      this.list[k] = this.list[--this.listN];
+      break;
+    }
+  }
+
+  /** Leave a scooter standing at a place. @param {number} yaw compass radians @returns {Object} the thing */
+  leaveScooter(x, y, z, yaw, tint) {
+    const it = item(GEAR.SCOOTER, x, z, yaw, 0, tint);
+    it.y = y;
+    it.roll = 0.14;
+    it.left = true;
+    this.scootersLeft.push(it);
+    this.list[this.listN++] = it;
+    while (this.scootersLeft.length > SCOOTERS_LEFT) this.takeScooter(this.scootersLeft[0]);
+    return it;
   }
 
   /** A row along the kerb edge of the pavement (or one scooter by the wall): standing on their stands, a few lying. */

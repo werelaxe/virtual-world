@@ -7,12 +7,16 @@
  * arrows, tram rails in their paved bed, manhole covers, storm gratings, tactile paving, oil stains.
  *
  * Settings: `roads.detailDistance` (metres: where the layer has faded out) and `roads.density` (how many of
- * the small things are made). `ctx.world.roads` = `{ material, stats() }`.
+ * the small things are made), `roads.wear` (stains and chips on the paving: off, simple, full). `ctx.world.roads` = `{ material, stats() }`.
  */
 import { meshFromData } from './meshdata.js';
 import { DecalLevel, setupDecalMesh } from '../core/decal.js';
 import { createStreetMaterial, gutterSeason } from './roads/streetShader.js';
 import { cityGround } from './roads/cityGround.js';
+import { GROUND_WEAR } from './roads/groundShader.js';
+
+/** Values of the setting `roads.wear` as the ground shader takes them. */
+const WEAR = { off: 0, simple: 1, full: 2 };
 
 export default {
   id: 'roads',
@@ -47,6 +51,22 @@ export default {
       default: 1,
       presets: { low: 0.4, medium: 0.7, high: 1, ultra: 1.3 },
     });
+
+    settings.define({
+      key: 'roads.wear',
+      label: 'Следы износа на мостовой',
+      description: 'Старые пятна, следы высохших луж, сколы плит и заплаты под ногами',
+      category: 'Графика',
+      type: 'select',
+      options: [
+        { value: 'off', label: 'нет' },
+        { value: 'simple', label: 'простые' },
+        { value: 'full', label: 'подробные' },
+      ],
+      default: 'full',
+      presets: { low: 'simple', medium: 'simple', high: 'full', ultra: 'full' },
+    });
+    GROUND_WEAR.value = WEAR[settings.get('roads.wear')] ?? 2;
 
     this._ctx = ctx;
     this._fade = { value: settings.get('roads.detailDistance') };
@@ -92,6 +112,7 @@ export default {
     this._off = tiles.registerLayer(layer);
     this._unsub = events.on('settings:changed', (e) => {
       if (e.key === 'roads.detailDistance') this._fade.value = e.value;
+      else if (e.key === 'roads.wear') GROUND_WEAR.value = WEAR[e.value] ?? 2;
       else if (e.key === 'roads.density' && e.value !== this._density) {
         this._density = e.value;
         tiles.registerLayer(layer); // registering again rebuilds the tiles that are shown

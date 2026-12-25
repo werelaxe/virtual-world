@@ -27,6 +27,10 @@ const FOOT = -3, WALK = 10.9, TOP = 12.0, BATTER = 0.45, STRING = 8.8;
 /** Gates, as points on the outer outline (local metres, from the OSM gate nodes). */
 const NEVSKY = { x: 57.1, z: 133.6, w: 4.4, h: 7.0 };
 const PETROVSKY = { x: 229.2, z: 23.9, w: 4.0, h: 6.4 };
+/** Васильевские and Никольские ворота: plain vaulted drives through the west and the north curtain, where the roads of
+ * the map run through the walls; their width is the road's, their height an estimate. */
+const VASILIEVSKY = { x: -224.5, z: 0.3, w: 4.0, h: 5.0 };
+const NIKOLSKY = { x: 103.4, z: -128.7, w: 4.0, h: 5.0 };
 const IOANNOVSKY = { x: 335.9, z: 2.5, w: 3.4, h: 5.0 };
 /** The noon guns on the Naryshkin Bastion (OSM cannon nodes); `gunSpots` sets them on the parapet, facing out. */
 const GUNS = [[-48.8, 166.4], [-36.2, 172.5]];
@@ -97,7 +101,7 @@ function mainPlan(env, far) {
     outer: simplify(o.ring, tol),
     holes: o.holes.map((h) => simplify(h, tol)),
     foot: FOOT, walk: WALK, top: TOP, thick: 0.9, batter: BATTER, stringY: STRING,
-    gates: [{ ...NEVSKY, id: 'nevsky' }, { ...PETROVSKY, id: 'petrovsky' }],
+    gates: [{ ...NEVSKY, id: 'nevsky' }, { ...PETROVSKY, id: 'petrovsky' }, { ...VASILIEVSKY, id: 'vasilievsky' }, { ...NIKOLSKY, id: 'nikolsky' }],
   };
 }
 

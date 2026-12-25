@@ -5,7 +5,7 @@
  * (lane and centre lines, zebras, stop lines, arrows, the letter of a bus lane, give-way triangles, yellow boxes,
  * yellow kerb lines, warning signs painted before crossings, parking bays, the zigzag of a stop, speed bumps),
  * wheel tracks and the oil band of each lane, tactile paving, manhole covers, hatches, storm gratings (also at
- * the low point beside every dropped kerb), oil stains.
+ * the low point beside every dropped kerb), oil stains, the grime along kerbs and at the foot of the walls.
  *
  * All of it is derived from the baked data (docs/data-format.md): `ways` (class, lanes, width, one-way),
  * `rails`, `props` (`crossing`, `signal`, `stop`, `bump`, `manhole`), the kerb lines of the land, and from the
@@ -20,11 +20,12 @@ import { closestOnPolyline, distSqToSegment, pointInRing } from '../../core/geo.
 import { hashFloat, rng } from '../../core/rng.js';
 import { hexToRgb, srgbToLinearByte, KERB_COLOR } from '../palette.js';
 import { buildPolyGrid, classify } from '../geom/grid.js';
+import { pointInRings } from '../geom/poly.js';
 import { kerbLines } from '../geom/terrain.js';
 import { offsetPolyline } from '../geom/offset.js';
 import { deckProfile } from '../bridges.js';
 import { isDrivable, wayTier, angleByte } from './surfaces.js';
-import { tileCrossings, tileRamps, rampHeight, rampBoxes, densifyNearRamps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
+import { tileCrossings, tileRamps, rampHeight, rampBoxes, densifyNearRamps, segmentSteps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
 
 import { laneLayout } from './lanes.js';
 import { tileWells, wellIslands } from './wells.js';
@@ -58,7 +59,7 @@ export const DECAL = Object.freeze({
   COVER: 8,
   /** Tactile paving. uv: metres. */
   TACTILE: 9,
-  /** Oil stain. uv: -1..1. */
+  /** Oil stain. uv: -1..1. Variant 1: the damp patch round a storm grating. */
   STAIN: 10,
   /** Ballast and sleepers of a railway track. uv: metres along, metres across. */
   BALLAST: 11,
@@ -71,6 +72,8 @@ export const DECAL = Object.freeze({
   RUT: 13,
   /** A repair of the roadway: a sawn rectangle of newer asphalt. uv: metres from its middle. Variant: half its width, 5 cm. */
   PATCH: 14,
+  /** Dirt gathered along the foot of a wall (variant 0) or behind the kerb stones (1). uv: metres along, 0 (edge) .. 1. */
+  DIRT: 15,
 });
 
 /** Dash patterns of `DECAL.LINE`: [stroke, gap] in metres (GOST R 51256, docs/style/street.md 9.2). */
@@ -85,6 +88,11 @@ export const DASH = Object.freeze([
 
 /** The dirt along the kerb reaches this far over the roadway, metres. */
 const GUTTER_WIDTH = 0.6;
+/** The grime along the foot of a wall and behind the kerb stones reaches this far over the pavement, metres. */
+export const WALL_DIRT = 1.15;
+const KERB_DIRT = 0.45;
+/** Buildings without walls on the ground. */
+const WALL_LESS = new Set(['roof', 'carport', 'canopy', 'porch', 'balcony', 'bridge', 'tent']);
 /** Metres between two storm gratings on one kerb, at least. */
 const GRATE_GAP = 18;
 
@@ -523,6 +531,7 @@ export function buildStreet(tile, opts) {
   const { ramps, mouths, crossingCount } = tileRamps(tile, crossings, kerbs, T);
   const boxes = rampBoxes(ramps);
   const landAt = ramps.length ? (x, y) => rampHeight(ramps, x, y, curb) : curb;
+  const landAtOf = typeof landAt === 'function' ? landAt : () => landAt;
   stats.ramps = crossingCount;
   let kerbRun = hashFloat(tileKey, 'grate') * 40;
   /** Places of the gratings that stand every so many metres: kerb line, metres along it. */
@@ -536,7 +545,9 @@ export function buildStreet(tile, opts) {
     stats.kerb += L;
     const seed = Math.floor(hashFloat(tileKey, 'kerb', q) * 255);
     const s0 = hashFloat(tileKey, 'kerbs', q) * 50;
-    kerbTop(densifyNearRamps(line.pts, boxes, 0.25, ramps.length ? landAt : null), s0, line.closed, seed);
+    const dense = densifyNearRamps(line.pts, boxes, 0.25, ramps.length ? landAt : null);
+    kerbTop(dense, s0, line.closed, seed);
+    if (density >= 0.5) ribbon(0, dense, s0, 0.15, 0.15 + KERB_DIRT, 0, 1, landAt, NEUTRAL, DECAL.DIRT, 1, 0, seed, line.closed);
     ribbon(0, line.pts, s0, 0, -GUTTER_WIDTH, 0, 1, 0, NEUTRAL, DECAL.GUTTER, 0, 0, seed, line.closed);
     // an island in the roadway has none: the water runs from it to the kerbs of the street
     if (line.closed && L < 120) {
@@ -578,6 +589,7 @@ export function buildStreet(tile, opts) {
       if (d < (o[2] * ux + o[3] * uy < -0.5 ? 5 : GRATE_GAP)) return false;
     }
     grates.push([gx, gy, ux, uy]);
+    if (density >= 0.5) rect(0, gx - uy * 0.02, gy + ux * 0.02, ux, uy, 1.1, 0.24, 0, NEUTRAL, DECAL.STAIN, 1, 0, seed, -1, 1, -0.6, 0.6);
     rect(2, gx, gy, ux, uy, 0.4, 0.2, 0, IRON, DECAL.COVER, 2, 0, seed, -1, 1, -1, 1);
     stats.gratings++;
     return true;
@@ -859,6 +871,21 @@ export function buildStreet(tile, opts) {
     const wear = Math.floor(30 + hashFloat(tileKey, 'stop', p.x, p.y) * 150);
     rect(1, q[0] - q[3] * mid, q[1] + q[2] * mid, q[2], q[3], 0.2, (hi - lo) / 2 - 0.1, 0, WHITE, DECAL.PAINT, 0, wear, p.x & 255, 0, 0.4, lo, hi);
     stats.stopLines++;
+    // where the cars stand waiting, they drip: under the engines of the first two in each lane
+    const drip = rng(tileKey, 'drip', p.x, p.y);
+    for (let k = 0; k < own * 2; k++) {
+      if (drip.next() > 0.75 * density) continue;
+      const sd = s - dir * (1.6 + (k >= own ? 5.5 : 0) + drip.range(0, 1.4));
+      if (sd < 0.5 || sd > st.L - 0.5) continue;
+      const o = lo + ((hi - lo) * ((k % own) + 0.5)) / own + drip.range(-0.35, 0.35);
+      const at = pointAt(st.pl, st.cum, sd);
+      const x = at[0] - at[3] * o;
+      const y = at[1] + at[2] * o;
+      const r = drip.range(0.25, 0.55);
+      if (st.br || kindAt(x, y) !== 1) continue;
+      rect(3, x, y, 1, 0, r, r, 0, NEUTRAL, DECAL.STAIN, 0, 0, drip.int(0, 255), -1, 1, -1, 1);
+      stats.stains++;
+    }
     if (own >= 2 && st.tier !== 'C') {
       for (const back of [7, 27]) {
         const sa = s - dir * (back + 5);
@@ -1035,7 +1062,7 @@ export function buildStreet(tile, opts) {
             rect(1, x - p[3] * side * 0.4, y + p[2] * side * 0.4, p[2], p[3], 0.05, 0.4, 0, WHITE, DECAL.PAINT, 0, wear, st.w.id & 255, 0, 0.1, 0, 0.8);
             stats.bays++;
           }
-          if (rnd.next() < 0.3 * density) {
+          if (rnd.next() < 0.45 * density) {
             const ox = x + p[2] * rnd.range(1, 5) - p[3] * side * rnd.range(0.7, 1.3);
             const oy = y + p[3] * rnd.range(1, 5) + p[2] * side * rnd.range(0.7, 1.3);
             const r = rnd.range(0.25, 0.6);
@@ -1235,6 +1262,112 @@ export function buildStreet(tile, opts) {
       const x = p[0] - p[3] * off;
       const y = p[1] + p[2] * off;
       if (density > 0 && kindAt(x, y) === 0) cover(x, y, p[2], p[3], 1, pick.int(0, 255));
+    }
+  }
+
+  /* ---- the grime along the foot of the walls (houses that stand on the ground; not across the mouth of a passage) */
+  if (density >= 0.5) {
+    // (a house may reach over the border of the tile: there the land goes on)
+    const onLand = (x, y) => {
+      const k = kindAt(x, y);
+      return k === 0 || (k < 0 && (x < 0 || y < 0 || x > T || y > T));
+    };
+    // a house drawn by its parts: which of them stand on the ground (an upper storey over an open arcade does not)
+    const feet = new Map();
+    for (const p of tile.parts || []) {
+      if (!p || !p.b || !p.p || p.mh > 0 || WALL_LESS.has(p.k)) continue;
+      if (!feet.has(p.b)) feet.set(p.b, []);
+      feet.get(p.b).push(p.p);
+    }
+    for (const b of tile.buildings || []) {
+      if (!b || !b.p || b.nw || b.mh > 0 || WALL_LESS.has(b.k)) continue;
+      const stands = b.hp ? feet.get(b.id) || [] : null;
+      const seed = Math.floor(hashFloat(b.id, 'grime') * 255);
+      for (let r = 0; r < b.p.length; r++) {
+        const ring = b.p[r];
+        const n = ring.length >> 1;
+        if (n < 3) continue;
+        let area = 0;
+        for (let k = 0, j = n - 1; k < n; j = k++) area += ring[2 * j] * ring[2 * k + 1] - ring[2 * k] * ring[2 * j + 1];
+        // the open side: right of an outline that runs anticlockwise, and of a court that runs clockwise
+        const side = (area > 0) === (r === 0) ? 1 : -1;
+        const flags = b.wf && b.wf[r];
+        let s = 0;
+        let px = 0;
+        let py = 0;
+        let last = -1; // the outer corner of the strip before, for the wedge round a corner of the house
+        for (let k = 0; k <= n; k++) {
+          const k0 = k % n;
+          const q = (k + 1) % n;
+          const ax = ring[2 * k0] / 100;
+          const ay = ring[2 * k0 + 1] / 100;
+          const dx = ring[2 * q] / 100 - ax;
+          const dy = ring[2 * q + 1] / 100 - ay;
+          const l = Math.hypot(dx, dy);
+          if (l < 1e-3) continue;
+          const nx = (dy / l) * side;
+          const ny = (-dx / l) * side;
+          const open = !(flags && flags[k0] & 5);
+          const vtx = (x, y, u, v) => out.v(x, y, landAtOf(x, y), u, v, NEUTRAL, DECAL.DIRT, 0, 0, seed);
+          if (open && last >= 0 && (px * ny - py * nx) * side > 0.05) {
+            const w = vtx(ax, ay, s, 0);
+            const e = vtx(ax + nx * WALL_DIRT, ay + ny * WALL_DIRT, s, 1);
+            if (side > 0) out.tri(0, w, last, e);
+            else out.tri(0, w, e, last);
+          }
+          last = -1;
+          if (k === n) break;
+          if (open) {
+            // the walls between the mouths of the passages on this edge
+            const gaps = (b.ao || []).filter((o) => o[0] === r && o[1] === k0).map((o) => [o[2] / 100, o[3] / 100]);
+            // nor is there any where a roadway comes up to the wall, or where no part of the house comes down to the
+            // ground just inside the outline
+            const m = Math.max(1, Math.ceil(l / 1.5));
+            for (let q = 0; q < m; q++) {
+              const t = ((q + 0.5) * l) / m;
+              const wx = ax + (dx / l) * t;
+              const wy = ay + (dy / l) * t;
+              const foot = !stands || stands.some((p) => pointInRings((wx - nx * 0.3) * 100, (wy - ny * 0.3) * 100, p));
+              if (!foot || !onLand(wx + nx * 0.4, wy + ny * 0.4)) gaps.push([(q * l) / m, ((q + 1) * l) / m]);
+            }
+            gaps.sort((o, o2) => o[0] - o2[0]);
+            gaps.push([l, l]);
+            let from = 0;
+            for (const g of gaps) {
+              if (g[0] - from > 0.05) {
+                const x0 = ax + (dx / l) * from;
+                const y0 = ay + (dy / l) * from;
+                const x1 = ax + (dx / l) * g[0];
+                const y1 = ay + (dy / l) * g[0];
+                const ox = nx * WALL_DIRT;
+                const oy = ny * WALL_DIRT;
+                // (beside a passage the land comes down to the dropped kerb: the strip follows it)
+                const steps = segmentSteps(x0 + ox, y0 + oy, x1 + ox, y1 + oy, boxes, 0.4);
+                let a = -1;
+                for (const t of steps) {
+                  const x = x0 + (x1 - x0) * t;
+                  const y = y0 + (y1 - y0) * t;
+                  const u = s + from + (g[0] - from) * t;
+                  const w = vtx(x, y, u, 0);
+                  vtx(x + ox, y + oy, u, 1);
+                  if (a >= 0) {
+                    if (side > 0) out.quad(0, a, a + 1, w + 1, w);
+                    else out.quad(0, a, w, w + 1, a + 1);
+                  }
+                  a = w;
+                }
+                last = a + 1;
+              }
+              else if (g[0] === l) last = -1; // a passage runs to the corner
+              from = Math.max(from, g[1]);
+            }
+            stats.grime = (stats.grime || 0) + l;
+          }
+          px = nx;
+          py = ny;
+          s += l;
+        }
+      }
     }
   }
 

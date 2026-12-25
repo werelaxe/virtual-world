@@ -7,6 +7,7 @@
 import { Vector3 } from 'three';
 import { h, setText, setHidden, icon, ICONS } from './dom.js';
 import { drawPlaces, drawPlayer } from './mapData.js';
+import { drawRoute } from './routeLine.js';
 import { NBSP, buildingLabel, compassPoint, fmtClock, fmtDate, fmtDist, fmtNum, fmtTemp, splitStreetName, WATER_KINDS, keyName } from './text.js';
 
 const SLOTS = ['tl', 'tc', 'tr', 'bl', 'bc', 'br'];
@@ -285,7 +286,7 @@ export function createHud(app) {
     const rotate = settings.get('ui.minimapRotate');
     const alt = player.mode === 'fly' ? Math.max(0, pos.y) : 0;
     const range = settings.get('ui.minimapRange') * (1 + Math.min(5, alt / 160));
-    const sig = `${size}|${Math.round(pos.x * 2)}|${Math.round(pos.z * 2)}|${Math.round(player.yawDeg)}|${rotate}|${Math.round(range)}|${map.version}|${info.version}`;
+    const sig = `${size}|${Math.round(pos.x * 2)}|${Math.round(pos.z * 2)}|${Math.round(player.yawDeg)}|${rotate}|${Math.round(range)}|${map.version}|${info.version}|${ctx.world.guide ? ctx.world.guide.version : 0}`;
     if (sig === mmSig) return;
     mmSig = sig;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -302,6 +303,7 @@ export function createHud(app) {
     const g = mmCanvas.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     map.draw(g, mmView);
+    drawRoute(g, mmView, ctx.world.guide, { width: 3 });
     drawPlaces(g, mmView, info.places, { labels: false });
     drawPlayer(g, mmView, pos.x, pos.z, player.yaw, 7);
     // «С» rides the frame towards north.

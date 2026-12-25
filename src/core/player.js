@@ -77,6 +77,12 @@ export class Player {
      * @type {{object: import('three').Object3D, offset: Vector3, turn: boolean, _yaw: number}|null}
      */
     this.attachment = null;
+    /**
+     * What the player drives (a kick scooter, src/sim/scooter.js), or null: while it is set and the player is on the
+     * ground, the controller calls `vehicle.drive(dt, frame, motion)` instead of walking.
+     * @type {{drive: (dt: number, frame: Object, motion: Object) => void}|null}
+     */
+    this.vehicle = null;
   }
 
   /**

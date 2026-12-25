@@ -571,7 +571,8 @@ export class WalkNet {
    *   walker reaches `des[i]` by walking straight across a square from the end node of `des[i - 1]` to the
    *   start node of `des[i]`. `des[0]` is `fromWd`, or `fromWd ^ 1` when the way leads back: the walker turns
    *   round first (pass `turn: false` to forbid that)
-   * @param {{maxExpand?: number, greed?: number, turn?: boolean}} [opts]
+   * @param {{maxExpand?: number, greed?: number, turn?: boolean, squares?: Array<{gates: Int32Array}>, gateSquares?: Map<number, number[]>}} [opts]
+   *   `squares`, `gateSquares`: used in place of those of the net (the guide adds the underpasses to them)
    * @returns {boolean} false when there is no route
    */
   route(fromWd, toWd, path, opts) {
@@ -603,6 +604,8 @@ export class WalkNet {
       this._id = 1;
     }
     const id = this._id;
+    const squares = (opts && opts.squares) || this.squares;
+    const gateSquares = (opts && opts.gateSquares) || this.gateSquares;
     const greed = opts && opts.greed > 0 ? opts.greed : 1.15;
     const maxExpand = opts && opts.maxExpand > 0 ? opts.maxExpand : 600000;
     const { nodeX, nodeZ, nodeAdj0, adj, edgeLen, edgeFlags, edgeSl, edgeSr } = g;
@@ -662,10 +665,10 @@ export class WalkNet {
           this._relax(next, base + _an.cost, wd, 0);
         }
       }
-      const sq = this.gateSquares.get(node);
+      const sq = gateSquares.get(node);
       if (sq) {
         for (let q = 0; q < sq.length; q++) {
-          const gates = this.squares[sq[q]].gates;
+          const gates = squares[sq[q]].gates;
           for (let k = 0; k < gates.length; k++) {
             const m = gates[k];
             if (m === node) continue;

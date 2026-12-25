@@ -1,9 +1,13 @@
 /**
  * «Карта»: the whole city seen from above. Drag to pan, wheel or pinch to zoom, click a place or any point
- * and choose how to get there. Drawing lives in `mapData.js`; this file is the view and its gestures.
+ * and choose how to get there, or find a street, a house or a place by name (`mapSearch.js`). «Маршрут» hands the point
+ * to the `guide` system, whose line is drawn here too. Drawing lives in `mapData.js`; this file is the view and its
+ * gestures.
  */
 import { h, clear, icon, ICONS } from '../dom.js';
 import { drawPlaces, drawPlayer, toScreen, toWorld } from '../mapData.js';
+import { drawRoute, faceRoute } from '../routeLine.js';
+import { createMapSearch } from './mapSearch.js';
 import { fmtDist, fmtNum, NBSP } from '../text.js';
 
 const MAX_SCALE = 3; // CSS pixels per metre
@@ -15,7 +19,7 @@ export function createMapPanel(app) {
   let placed = false; // the view has been centred once
   let dirty = true;
   let markers = [];
-  /** @type {{x: number, z: number, place: Object|null}|null} */
+  /** `title`, `sub`, `kind`: of a street or an address found by name. @type {{x: number, z: number, place: Object|null, title?: string, sub?: string, kind?: string}|null} */
   let pin = null;
   let lastPlayer = { x: NaN, z: NaN, yaw: NaN };
 
@@ -34,11 +38,37 @@ export function createMapPanel(app) {
     h('button', { class: 'vw-btn vw-btn-icon', title: 'Отдалить (−)', 'aria-label': 'Отдалить', onclick: () => zoomBy(1 / 1.6) }, icon(ICONS.minus, 18)),
     h('button', { class: 'vw-btn vw-btn-icon', title: 'Показать, где я (Home)', 'aria-label': 'Показать, где я', onclick: () => centerOnPlayer() }, icon(ICONS.locate, 18)),
   );
-  const box = h('div', { class: 'vw-map', tabIndex: 0 }, canvas, dot, status, note, scaleEl, tools, pinEl);
+  // The route of the guide, while there is one: what it is, and how to set off or give it up.
+  const routeName = h('b');
+  const routeMeta = h('small');
+  const routeEl = h(
+    'div',
+    { class: 'vw-map-route', hidden: true },
+    h('span', null, routeName, routeMeta),
+    h('button', { class: 'vw-btn vw-btn-primary', onclick: setOff }, icon(ICONS.walk, 16), 'Идти'),
+    h('button', { class: 'vw-btn', onclick: () => ctx.world.guide.clear() }, 'Убрать'),
+  );
+  /** «Идти»: back to the city, the eyes on the line. */
+  function setOff() {
+    if (ctx.world.guide) faceRoute(ctx.player, ctx.world.guide.route);
+    app.api.closeMenu();
+  }
+  let routeSeen = '';
+  const box = h('div', { class: 'vw-map', tabIndex: 0 }, canvas, dot, status, note, scaleEl, tools, routeEl, pinEl);
+  const search = createMapSearch(app, (hit) => {
+    const place = hit.id ? info.placeById.get(hit.id) : null;
+    placed = true;
+    view.x = place ? (place.mapX ?? place.x) : hit.x;
+    view.z = place ? (place.mapZ ?? place.z) : hit.z;
+    view.scale = Math.max(view.scale, hit.kind === 'address' ? 1.2 : hit.kind === 'street' ? 0.45 : 0.6);
+    clampView();
+    setPin(place ? { x: place.x, z: place.z, place } : { x: hit.x, z: hit.z, place: null, title: hit.title, kind: hit.kind === 'address' ? 'address' : 'place' });
+    box.focus({ preventScroll: true });
+  });
   const el = h(
     'section',
     { class: 'vw-panel' },
-    h('div', { class: 'vw-panel-head' }, h('h2', null, 'Карта'), h('span', { style: 'color:var(--vw-ink-3);font-size:0.86em' }, 'Щёлкните по месту на карте, чтобы отправиться туда')),
+    h('div', { class: 'vw-panel-head' }, h('h2', null, 'Карта'), h('span', { class: 'vw-map-hint' }, 'Щёлкните по месту или найдите адрес'), search.el),
     box,
   );
 
@@ -97,10 +127,11 @@ export function createMapPanel(app) {
     // Names keep clear of the buttons, the attribution and the scale bar.
     const br = box.getBoundingClientRect();
     const avoid = [];
-    for (const e of [tools, note, scaleEl]) {
+    for (const e of [tools, note, scaleEl, routeEl]) {
       const r = e.getBoundingClientRect();
       if (r.width && r.height) avoid.push({ x0: r.left - br.left - 4, y0: r.top - br.top - 4, x1: r.right - br.left + 4, y1: r.bottom - br.top + 4 });
     }
+    drawRoute(g, view, ctx.world.guide, { width: 4 });
     markers = drawPlaces(g, view, info.places, {
       maxLabels,
       avoid,
@@ -130,13 +161,58 @@ export function createMapPanel(app) {
     pinEl.hidden = !inside;
     dot.hidden = !inside || !!pin.place;
     // Keep the bubble inside the map: under the point when there is no room above.
-    const below = s.y < 150;
+    const below = s.y < 190;
     pinEl.style.left = `${Math.max(110, Math.min(view.w - 110, s.x))}px`;
     pinEl.style.top = `${s.y}px`;
     pinEl.style.transform = below ? 'translate(-50%, 0.9em)' : '';
     pinEl.classList.toggle('vw-below', below);
     dot.style.left = `${s.x}px`;
     dot.style.top = `${s.y}px`;
+  }
+
+  /** «Маршрут»: the guide takes the point; the map shows the whole way and the panel to set off. */
+  function takeRoute() {
+    const guide = ctx.world.guide;
+    if (!pin || !guide) return;
+    const label = pin.place ? pin.place.name : pin.title || 'Точка на карте';
+    const r = guide.setRoute({ to: { x: pin.x, z: pin.z }, label, kind: pin.kind || 'place' });
+    if (!r.ok) {
+      app.api.toast('Пешком туда не дойти: тротуары не соединены', { id: 'guide' });
+      return;
+    }
+    setPin(null);
+    if (!guide.route) return; // already there
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let k = 0; k < r.points.length; k += 2) {
+      x0 = Math.min(x0, r.points[k]);
+      x1 = Math.max(x1, r.points[k]);
+      z0 = Math.min(z0, r.points[k + 1]);
+      z1 = Math.max(z1, r.points[k + 1]);
+    }
+    view.x = (x0 + x1) / 2;
+    view.scale = Math.min(1.5, Math.max(60, view.w - 130) / Math.max(30, x1 - x0), Math.max(60, view.h - 190) / Math.max(30, z1 - z0));
+    view.z = (z0 + z1) / 2 + 30 / view.scale; // the panel at the bottom takes a strip
+    clampView();
+    dirty = true;
+  }
+  const routeButton = (primary) =>
+    ctx.world.guide && ctx.city.inBounds(pin.x, pin.z, 0) ? h('button', { class: primary ? 'vw-btn vw-btn-primary' : 'vw-btn', onclick: takeRoute }, icon(ICONS.route, 16), 'Маршрут') : null;
+
+  /** The panel of the route follows the guide. */
+  function showRoute() {
+    const route = ctx.world.guide ? ctx.world.guide.route : null;
+    const key = route ? `${ctx.world.guide.version}|${Math.round(route.left / 10)}` : '';
+    if (key === routeSeen) return;
+    routeSeen = key;
+    routeEl.hidden = !route;
+    if (route) {
+      routeName.textContent = route.label;
+      routeMeta.textContent = `пешком ${fmtDist(route.left)} · ${Math.max(1, Math.round(route.seconds / 60))}${NBSP}мин`;
+    }
+    dirty = true;
   }
 
   function setPin(next) {
@@ -152,14 +228,16 @@ export function createMapPanel(app) {
           h('b', null, p.name),
           h('small', null, meta ? `${meta} · ` : '', `отсюда ${far}`),
           h('button', { class: 'vw-btn vw-btn-primary', onclick: () => app.api.travelTo(p.id) }, icon(ICONS.wing, 16), 'Отправиться'),
+          routeButton(false),
           h('button', { class: 'vw-btn', onclick: () => app.api.showPlaceInList(p.id) }, icon(ICONS.info, 16), 'Подробнее'),
         );
       } else {
         const geo = ctx.city.fromWorld(pin.x, pin.z);
         pinEl.append(
-          h('b', null, 'Точка на карте'),
-          h('small', null, `${fmtNum(geo.lat, 5)}° с.${NBSP}ш., ${fmtNum(geo.lon, 5)}° в.${NBSP}д. · отсюда ${far}`),
-          h('button', { class: 'vw-btn vw-btn-primary', onclick: () => app.api.travelToPoint(pin.x, pin.z, 'walk') }, icon(ICONS.walk, 16), 'Сюда пешком'),
+          h('b', null, pin.title || 'Точка на карте'),
+          h('small', null, pin.title ? `отсюда ${far}` : `${fmtNum(geo.lat, 5)}° с.${NBSP}ш., ${fmtNum(geo.lon, 5)}° в.${NBSP}д. · отсюда ${far}`),
+          routeButton(true),
+          h('button', { class: ctx.world.guide ? 'vw-btn' : 'vw-btn vw-btn-primary', onclick: () => app.api.travelToPoint(pin.x, pin.z, 'walk') }, icon(ICONS.locate, 16), 'Перенестись сюда'),
           h('button', { class: 'vw-btn', onclick: () => app.api.travelToPoint(pin.x, pin.z, 'fly') }, icon(ICONS.wing, 16), 'Сюда с высоты'),
         );
       }
@@ -293,11 +371,13 @@ export function createMapPanel(app) {
         placed = true;
         centerOnPlayer(Math.max(minScale() * 2.2, 0.22));
       }
+      showRoute();
       const p = ctx.player;
       if (p.position.x !== lastPlayer.x || p.position.z !== lastPlayer.z || p.yaw !== lastPlayer.yaw) dirty = true;
       if (dirty) draw();
     },
     onKey(e) {
+      if (search.onKey(e)) return true;
       if (e.target && /** @type {HTMLElement} */ (e.target).tagName === 'INPUT') return false;
       const step = 90 / view.scale;
       switch (e.code) {
@@ -329,6 +409,7 @@ export function createMapPanel(app) {
           if (!pin) return false;
           if (/** @type {HTMLElement} */ (e.target).tagName === 'BUTTON') return false; // the focused button acts
           if (pin.place) app.api.travelTo(pin.place.id);
+          else if (ctx.world.guide) takeRoute(); // the button that stands out
           else app.api.travelToPoint(pin.x, pin.z, 'walk');
           return true;
         case 'Escape':
@@ -358,10 +439,13 @@ export function createMapPanel(app) {
       this.lookAt(place.x, place.z, Math.max(view.scale, 0.5));
       setPin({ x: place.x, z: place.z, place });
     },
+    /** Take the route to the selected point. */
+    route: takeRoute,
     view,
     dispose() {
       offMap();
       offPlaces();
+      search.dispose();
     },
   };
 }

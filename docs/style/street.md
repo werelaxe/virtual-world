@@ -1068,6 +1068,7 @@ hold small spruce branches (December–February).
 | rack | a row of three to six inverted-U steel hoops 0.8 high × 0.7 long at 0.8 centres, galvanised or black | by cafes, offices, metro; §2.2 |
 | scooter zone | a rectangle 2 × 4 painted on the pavement with a scooter symbol; 3–10 rental kick-scooters standing or lying in and around it (deck 1.1 long, stem 1.2 high; fleets in yellow, purple and white-black) | tier A/B corners, May–October; a few abandoned scooters across pavements elsewhere |
 | cycle lane | §9.2; both Fontanka embankments [S:WP-FE] | |
+| where rental scooters ride | 20 km/h at most in the city; 15 on Nevsky, Садовая, Литейный, Гороховая, Рубинштейна, Малая Садовая, the Moika and Griboedov embankments, in the Alexander Garden, on the Strelka and in parks without cycle lanes; 10 on the Field of Mars; closed: Palace, St Isaac's and Senate squares, Большая Конюшенная, the Palace, Admiralty and English embankments, the Summer and Mikhailovsky gardens, the fortress. Switched off in the centre on days of mass events | lists of the city's agreement with the services as retold by spb-gid.ru (2024) and velodelo.org (May 2026), read through summaries; the first calls Nevsky closed, the later one slow. Outlines of the areas [E]; `src/cities/spb/scooterZones.js` |
 
 ### 10.13 Summer cafe terraces
 

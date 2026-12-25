@@ -158,6 +158,10 @@ Saint Petersburg on 4 cores: extract 38 s, water 5 s, bridges 4 s, ground 84 s, 
 synth 44 s, far 4 s, nav 40 s, overview 11 s, chunks 7 s, manifest under 1 s: 5.6 minutes in all. `validate.py`
 takes 9 s.
 
+**After every bake that writes chunks: `node scripts/addresses.mjs`** (Node, no packages, 6 s). It derives `addresses.vwz`,
+the streets and house numbers for the search on the map, from the finished chunks; `--check` only compares.
+`npm run bundle` runs it too, and `tests/address-search.test.js` fails while the file is stale.
+
 ## The other commands
 
 ```
