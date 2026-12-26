@@ -50,6 +50,16 @@ export function createMenu(app) {
     if (e.target === el) app.api.closeMenu();
   });
 
+  /** Back to the choice of the city: the page starts anew without a place in its address. */
+  function changeCity() {
+    try {
+      history.replaceState(null, '', location.pathname);
+      location.reload();
+    } catch (err) {
+      console.warn('[ui] cannot leave the city:', err && err.message);
+    }
+  }
+
   function renderTabs() {
     clear(tabs);
     panels.sort((a, b) => (a.order || 100) - (b.order || 100));
@@ -70,6 +80,10 @@ export function createMenu(app) {
       );
       tabs.appendChild(p._tab);
     });
+    // (a tab, not a line of the head: the head is hidden on phones)
+    if ((ctx.city.list || []).length > 1) {
+      tabs.appendChild(h('button', { class: 'vw-tab', type: 'button', onclick: changeCity }, icon(ICONS.map || ICONS.info, 19), h('span', null, 'Сменить город')));
+    }
   }
 
   function ensureBuilt(p) {

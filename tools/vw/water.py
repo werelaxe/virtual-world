@@ -194,12 +194,12 @@ def run(city: City, cache: Cache, log=print) -> None:
 
     # --- centre lines without a mapped water area
     if wlines and feats:
-        all_water = unary_union([f["g"] for f in feats])
+        near_water = shapely.buffer(unary_union([f["g"] for f in feats]), 1.0)     # once: a second each in a big city
         n_added = 0
         for l, t in wlines:
             if t.get("intermittent") == "yes":
                 continue
-            rest = shapely.difference(l, shapely.buffer(all_water, 1.0))
+            rest = shapely.difference(l, near_water)
             if rest.length < max(10.0, 0.3 * l.length):
                 continue
             width = parse_length(t.get("width")) or _LINE_WIDTH[t["waterway"]]
@@ -231,16 +231,20 @@ def run(city: City, cache: Cache, log=print) -> None:
 
     # --- make the features disjoint (bigger first), cut the piers out
     feats.sort(key=lambda f: (f["k"] == "sea", -f["g"].area))
+    # (each is cut by the kept ones it meets only: one growing union of a whole big city takes minutes; `far_ring`, which
+    # touches nothing, sends every one through the overlay, so that the rings begin at the same vertex as before)
+    far_ring = shapely.Polygon(box(-1e6, -1e6, 1e6, 1e6).exterior, [box(-9e5, -9e5, 9e5, 9e5).exterior])
     out = []
-    covered = None
-    for f in feats:
+    kept: dict[int, object] = {}
+    ftree = shapely.STRtree([f["g"] for f in feats])
+    for k, f in enumerate(feats):
         g = f["g"]
-        if covered is not None:
-            g = shapely.difference(g, covered)
+        over = [kept[int(q)] for q in sorted(ftree.query(g, predicate="intersects")) if int(q) in kept]
+        g = shapely.difference(g, unary_union([*over, far_ring]))
         g = clean(g, 3.0)
         if g.is_empty:
             continue
-        covered = g if covered is None else shapely.union(covered, g)
+        kept[k] = g
         if pier_union is not None:
             g = clean(shapely.difference(g, pier_union), 3.0)
             if g.is_empty:

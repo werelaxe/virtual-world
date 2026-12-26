@@ -45,6 +45,7 @@ from vw.chunks import read_vwz                   # noqa: E402
 from vw.config import load_city                  # noqa: E402
 from vw.geom import ring_area2                   # noqa: E402
 
+MAX_H, MAX_LV = 600, 200        # the Ostankino Tower is 540 m high and carries 163 levels
 ROOF_SHAPES = {"flat", "gabled", "hipped", "half-hipped", "pyramidal", "dome", "onion", "cone", "round", "skillion",
                "mansard", "gambrel", "saltbox"}
 ERAS = {"historic", "soviet", "modern"}
@@ -196,14 +197,14 @@ def check_volume(b: dict, rep: Report, where: str, is_part: bool, tmax: int):
             rep.err(f"{'part' if is_part else 'building'}: missing {key}", where)
             return None
     h, mh, rh = b["h"], b.get("mh", 0), b["rh"]
-    if not (isinstance(h, (int, float)) and 0 < h <= 500):
-        rep.err("volume: h out of range (0, 500]", where)
+    if not (isinstance(h, (int, float)) and 0 < h <= MAX_H):
+        rep.err(f"volume: h out of range (0, {MAX_H}]", where)
     if not (isinstance(mh, (int, float)) and 0 <= mh < h):
         rep.err("volume: mh not in [0, h)", where)
     if not (isinstance(rh, (int, float)) and 0 <= rh <= h - mh + 1e-9):
         rep.err("volume: rh not in [0, h - mh]", where)
-    if not (type(b["lv"]) is int and 1 <= b["lv"] <= 120):
-        rep.err("volume: lv not an integer in [1, 120]", where)
+    if not (type(b["lv"]) is int and 1 <= b["lv"] <= MAX_LV):
+        rep.err(f"volume: lv not an integer in [1, {MAX_LV}]", where)
     if b["rs"] not in ROOF_SHAPES:
         rep.err("volume: unknown roof shape", where + f" rs={b['rs']}")
     if b["rs"] == "flat" and rh != 0:
@@ -677,7 +678,7 @@ def check_far(data_dir: Path, m: dict, rep: Report) -> dict:
                 continue
             here.add(o["id"])
             h, mh, rh = o["h"], o.get("mh", 0), o["rh"]
-            if not (0 < h <= 500 and 0 <= mh < h and 0 <= rh <= h - mh + 1e-9):
+            if not (0 < h <= MAX_H and 0 <= mh < h and 0 <= rh <= h - mh + 1e-9):
                 rep.err("far: h / mh / rh out of range", w)
             if o["rs"] not in ROOF_SHAPES or o["era"] not in ERAS:
                 rep.err("far: unknown roof shape or era", w)
@@ -736,13 +737,14 @@ def _graph_geometry(g: dict, bounds_q, rep: Report, where: str) -> tuple[list[fl
     x0, y0, x1, y1 = bounds_q
     nx, ny = g["nodes"]["x"], g["nodes"]["y"]
     ea, eb, pn, pl = g["edges"]["a"], g["edges"]["b"], g["edges"]["pn"], g["pl"]
+    degree = Counter(ea) + Counter(eb)
     for k in range(len(nx)):
         if not (x0 - 1 <= nx[k] <= x1 + 1 and y0 - 1 <= ny[k] <= y1 + 1):
             rep.err("nav: node outside the bounds", f"{where} node {k}")
         on_border = min(abs(nx[k] - x0), abs(x1 - nx[k]), abs(ny[k] - y0), abs(y1 - ny[k])) <= 3
         if g["nodes"]["f"][k] & 32 and not on_border:
             rep.err("nav: BORDER node is not on the border", f"{where} node {k}")
-        elif on_border and not g["nodes"]["f"][k] & 32:
+        elif on_border and degree[k] < 2 and not g["nodes"]["f"][k] & 32:     # (a junction may lie there by chance)
             rep.err("nav: node on the border without BORDER", f"{where} node {k}")
     lengths = []
     o = 0

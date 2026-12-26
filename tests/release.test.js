@@ -55,7 +55,7 @@ describe('a page older than the site', () => {
 
   it('comes back to the same place, look and hour', () => {
     const ctx = {
-      city: { fromWorld: () => ({ lat: 59.9377123, lon: 30.3342678 }) },
+      city: { id: 'spb', fromWorld: () => ({ lat: 59.9377123, lon: 30.3342678 }) },
       env: { time: 21.25 },
       player: { position: { x: 1, y: 148.3, z: 2 }, eyeHeight: 1.7, yawDeg: 12.34, pitchDeg: -5, mode: 'fly' },
     };

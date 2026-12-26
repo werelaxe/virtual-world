@@ -141,3 +141,22 @@ def test_smoothstep():
     assert smoothstep(0, 1, 0.5) == pytest.approx(0.5)
     assert smoothstep(0, 0.5, 0.125) == pytest.approx(0.15625)
     assert smoothstep(0, 0, 0.0) == 1.0          # a zero-length ramp is a step
+
+
+def test_closing_is_always_valid():
+    """Two slivers of ground of southern Moscow whose mitred closing crosses itself: an overlay of it raised a
+    TopologyException and stopped the bake."""
+    import shapely
+    from vw.geom import closing
+    g = shapely.union_all([shapely.from_wkt(w) for w in (
+        "POLYGON ((-1322.5088972332153 -14526.870721998843, -1335.6142091672505 -14529.742764861652, "
+        "-1355.7796007140748 -14535.130628215731, -1319.58981802884 -14523.142985098697, "
+        "-1322.5088972332153 -14526.870721998843))",
+        "POLYGON ((-1331.5485555128876 -14535.208551859407, -1344.8131205288796 -14550.8049826344, "
+        "-1340.1496995306777 -14532.948766195997, -1331.5485555128876 -14535.208551859407))")])
+    kw = dict(quad_segs=2, join_style="mitre", mitre_limit=2.0)
+    assert not shapely.buffer(shapely.buffer(g, 1.7, **kw), -1.7, **kw).is_valid      # the fault of GEOS itself
+    c = closing(g, 1.7, **kw)
+    assert c.is_valid and shapely.difference(g, c).area < 0.1                          # it used to lose 82 of 126 m2
+    free = shapely.difference(shapely.box(*shapely.bounds(g)).buffer(3.0), g)
+    assert shapely.intersection(c, free).area > 0.0

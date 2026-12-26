@@ -77,14 +77,14 @@ export function watchRelease({ events, url, entry, fetch = (...a) => globalThis.
 }
 
 /**
- * The hash that brings the player back to where he stands and looks, at the same hour (core/params.js); what else the
- * page was opened with (`city`, `quality`, `set.*`) is kept.
+ * The hash that brings the player back to where he stands and looks, in the same city at the same hour (core/params.js);
+ * what else the page was opened with (`quality`, `set.*`) is kept.
  * @param {import('./engine.js').Ctx} ctx
  * @param {string} [hash] the present one
  */
 export function returnHash(ctx, hash = '') {
   const p = ctx.player, at = ctx.city.fromWorld(p.position.x, p.position.z);
-  const mine = { pos: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, look: `${p.yawDeg.toFixed(1)},${p.pitchDeg.toFixed(1)}`, time: ctx.env.time.toFixed(3) };
+  const mine = { city: ctx.city.id, pos: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, look: `${p.yawDeg.toFixed(1)},${p.pitchDeg.toFixed(1)}`, time: ctx.env.time.toFixed(3) };
   if (p.mode === 'fly') mine.pos += `,${Math.max(3.1, p.position.y + p.eyeHeight).toFixed(1)}`;
   const rest = hash.replace(/^#/, '').split('&').filter((s) => s.includes('=') && !(s.split('=')[0] in mine) && !s.startsWith('at='));
   return `#${[...rest, ...Object.keys(mine).map((k) => `${k}=${mine[k]}`)].join('&')}`;

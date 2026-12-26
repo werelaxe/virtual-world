@@ -14,6 +14,7 @@ import shapely
 from shapely.geometry import LineString, MultiPolygon, Polygon, box
 
 GRID = 0.01          # output precision: 1 cm
+CLOSING_LOSS = 1.0   # m2: a closing that lost a piece of its input as large as this is wrong (see `closing`)
 MIN_AREA = 0.5       # m², polygons below this are slivers
 
 
@@ -40,6 +41,44 @@ def polygonal(geom):
     if not ps:
         return Polygon()
     return ps[0] if len(ps) == 1 else MultiPolygon(ps)
+
+
+def valid(geom):
+    """`geom` itself when it is valid, else the polygonal part of its repair.
+
+    `shapely.buffer` can return a polygon that crosses itself, above all for a negative distance with mitred joins;
+    an overlay of such a polygon raises a GEOS TopologyException (`grid_size` does not help). Whatever goes from a
+    buffer of real ground into an overlay passes through here. Valid input comes back untouched."""
+    if geom is None or geom.is_empty or geom.is_valid:
+        return geom
+    return polygonal(shapely.make_valid(geom))
+
+
+def _lost(geom, out) -> float:
+    """The largest single piece of `geom` that `out` does not cover, m2. (Not the sum: rounded corners lose a hair each,
+    which adds up to square metres over the roadway of a city.)"""
+    rest = shapely.get_parts(shapely.difference(geom, out))
+    return float(shapely.area(rest).max()) if len(rest) else 0.0
+
+
+def closing(geom, d: float, **kw):
+    """`geom` with its gaps narrower than 2 `d` closed: grown by `d` and shrunk back. Always valid, and never less
+    than `geom` but for a hair at its corners.
+
+    GEOS 3.14 gets the shrinking of a grown shape wrong now and then, above all with mitred joins: the ring crosses
+    itself and whole pieces of the ground are gone (seen: 82 of 126 m2). A closing that lost ground is therefore
+    computed again from the grown shape on a grid of 1 mm, then 1 cm, which removes the near-coincident corners that
+    upset it. A right result comes back untouched."""
+    if geom is None or geom.is_empty:
+        return Polygon()
+    grown = valid(shapely.buffer(geom, d, **kw))
+    out = shapely.buffer(grown, -d, **kw)
+    for grid in (0.001, 0.01):
+        if out.is_valid and _lost(geom, out) < CLOSING_LOSS:
+            return out
+        out = shapely.buffer(shapely.set_precision(shapely.set_precision(grown, grid), 0.0), -d, **kw)
+    out = valid(out)
+    return out if _lost(geom, out) < CLOSING_LOSS else valid(shapely.union(out, geom))
 
 
 def clean(geom, min_area: float = MIN_AREA):

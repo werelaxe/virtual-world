@@ -5,7 +5,6 @@
  */
 import { h, clear } from './dom.js';
 import { PRESETS, PRESET_LABELS } from '../core/settings.js';
-import { loadCityList } from '../core/city.js';
 import { keyName } from './text.js';
 
 /** A line that sets the mood, per city; any other city gets the generic one. */
@@ -33,7 +32,6 @@ export function createStart(app) {
   });
   const syncPreset = () => presetButtons.forEach((b, k) => b.setAttribute('aria-pressed', PRESETS[k] === settings.preset ? 'true' : 'false'));
 
-  const cityRow = h('div', { class: 'vw-start-row', hidden: true });
   const bar = h('i');
   const progressText = h('div', { class: 'vw-progress-text' }, 'Загрузка…');
   const keys = h('div', { class: 'vw-keys' });
@@ -49,7 +47,6 @@ export function createStart(app) {
       h('h1', { class: 'vw-start-title' }, city.name.ru || city.id),
       h('div', { class: 'vw-rule' }),
       h('p', { class: 'vw-start-mood' }, (city.manifest.tagline && city.manifest.tagline.ru) || MOODS[city.id] || MOOD_DEFAULT),
-      cityRow,
       h('div', { class: 'vw-start-row' }, h('span', { class: 'vw-start-label' }, 'Качество графики'), presetSeg),
       go,
       h('div', { class: 'vw-progress' }, h('div', { class: 'vw-progress-bar' }, bar), progressText),
@@ -77,39 +74,6 @@ export function createStart(app) {
     );
   }
 
-  /** Offer the other cities of this host, when there are any. */
-  async function buildCities() {
-    let list = city.list;
-    if (!list || !list.length) list = await loadCityList(city.baseUrl);
-    list = (list || []).filter((c) => c && typeof c.id === 'string' && /^[\w-]+$/.test(c.id));
-    if (list.length < 2) return;
-    const seg = h('div', { class: 'vw-seg', role: 'group', 'aria-label': 'Город' });
-    for (const c of list) {
-      seg.appendChild(
-        h(
-          'button',
-          {
-            'aria-pressed': c.id === city.id ? 'true' : 'false',
-            onclick: () => {
-              if (c.id === city.id) return;
-              // The hash survives hosts that strip query strings; the page reads it on load.
-              try {
-                location.hash = `city=${encodeURIComponent(c.id)}`;
-                location.reload();
-              } catch (err) {
-                console.warn('[ui] cannot switch the city:', err && err.message);
-              }
-            },
-          },
-          (c.name && c.name.ru) || c.id,
-        ),
-      );
-    }
-    clear(cityRow);
-    cityRow.append(h('span', { class: 'vw-start-label' }, 'Город'), seg);
-    cityRow.hidden = false;
-  }
-
   const off = [
     ctx.events.on('settings:preset', syncPreset),
     ctx.events.on('tiles:ready', () => {
@@ -133,7 +97,6 @@ export function createStart(app) {
       el.classList.remove('vw-leaving');
       syncPreset();
       buildKeys();
-      buildCities().catch(() => {});
       this.update();
     },
     hide() {

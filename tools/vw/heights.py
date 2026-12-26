@@ -424,7 +424,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     if k == "roof" and mh == 0:
         mh = max(0.0, h - 0.4)                 # a roof without walls: a thin slab on (runtime-drawn) posts
         rh = 0.0 if rs == "flat" else min(rh, 0.4)
-    if min_level and a.get("mh") is None and lv_raw is not None and lv_raw > min_level and mh > h - rh - 1.0:
+    if min_level and a.get("mh") is None and lv_raw is not None and lv_raw > min_level and h - rh - 1.0 < mh and rh <= h:
         # the level arithmetic left no wall (a tagged height that disagrees with the storey height used for
         # min_level): share the tagged height between the levels instead
         mh = (h - rh) * min_level / lv_raw

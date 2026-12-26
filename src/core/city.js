@@ -54,6 +54,8 @@ export class City {
     /** Content of `cities.json` when it was loaded at start (no `city` parameter), else empty; see `loadCityList`. */
     this.list = opts.list || [];
     this.baseUrl = opts.baseUrl;
+    /** The city module (src/cities/index.js): what shared code has to know about this city and cannot read from its data. Set by main.js before the systems start. */
+    this.mod = opts.mod || {};
     /** Set when the manifest failed to load: the city is an empty stand-in. @type {Error|null} */
     this.error = opts.error || null;
     /** @type {{lat: number, lon: number}} */
@@ -341,7 +343,7 @@ export async function loadCityList(baseUrl) {
  * Load the manifest of one city.
  *
  * The city id is, in order: `opts.id` (URL parameter `city`), the first entry of `cities.json`, `'spb'`.
- * `cities.json` is only fetched when no id is given; a city chooser calls `loadCityList` itself.
+ * `cities.json` is only fetched when neither an id nor `opts.list` (its content) is given.
  * When the manifest cannot be loaded the returned city is an empty stand-in with `city.error` set; the caller
  * decides how loudly to report it.
  * @param {Object} opts
@@ -351,7 +353,7 @@ export async function loadCityList(baseUrl) {
  */
 export async function loadCity(opts) {
   const baseUrl = opts.baseUrl;
-  const list = opts.id ? [] : await loadCityList(baseUrl);
+  const list = opts.list || (opts.id ? [] : await loadCityList(baseUrl));
   const id = opts.id || (list[0] && list[0].id) || 'spb';
   if (!/^[\w-]+$/.test(id)) {
     return new City(standInManifest('unknown'), { baseUrl, list, error: new Error(`invalid city id "${id}"`) });

@@ -220,6 +220,14 @@ def test_min_height_and_roof_height_stay_inside_the_volume():
     assert v["lv"] >= 1
 
 
+def test_roof_levels_above_the_height_never_push_a_volume_below_the_ground():
+    # the canopy of the Luzhniki stadium: storeys 7..8 of the building, a "dome" of 15 roof levels (42.9 m) on it
+    v = volume({"building:levels": "8", "building:min_level": "7", "roof:levels": "15", "roof:shape": "dome", "height": "28"},
+               k="roof", is_part=True)
+    assert v["h"] == 28 and 0 < v["mh"] < 28
+    assert 0 < v["rh"] <= v["h"] - v["mh"] + 1e-9
+
+
 def test_part_without_tags_inherits_the_parent_height():
     v = volume({"building:part": "yes"}, is_part=True, inherit_h=17.0)
     assert v["h"] == 17.0

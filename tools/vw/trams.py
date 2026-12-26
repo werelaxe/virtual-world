@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Polygon
 
-from .geom import polygonal, polygons
+from .geom import polygonal, polygons, valid
 from .roads import RANK, Seg
 
 RESERVE_WIDTH = 7.0         # m: a gap wider than this, on the average of the street, is a strip of the tram's own
@@ -81,8 +81,8 @@ def tram_ground(roadway: dict, net: list[Seg], feats: list, island_max: float) -
     for hole, mine in crossed:
         bed = shapely.union_all(shapely.buffer(mine, BED, cap_style="flat"))
         # the ground between two tracks and thin strips beside them go with the bed
-        rest = shapely.buffer(shapely.buffer(shapely.difference(hole, bed), -SLIVER / 2, join_style="mitre"), SLIVER / 2,
-                              join_style="mitre")
+        rest = valid(shapely.buffer(shapely.difference(hole, bed), -SLIVER / 2, join_style="mitre"))
+        rest = valid(shapely.buffer(rest, SLIVER / 2, join_style="mitre"))
         rest = [p for p in polygons(polygonal(rest)) if p.area > 4.0]
         if stops:
             rest += [stops[k] for k in pt.query(hole, predicate="intersects")]

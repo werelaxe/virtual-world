@@ -8,11 +8,14 @@
 import { parseParams } from './core/params.js';
 import { Events } from './core/events.js';
 import { Settings } from './core/settings.js';
-import { loadCity } from './core/city.js';
+import { loadCity, loadCityList } from './core/city.js';
+import { cityModule } from './cities/index.js';
 import { Engine } from './core/engine.js';
 import { StartOverlay } from './core/overlay.js';
 import { entryOf, watchRelease } from './core/release.js';
 import { loadSystems } from './systems.js';
+import { LAST_CITY, chooseCity, pickCity } from './ui/choose.js';
+import { storage } from './ui/dom.js';
 
 const params = parseParams(location.search, location.hash);
 
@@ -69,8 +72,22 @@ async function boot() {
 
   // Relative to the page, so the site works under any sub-path.
   const baseUrl = new URL('data/', document.baseURI).href;
-  const city = await loadCity({ id: params.city, baseUrl });
+  // Which city: the link says so, or the visitor chooses; nothing of a city is asked for before that.
+  const list = await loadCityList(baseUrl);
+  let id = pickCity(params, list);
+  if (!id) {
+    overlayEl.hidden = true;
+    const cards = new URL('cards/', document.baseURI).href;
+    id = await chooseCity({ list, last: storage.get(LAST_CITY, null), cards });
+    overlayEl.hidden = false;
+    // a reload stays in this city, «назад» brings the choice back; what else the address says (`quality`, `time`) is kept
+    const rest = location.hash.replace(/^#/, '').split('&').filter((s) => s.includes('=') && !s.startsWith('city='));
+    history.pushState(null, '', `#${[`city=${encodeURIComponent(id)}`, ...rest].join('&')}`);
+  }
+  const city = await loadCity({ id, baseUrl, list });
   if (city.error) console.error(`[main] cannot load city "${city.id}": ${city.error.message}`);
+  // what the shared code asks about this city (streets, plates, climate, …), there before any system starts
+  city.mod = await cityModule(city.id);
 
   let engine;
   try {
@@ -123,6 +140,11 @@ async function boot() {
 
   window.addEventListener('hashchange', () => {
     const p = parseParams('', location.hash);
+    // another city, or the way back to the choice: a page holds one city, so it starts anew
+    if (p.city ? p.city !== city.id : !p.pos && !p.landmark && p.time === undefined && !params.shot && list.length > 1) {
+      location.reload();
+      return;
+    }
     if (p.pos) {
       ctx.player.teleport({ lat: p.pos.lat, lon: p.pos.lon, alt: p.pos.alt, yaw: p.look ? p.look.yaw : undefined, pitch: p.look ? p.look.pitch : undefined });
     } else if (p.landmark) {

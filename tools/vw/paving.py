@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 from shapely.geometry import Polygon
 
-from .geom import polygonal, polygons
+from .geom import closing, polygonal, polygons, valid
 
 #: gaps up to twice this wide are taken for the rest of the pavement, metres
 CLOSE = 1.7
@@ -30,6 +30,10 @@ MARGIN = 2 * CLOSE + NEAR
 PAVED = ("sett", "paving_stones", "concrete")
 PAVED_KINDS = ("footway", "pedestrian")
 _PARAMS = dict(quad_segs=2, join_style="mitre", mitre_limit=2.0)
+
+
+def _grown(g, d):
+    return valid(shapely.buffer(g, d, **_PARAMS))
 
 
 def _union(gs):
@@ -57,7 +61,7 @@ def strip_fill(area_box, feats: list, roads: list, water: list, walls: list) -> 
     free = shapely.difference(area_box, solid)
     if free.is_empty:
         return []
-    closed = shapely.buffer(shapely.buffer(solid, CLOSE, **_PARAMS), -CLOSE, **_PARAMS)
+    closed = closing(solid, CLOSE, **_PARAMS)
     # (the outline of the closing runs a hair inside the solid at its corners: without the hair no slivers there)
     narrow = shapely.intersection(closed, free)
     plain = _union([g for kind, s, g in feats if kind in PAVED_KINDS and s not in PAVED])
@@ -65,21 +69,21 @@ def strip_fill(area_box, feats: list, roads: list, water: list, walls: list) -> 
     taken = None
     todo = sorted(paths, key=lambda ks: -paths[ks].area)
     for ks in todo:
-        g = shapely.intersection(narrow, shapely.buffer(paths[ks], NEAR, **_PARAMS))
+        g = shapely.intersection(narrow, _grown(paths[ks], NEAR))
         if not plain.is_empty:
             # between two footways the nearer one decides: the plain one keeps half of the way
-            g = shapely.difference(g, shapely.difference(shapely.buffer(plain, 1.0, **_PARAMS),
-                                                         shapely.buffer(paths[ks], 0.8, **_PARAMS)))
+            g = shapely.difference(g, shapely.difference(_grown(plain, 1.0),
+                                                         _grown(paths[ks], 0.8)))
         if taken is not None:
             g = shapely.difference(g, taken)
         # only what touches the footway itself: no strips along a kerb across the lawn
-        core = shapely.buffer(paths[ks], 0.05, **_PARAMS)
+        core = _grown(paths[ks], 0.05)
         g = _union([p for p in polygons(g) if p.area > 0.02 and p.intersects(core)])
         # the small islands the paving closes in
         done = shapely.union(g, paths[ks])
         left = [p for p in polygons(shapely.difference(free, done if taken is None else shapely.union(done, taken)))
                 if p.area < ISLAND]
-        edge = shapely.buffer(done, 0.03, **_PARAMS)
+        edge = _grown(done, 0.03)
         more = [p for p in left if p.exterior.intersection(edge).length > ISLAND_EDGE * p.exterior.length]
         if more:
             g = _union([g, *more])
@@ -87,7 +91,7 @@ def strip_fill(area_box, feats: list, roads: list, water: list, walls: list) -> 
             continue
         taken = g if taken is None else shapely.union(taken, g)
         if not wall.is_empty:
-            g = shapely.difference(shapely.buffer(g, UNDER, **_PARAMS), ground)
+            g = shapely.difference(_grown(g, UNDER), ground)
             g = shapely.intersection(g, shapely.union(wall, taken))
         g = polygonal(g)
         if not g.is_empty:

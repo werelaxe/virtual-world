@@ -23,7 +23,7 @@ from shapely.geometry import LineString, MultiLineString, Point, box
 from shapely.ops import linemerge, unary_union
 
 from .config import City
-from .geom import clean, line_substring, pairs, point_at, polygonal, smoothstep
+from .geom import clean, closing, line_substring, pairs, point_at, polygonal, smoothstep
 from .roads import Seg, load_network
 from .store import Cache
 
@@ -425,8 +425,7 @@ def run(city: City, cache: Cache, log=print) -> None:
         for oi in oi_set:
             parts.append(outlines[oi]["g"])
         deck = unary_union(parts)
-        deck = shapely.buffer(shapely.buffer(deck, 1.6, join_style="mitre", mitre_limit=2.0), -1.6,
-                              join_style="mitre", mitre_limit=2.0)
+        deck = closing(deck, 1.6, join_style="mitre", mitre_limit=2.0)
         # the outline also covers the stairs that lead down from the deck: they are side ramps, cut them out
         cut = [shapely.buffer(stair_lines[k], net[k].hw + 0.3, cap_style="flat") for k in side_stairs
                if any(stair_lines[k].intersects(outlines[oi]["g"]) for oi in oi_set)]
@@ -933,7 +932,8 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
                 continue
             # a way mapped too short for the height: as steep as a deck may be (75 % at the steepest point, 120 %
             # for stairs: 80 % on average, about 39 degrees); the rest stays a step at E
-            H = min(H, (0.8 if fam == "steps" else 0.5) * Lw)
+            limit = (0.4 if fam == "steps" else 0.25) * round(2.0 * Lw, 2)
+            H = min(H, limit)
             if H <= END_STEP:
                 continue
             (x0, y0), (x1, y1) = pts[0], pts[1]
@@ -953,7 +953,9 @@ def _side_ramps(net: list[Seg], node_ends: dict, bridges: list[dict], log=print)
             kind = "road" if fam == "road" else ("rail" if fam in ("rail", "tram") else "foot")
             rec = {"id": len(bridges) + 1, "k": kind, "g": poly,
                    "ax": [round(v, 2) for pt in axis.coords for v in pt[:2]],
-                   "L": round(axis.length, 2), "rise": round(H, 2), "ramp": 0.5,
+                   # (rounded up, a ramp at the limit would be steeper than allowed)
+                   "L": round(axis.length, 2), "rise": round(H, 2) if round(H, 2) <= limit else math.floor(limit * 100) / 100,
+                   "ramp": 0.5,
                    "th": round(min(0.8, max(0.3, H * 0.15)), 2), "wt": 0, "need": 0.0, "ramp_of": b.get("ramp_of", b["id"]),
                    "members": [[net[kk].id, round(a, 2), round(c, 2)] for kk, a, c in pieces],
                    # a way may branch off the ramp itself (a slip road's own junction): the next round sees it

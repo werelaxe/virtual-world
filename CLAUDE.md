@@ -1,7 +1,8 @@
 # Virtual World
 
 Browser simulator of real cities at 1:1 scale, built from OpenStreetMap. The player walks, runs, jumps and
-flies through the city. First city: Saint Petersburg (historic centre, ~11 x 9 km). Goal: a strong sense of
+flies through the city. First city: Saint Petersburg (`spb`, historic centre, ~11 x 9 km). Second city, in work since 2026-12-26 at the owner's request:
+Moscow (`msk`) inside the ring road MKAD, all famous places first of all; the visitor chooses the city before anything of a city loads. Goal: a strong sense of
 presence — "wow, I am in the real city" — at street level and from the air.
 
 **The owner's hard requirement: the player must never feel they walk among plain boxes.** Architecture must
@@ -38,6 +39,8 @@ authenticity over generic.
   builder which sections of `architecture.md`, `street.md`, `landmarks.md`, `life.md`, `sources.md` to read.
   Anything that decides how the city looks, sounds or behaves follows these documents, not general knowledge.
   Numbers marked as estimates there may be tuned until the picture looks right; sourced ones may not.
+- `docs/style-msk/README.md` — the same for Moscow (deltas to the Petersburg bible, landmark dossiers, index of 806 places). `docs/design/` — how
+  Moscow is built: `plan.md` (waves, owners of files, how Petersburg is guarded), `scale.md` (size, loading by area, city module), `relief.md` (hills).
 - `tools/dump_area.py` and `tools/preview.py` show what the baked data holds around a place (see `tools/README.md`).
 
 ## Conventions
@@ -57,6 +60,8 @@ authenticity over generic.
   `scripts/pack-voices.py` (at most 15 MB together); every source and its licence is listed in `docs/sounds.md`. No
   speech of strangers that can be followed. The synthesised sound stays as the stand-in when a file is missing.
 - UI text is Russian.
+- Shared code never names a city, a street or a bridge: what is special to one city lives in `src/cities/<id>/index.js` (plain data and pure functions) and is
+  asked for as `ctx.city.mod.<key>`, in workers as `await cityModule(cityId)` (`src/cities/index.js`). Petersburg must look the same after such a move.
 - Deterministic: use `core/rng.js` seeded from stable ids (OSM id, tile key), never `Math.random()` for anything
   that affects what the city looks like.
 - Lit surfaces use three.js lit materials (Standard/Lambert), extended with `core/shader.js` when custom shading

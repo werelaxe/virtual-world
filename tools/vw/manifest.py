@@ -88,6 +88,8 @@ def build(city: City, cache: Cache) -> dict:
                   "yaw": sp.get("yaw", 0)}
     m["timezoneOffsetHours"] = cfg.get("timezoneOffsetHours", 0)
     m["style"] = cfg.get("style", {})
+    if cfg.get("card"):
+        m["card"] = cfg["card"]
     m["landmarks"] = landmarks
     m["sim"] = sim
     m["stats"] = stats
@@ -117,6 +119,15 @@ def write_city_list(data_dir: Path) -> list[dict]:
         name = m.get("name") or {}
         found[d.name] = {"id": d.name, "name": {"ru": name.get("ru") or name.get("en") or d.name,
                                                  "en": name.get("en") or name.get("ru") or d.name}}
+        # what the choice of the city shows, and what finds the city of a link that names only a place
+        if m.get("card"):
+            found[d.name]["line"] = m["card"]
+        if m.get("bbox"):
+            found[d.name]["bbox"] = m["bbox"]
+        if m.get("landmarks"):
+            found[d.name]["places"] = sorted(x["id"] for x in m["landmarks"] if x.get("id"))
+        if (m.get("stats") or {}).get("firstBytes"):
+            found[d.name]["first"] = m["stats"]["firstBytes"]
     order: list[str] = []
     try:
         with open(data_dir / "cities.json", encoding="utf-8") as f:

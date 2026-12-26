@@ -19,7 +19,8 @@ import { WalkMemory } from './memory.js';
 import { faceRoute } from './routeLine.js';
 
 const cityWalks = import.meta.glob('../cities/*/walks.js');
-const KEY = 'vw.walks';
+/** Kept per city; Petersburg's progress is older than the second city and has the plain key. */
+const keyOf = (city) => (city === 'spb' ? 'vw.walks' : `vw.walks.${city}`);
 /** How near a stop one has to be, and a place to have been there, metres. */
 const ARRIVE = 12;
 const VISIT = 40;
@@ -80,6 +81,7 @@ export function readProgress(d, walks) {
 export function createWalks(app) {
   const { ctx, state, info, map } = app;
   const { settings, events, player, city } = ctx;
+  const KEY = keyOf(city.id);
   const memory = new WalkMemory();
   /** @type {readonly import('../cities/spb/walks.js').Walk[]} */
   let walks = [];

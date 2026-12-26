@@ -22,7 +22,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from .config import TILE_SIZE, City
-from .geom import (GRID, MIN_AREA, clean, encode_polygon, line_substring, polygonal, polygons, split_by_tiles,
+from .geom import (GRID, MIN_AREA, clean, closing, encode_polygon, line_substring, polygonal, polygons, split_by_tiles,
                    thinner_than)
 from .paving import MARGIN, neighbours, strip_fill
 from .roads import RANK, SURFACES, Seg, load_network, resolve_surface
@@ -222,7 +222,7 @@ def gap_fill(closed, net: list[Seg]) -> list:
                 continue
             box = shapely.box(*hole.bounds).buffer(reach, join_style="mitre")
             was = shapely.union_all([*(shapely.intersection(g, box) for g in old[hit]), shapely.intersection(poly, box)])
-            was = shapely.buffer(shapely.buffer(was, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+            was = closing(was, MEDIAN_CLOSE, quad_segs=3)
             if shapely.difference(hole, was).area < 0.02 * hole.area + 0.1:
                 out.append(hole)
     return out
@@ -353,7 +353,7 @@ def build_roadway(net: list[Seg], cuts: dict, areas: list[dict], water_union, lo
     # mapped as two one-way lines leave fake medians; junction corners get a kerb radius). The other surfaces are
     # kept as they are; a tile cuts them out of the asphalt (see ROAD_SURFACE_ORDER and bake_tile).
     total = shapely.union_all(np.array([p for v in by_s.values() for p in v], dtype=object))
-    closed = shapely.buffer(shapely.buffer(total, MEDIAN_CLOSE, quad_segs=3), -MEDIAN_CLOSE, quad_segs=3)
+    closed = closing(total, MEDIAN_CLOSE, quad_segs=3)
     yard = np.array([seg.rank <= RANK["service"] for seg, _, _ in own], dtype=bool)
     solid = np.array([not p.is_empty for p in polys], dtype=bool)
     closed, n_corner = driveway_corners(closed, total, polys[yard & solid], polys[~yard & solid])
@@ -549,7 +549,12 @@ def bake_tile(task: dict) -> tuple[tuple[int, int], dict]:
         feats = [(k, s, g) for (k, s), gs in groups.items() for g in gs] + [(*rec[1:], g) for rec, g in near if rec[0] == "a"]
         roads = [shapely.from_wkb(w) for _, w in task["roads"]] + [g for rec, g in near if rec[0] == "r"]
         wet = [shapely.from_wkb(w) for _, _, w in task["water"]] + [g for rec, g in near if rec[0] == "w"]
-        for kind, s, g in strip_fill(wide, feats, roads, wet, [shapely.from_wkb(w) for w in task["walls"]]):
+        try:
+            strips = strip_fill(wide, feats, roads, wet, [shapely.from_wkb(w) for w in task["walls"]])
+        except shapely.errors.GEOSException as e:
+            # the strips are a refinement: one tile without them must not stop the bake of a city (`run` reports it)
+            strips, out["_fault"] = [], str(e)
+        for kind, s, g in strips:
             g = polygonal(shapely.intersection(g, tbox))
             if not g.is_empty:
                 groups[(kind, s)].append(g)
@@ -680,20 +685,28 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     log(f"  split areas and bridges ({time.time() - t0:.1f}s)")
 
     layer = TileLayer("ground")
+    faults = []
+
+    def take(i, j, out):
+        if "_fault" in out:
+            faults.append(((i, j), out.pop("_fault")))
+        for f, v in out.items():
+            layer.extend(i, j, f, v)
+
     task_list = [tasks[ij] for ij in sorted(tasks)]
     n_workers = workers or min(8, os.cpu_count() or 1)
     if n_workers > 1 and len(task_list) > 8:
         with ProcessPoolExecutor(max_workers=n_workers) as ex:
             results = ex.map(bake_tile, task_list, chunksize=8)
             for (i, j), out in results:
-                for f, v in out.items():
-                    layer.extend(i, j, f, v)
+                take(i, j, out)
     else:
         for task in task_list:
             (i, j), out = bake_tile(task)
-            for f, v in out.items():
-                layer.extend(i, j, f, v)
+            take(i, j, out)
     layer.save(cache)
+    for (i, j), why in faults:
+        log(f"  WARNING tile {i}_{j}: no paving strips along the walls ({why[:140]})")
     log(f"  ground: {len(layer.tiles)} tiles; land {layer.count('land')}, roads {layer.count('roads')}, "
         f"water {layer.count('water')}, areas {layer.count('areas')}, bridge pieces {layer.count('bridges')} "
         f"polygons ({time.time() - t0:.1f}s)")
