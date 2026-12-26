@@ -210,11 +210,12 @@ function skirt(b, lod) {
 function sleeve(b, lod, side) {
   const U = side < 0 ? BONE.UARM_L : BONE.UARM_R, F = side < 0 ? BONE.FARM_L : BONE.FARM_R, uf = SKEL.uarm;
   // the armhole: height, centre x (outwards), z, half-width, depth, how far the ring leans (90 the armhole, 0 across the arm), share of the trunk
-  const HOLE = [[-0.064, -0.024, 0.004, 0.057, 0.065, 80, 0.94], [-0.066, -0.013, 0.003, 0.0565, 0.064, 54, 0.62], [-0.083, -0.005, 0.002, 0.053, 0.06, 28, 0.22], [-0.105, -0.001, 0, 0.0505, 0.0565, 7, 0.03]];
+  // (the head of the sleeve goes on where the shoulder of the trunk ends, in one line)
+  const HOLE = [[-0.0555, -0.029, 0.004, 0.0655, 0.064, 85, 0.96], [-0.0545, -0.016, 0.003, 0.065, 0.0635, 62, 0.66], [-0.0675, -0.006, 0.002, 0.0605, 0.06, 41, 0.22], [-0.0925, -0.0008, 0, 0.0534, 0.0565, 20, 0.03]];
   // down the arm: height, half-width and depth of the sleeve, those of the bare arm in it
   const DOWN = [[-0.102, 0.051, 0.057, 0.0425, 0.049], [-0.15, 0.048, 0.053, 0.0405, 0.0455], [-0.215, 0.0455, 0.05, 0.038, 0.0415], [-0.262, 0.0445, 0.0485, 0.0365, 0.039], [-0.3, 0.045, 0.049, 0.036, 0.0385], [-0.345, 0.0448, 0.0485, 0.0385, 0.04], [-0.4, 0.0425, 0.046, 0.0365, 0.0365], [-0.47, 0.0385, 0.042, 0.0305, 0.03], [-0.533, 0.036, 0.039, 0.0245, 0.0285]];
   const ys = lod === 0 ? [-0.128, -0.15, -0.15, -0.18, -0.208, -0.232, -0.253, -0.272, -0.291, -0.31, -0.33, -0.353, -0.385, -0.418, -0.447, -0.473, -0.497, -0.518, -0.533, -0.527] : [-0.15, -0.15, -0.3, -0.4, -0.533];
-  const rows = [...HOLE.filter((_, i) => lod === 0 || i === 0 || i === 2).map((h) => ({ y: h[0], hole: h, bone: U, region: REGION.UARM, blend: h[6] }))];
+  const rows = [...HOLE.filter((_, i) => lod === 0 || i === 0 || i === 2).map((h, i) => (lod && !i ? h.map((q, j) => (j === 3 ? q * 0.87 : q)) : h)).map((h) => ({ y: h[0], hole: h, bone: U, region: REGION.UARM, blend: h[6] }))];
   ys.forEach((y, k) => {
     const lower = y < -0.28, lip = lod === 0 && k === ys.length - 1;
     // (a share of the upper bone on the forearm's side, of the lower one, negative, on the arm's)

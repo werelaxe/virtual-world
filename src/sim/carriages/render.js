@@ -138,7 +138,7 @@ void hpPose(out vec3 P, out vec3 N, out vec4 T1) {
   }
   // harness this horse does not wear: collapse to a point
   int grp = int(aPaint.z + 0.5);
-  if (grp > 0 && mod(floor(T1.w / exp2(float(grp))), 2.0) < 0.5) p = vec3(0.0, -30.0, 0.0);
+  if (grp > 0 && ((int(T1.w + 0.5) >> grp) & 1) == 0) p = vec3(0.0, -30.0, 0.0);
   p *= T1.x;
   float c = cos(T0.w); float s = sin(T0.w);
   P = vec3(T0.x + p.x * c + p.z * s, T0.y + p.y, T0.z - p.x * s + p.z * c);
@@ -152,7 +152,6 @@ varying vec4 vHPaint;
 varying vec4 vHCoat;
 varying vec4 vHLook0;
 varying vec4 vHLook1;
-varying vec3 vHPart;
 `;
 
 const HORSE_VERTEX_MAIN = /* glsl */ `
@@ -163,7 +162,6 @@ vHPaint = aPaint;
 vHCoat = vec4(hpT1.y, hpT1.z, hpT1.w, hpT1.x);
 vHLook0 = hpT(6);
 vHLook1 = hpT(7);
-vHPart = vec3(aRig.x, aRig.x > ${f(PART.LEG - 0.5)} && aRig.x < ${f(PART.LEG + 0.5)} ? aRig.y : -1.0, 0.0);
 vec3 objectNormal = hpN;
 #ifdef USE_TANGENT
 vec3 objectTangent = vec3(1.0, 0.0, 0.0);
@@ -176,79 +174,123 @@ uniform float uWetness;
 vec3 hpAlbedo; float hpRough; float hpMetal;
 vec3 hpLin(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 hpHex(float r, float g, float b) { return hpLin(vec3(r, g, b) / 255.0); }
+// distance to the nearest of scattered points, a point a cell (looks at the eight cells round the place)
+float hpCells(vec3 p) {
+  vec3 b = floor(p - 0.5);
+  float d = 1.0;
+  for (int i = 0; i < 8; i++) {
+    vec3 c = b + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+    vec3 h = fract(sin(vec3(dot(c, vec3(12.7, 31.1, 74.7)), dot(c, vec3(26.9, 18.3, 24.6)), dot(c, vec3(11.3, 27.1, 12.4)))) * 4375.85);
+    vec3 r = c + 0.5 + 0.55 * (h - 0.5) - p;
+    d = min(d, dot(r, r));
+  }
+  return sqrt(d);
+}
 void hpSurface() {
   int region = int(vHPaint.x + 0.5);
   float pat = vHPaint.y;
   float ao = vHPaint.w;
   int coat = int(vHCoat.x + 0.5);
   float seed = vHCoat.y;
-  int part = int(vHPart.x + 0.5);
-  int leg = int(vHPart.y + 0.5);
   vec3 q = vHRest;
+  // (which part of the skin: horse.js b1)
+  bool onHead = pat > 2.5 && pat < 5.0;
+  bool onEar = pat > 5.0;
+  bool onLeg = pat > -0.001 && pat < 1.5;
+  bool onBody = pat < -0.001;
+  int leg = (q.z > 0.0 ? 0 : 2) + (q.x > 0.0 ? 0 : 1);
   hpRough = 0.55;
   hpMetal = 0.0;
   // coat colour of this spot
   vec3 base;
   vec3 hair;
-  float socks = vHLook0.z;
-  bool sock = vHPart.y > -0.5 && mod(floor(socks / exp2(float(leg))), 2.0) > 0.5 && pat > 0.86 - 0.05 * vwNoise3(q * 30.0);
-  float muzzle = part == ${PART.HEAD} ? smoothstep(0.78, 0.92, pat) : 0.0;
-  // the side of the face, for the blaze
-  vec2 hr = vec2(q.z - ${f(RIG.poll[0])}, q.y - ${f(RIG.poll[1])});
-  float faceOff = dot(hr, vec2(0.866, 0.5));
-  float along = dot(hr, ${v2(RIG.headDir)});
-  bool blaze = vHLook0.w > 0.5 && part == ${PART.HEAD} && faceOff > 0.045 && abs(q.x) < 0.022 + 0.018 * smoothstep(0.1, 0.0, along) + 0.01 * vwNoise3(q * 40.0) && along > 0.04 && along < 0.56;
+  int socks = int(vHLook0.z + 0.5); // (rounded first: an interpolated 4.0 may arrive as 3.9999 and speckle the legs)
   float n1 = vwNoise3(q * 7.0 + seed * 31.0);
+  float n2 = vwNoise3(q * 30.0);
+  // (a white sock ends in a ragged line at half the cannon or above the fetlock)
+  float sockTop = 0.8 + 0.06 * fract(seed * 5.1 + float(leg) * 0.37) - 0.03 * n2;
+  float sock = onLeg && ((socks >> leg) & 1) == 1 ? smoothstep(sockTop - 0.008, sockTop + 0.008, pat) : 0.0;
+  // the head in its own frame: along from the poll, towards the face
+  vec2 hr = vec2(q.z - ${f(RIG.poll[0])}, q.y - ${f(RIG.poll[1])});
+  float along = dot(hr, ${v2(RIG.headDir)});
+  float faceOff = dot(hr, vec2(0.866, 0.5));
+  float ax = abs(q.x);
+  float muzzle = onHead ? smoothstep(0.5, 0.585, along + 0.03 * (n2 - 0.5)) : 0.0;
+  float blaze = 0.0;
+  if (onHead && vHLook0.w > 0.5) blaze = (1.0 - smoothstep(0.0, 0.006, ax - 0.012 - 0.016 * smoothstep(0.24, 0.1, along) - 0.008 * vwNoise3(q * 26.0))) * step(0.03, faceOff) * smoothstep(0.05, 0.09, along) * (1.0 - smoothstep(0.42, 0.5, along));
   if (coat == 0) {
-    // grey: dappled on the body, darker legs and muzzle; old greys nearly white
-    vec3 light = hpHex(222.0, 219.0, 212.0);
-    vec3 dark = hpHex(132.0, 128.0, 122.0);
+    // grey: light dapples in a darker net over the ribs and the haunch, dark legs, muzzle and knees; old greys nearly white
     float d = vHLook1.y;
-    float cell = vwNoise3(q * 11.0 + seed * 17.0);
-    float ring = smoothstep(0.32, 0.5, cell) * (1.0 - smoothstep(0.62, 0.8, cell) * 0.4);
-    float onBody = part == ${PART.BODY} || part == ${PART.NECK} ? 1.0 : 0.4;
-    base = mix(dark, light, mix(1.0, 0.35 + 0.65 * ring, d * onBody));
-    if (vHPart.y > -0.5) base = mix(base, dark * 0.8, smoothstep(0.45, 0.9, pat) * (0.35 + 0.5 * d));
-    base = mix(base, hpHex(72.0, 66.0, 63.0), muzzle);
-    hair = mix(hpHex(205.0, 200.0, 192.0), hpHex(120.0, 114.0, 108.0), fract(seed * 7.3) * d);
+    vec3 light = hpHex(226.0, 223.0, 216.0);
+    vec3 dark = mix(hpHex(176.0, 173.0, 168.0), hpHex(104.0, 101.0, 98.0), d);
+    float cell = hpCells(q * 14.0 + seed * 17.0 + 0.9 * vec3(n1, vwNoise3(q * 6.0 + 3.0), vwNoise3(q * 6.0 + 9.0)));
+    float where = onBody || onLeg ? smoothstep(0.75, 1.0, q.y) * (0.65 + 0.7 * vwNoise3(q * 3.0 + 7.0)) : 0.25;
+    where *= 0.45 + 0.55 * smoothstep(0.5, -0.1, q.z);
+    float dap = smoothstep(0.66, 0.22, cell + 0.16 * (n2 - 0.5)) * (0.45 + 0.55 * n1);
+    base = mix(light, mix(dark, light, dap * 0.68), clamp(where, 0.0, 1.0) * (0.25 + 0.75 * d));
+    base = mix(base, light, smoothstep(1.0, 0.82, q.y) * (onLeg ? 0.0 : 0.7));
+    if (onLeg) base = mix(base, dark * 0.62, smoothstep(0.3, 0.6, pat) * (0.2 + 0.75 * d));
+    if (onHead) base = mix(base, dark, (0.15 + 0.45 * d) * smoothstep(0.02, 0.35, along) * (0.7 + 0.6 * n1));
+    base = mix(base, hpHex(66.0, 60.0, 58.0), muzzle);
+    hair = mix(hpHex(208.0, 203.0, 194.0), hpHex(92.0, 87.0, 84.0), clamp(fract(seed * 7.3) * 1.3 * d, 0.0, 1.0));
   } else if (coat == 1) {
-    // bay: red-brown, black points
-    base = mix(hpHex(107.0, 58.0, 34.0), hpHex(92.0, 48.0, 28.0), n1);
-    if (vHPart.y > -0.5) base = mix(base, hpHex(26.0, 21.0, 18.0), smoothstep(0.42, 0.58, pat + 0.05 * n1));
-    base = mix(base, hpHex(70.0, 44.0, 32.0), muzzle);
-    if (part == ${PART.EAR}) base = mix(base, hpHex(26.0, 21.0, 18.0), smoothstep(2.2, 2.27, q.y));
+    // bay: red-brown, darker along the back, lighter in the flank, black points; the muzzle mealy round the dark lips
+    base = mix(hpHex(107.0, 58.0, 34.0), hpHex(84.0, 46.0, 28.0), n1);
+    base = mix(base, hpHex(66.0, 36.0, 22.0), smoothstep(1.42, 1.66, q.y) * (onBody ? 0.8 : 0.35));
+    base = mix(base, hpHex(128.0, 80.0, 50.0), smoothstep(1.02, 0.84, q.y) * (onLeg || onHead ? 0.0 : 0.6));
+    float dapB = smoothstep(0.6, 0.3, hpCells(q * 15.0 + seed * 17.0));
+    base *= 1.0 + 0.16 * dapB * smoothstep(0.9, 1.1, q.y) * (onBody || onLeg ? 1.0 : 0.0);
+    if (onLeg) base = mix(base, hpHex(26.0, 21.0, 18.0), smoothstep(0.36, 0.52, pat + 0.05 * n1));
+    base = mix(base, hpHex(52.0, 36.0, 29.0), muzzle);
+    if (onEar) base = mix(base, hpHex(26.0, 21.0, 18.0), smoothstep(2.16, 2.24, q.y));
     hair = hpHex(22.0, 18.0, 16.0);
   } else if (coat == 2) {
-    // black
-    base = mix(hpHex(27.0, 24.0, 22.0), hpHex(38.0, 32.0, 28.0), n1 * 0.6 + muzzle * 0.6);
-    hair = hpHex(18.0, 16.0, 15.0);
+    // black, rusty where the sun has been at it
+    base = mix(hpHex(25.0, 22.0, 21.0), hpHex(42.0, 33.0, 28.0), n1 * 0.6 + muzzle * 0.5);
+    hair = hpHex(20.0, 17.0, 16.0);
   } else {
-    // piebald: black and white patches, dark head with a blaze, white legs
-    float pn = vwNoise3(q * 2.3 + seed * 13.0) * 0.7 + vwNoise3(q * 6.0 + seed * 5.0) * 0.3;
-    float blackPatch = smoothstep(0.47, 0.53, pn);
-    if (part == ${PART.HEAD} || part == ${PART.EAR}) blackPatch = 1.0;
-    if (vHPart.y > -0.5) blackPatch *= 1.0 - smoothstep(0.3, 0.45, pat);
-    base = mix(hpHex(232.0, 228.0, 220.0), hpHex(28.0, 25.0, 23.0), blackPatch);
-    hair = mix(hpHex(225.0, 220.0, 212.0), hpHex(22.0, 19.0, 17.0), step(0.5, fract(seed * 3.7)));
+    // piebald: great black and white patches with a clean edge, the head dark, the legs white
+    float pn = vwNoise3(q * 2.3 + seed * 13.0) * 0.76 + vwNoise3(q * 6.0 + seed * 5.0) * 0.2 + n2 * 0.04;
+    float blackPatch = smoothstep(0.488, 0.512, pn);
+    if (onHead || onEar) blackPatch = 1.0;
+    if (onLeg) blackPatch *= 1.0 - smoothstep(0.3, 0.4, pat);
+    base = mix(hpHex(230.0, 226.0, 218.0), hpHex(28.0, 25.0, 23.0), blackPatch);
+    hair = mix(hpHex(222.0, 217.0, 208.0), hpHex(24.0, 21.0, 19.0), step(0.5, fract(seed * 3.7)));
   }
-  if (sock || blaze) base = hpHex(236.0, 232.0, 224.0);
+  base = mix(base, hpHex(234.0, 230.0, 222.0), max(sock, blaze));
   if (region == ${REGION.COAT}) {
-    hpAlbedo = base;
-    hpRough = 0.5;
+    // the short hair: fine strokes that run down and back, a satin gloss
+    float strokes = vwNoise3(vec3(q.x * 160.0, (q.y + q.z * 0.5) * 34.0, (q.z - q.y * 0.5) * 160.0));
+    hpAlbedo = base * (0.86 + 0.28 * strokes);
+    hpRough = 0.6 + 0.16 * (strokes - 0.5);
+    if (onHead) {
+      // nostril, lips and the skin round the eye are bare and dark
+      float nost = 1.0 - smoothstep(0.6, 1.05, length((vec3(ax, along, faceOff) - vec3(0.05, 0.561, 0.026)) / vec3(0.012, 0.018, 0.0095)));
+      float lips = (1.0 - smoothstep(0.0, 0.005, abs(faceOff + 0.029))) * smoothstep(0.525, 0.54, along);
+      float eye = 1.0 - smoothstep(0.7, 1.35, length((vec2(along, faceOff) - vec2(0.2, 0.026)) / vec2(0.032, 0.021)));
+      hpAlbedo = mix(hpAlbedo, hpHex(30.0, 25.0, 24.0), clamp(max(eye * 0.8, lips * 0.7), 0.0, 1.0));
+      hpAlbedo *= 1.0 - 0.9 * nost;
+      hpRough = mix(hpRough, 0.62, muzzle);
+    }
   } else if (region == ${REGION.HAIR} || region == ${REGION.FEATHER}) {
     hpAlbedo = region == ${REGION.FEATHER} ? mix(base, hair, 0.5) : hair;
-    if (sock) hpAlbedo = hpHex(228.0, 224.0, 214.0);
-    hpAlbedo *= 0.85 + 0.3 * vwNoise3(q * vec3(90.0, 14.0, 90.0));
-    hpRough = 0.65;
+    hpAlbedo = mix(hpAlbedo, hpHex(226.0, 221.0, 210.0), region == ${REGION.FEATHER} ? sock : 0.0);
+    hpAlbedo *= (0.78 + 0.4 * pat) * (0.8 + 0.4 * vwNoise3(vec3(q.x * 210.0, q.y * 12.0, q.z * 210.0)));
+    hpRough = 0.5;
   } else if (region == ${REGION.HOOF}) {
-    hpAlbedo = sock || coat == 0 ? hpHex(120.0, 106.0, 86.0) : hpHex(44.0, 40.0, 36.0);
-    hpRough = 0.45;
+    // horn: rings of growth down the wall, darker under the coronet
+    vec3 horn = coat == 0 || sock > 0.5 || coat == 3 ? hpHex(112.0, 101.0, 86.0) : hpHex(58.0, 52.0, 46.0);
+    hpAlbedo = horn * (0.72 + 0.28 * smoothstep(0.0, 0.25, pat)) * (0.95 + 0.05 * sin(pat * 42.0 + 3.0 * n2)) * (0.85 + 0.3 * vwNoise3(vec3(q.x * 90.0, q.y * 8.0, q.z * 90.0)));
+    hpRough = 0.7;
+  } else if (region == ${REGION.SOLE}) {
+    hpAlbedo = pat < 0.5 ? hpHex(74.0, 66.0, 57.0) : pat < 1.5 ? hpHex(34.0, 28.0, 26.0) : mix(base, hpHex(92.0, 74.0, 66.0), 0.6);
+    hpRough = pat < 0.5 ? 0.95 : 0.7;
   } else if (region == ${REGION.EYE}) {
-    hpAlbedo = hpHex(14.0, 9.0, 7.0);
-    hpRough = 0.1;
+    hpAlbedo = hpHex(22.0, 12.0, 8.0);
+    hpRough = 0.06;
   } else if (region == ${REGION.LEATHER}) {
     hpAlbedo = hpHex(20.0, 18.0, 17.0);
-    hpRough = 0.42;
+    hpRough = 0.52;
   } else if (region == ${REGION.BRASS}) {
     hpAlbedo = hpHex(214.0, 170.0, 84.0);
     hpRough = 0.3;
@@ -266,7 +308,12 @@ void hpSurface() {
   } else if (region == ${REGION.RUG} || region == ${REGION.RUG_TRIM}) {
     int rc = int(vHLook0.y + 0.5);
     vec3 rug = rc == 0 ? hpHex(94.0, 20.0, 24.0) : rc == 1 ? hpHex(30.0, 58.0, 42.0) : rc == 2 ? hpHex(28.0, 37.0, 64.0) : hpHex(70.0, 60.0, 52.0);
-    hpAlbedo = region == ${REGION.RUG} ? rug * (0.9 + 0.2 * vwNoise3(q * 60.0)) : hpHex(201.0, 162.0, 58.0);
+    // (a woollen cloth with a double stripe along the hems and a check in the plain one)
+    float hem = min(min(abs(q.z - 0.3), abs(q.z + 0.84)), abs(q.y - 0.96));
+    vec2 ck = abs(fract(vec2(q.z, q.y) * 5.0) - 0.5);
+    if (rc == 3) rug = mix(rug, hpHex(38.0, 34.0, 32.0), 0.45 * (step(ck.x, 0.13) + step(ck.y, 0.13)));
+    else rug = mix(rug, hpHex(196.0, 168.0, 104.0), 1.0 - smoothstep(0.012, 0.016, hem));
+    hpAlbedo = region == ${REGION.RUG} ? rug * (0.8 + 0.4 * vwNoise3(q * vec3(90.0, 90.0, 260.0))) : hpHex(172.0, 134.0, 60.0);
     hpRough = region == ${REGION.RUG} ? 0.9 : 0.5;
   } else if (region == ${REGION.CLOTH}) {
     int cc = int(vHLook1.x + 0.5);
@@ -326,6 +373,7 @@ export class HorseBatch {
     const u = ctx.env.uniforms;
     const uniforms = { uHPose: { value: tex }, uWetness: u.uWetness };
     const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+    mat.userData.lampBody = true;
     extendMaterial(mat, {
       id: 'carriage-horse',
       uniforms,
@@ -435,7 +483,7 @@ void vpPose(out vec3 P, out vec3 N, out vec4 G1, out vec4 G2, out vec4 G3) {
   int part = int(g0.w + 0.5);
   // group mask
   int grp = int(G3.x + 0.5);
-  if (grp > 0 && mod(floor(H.z / exp2(float(grp))), 2.0) < 0.5) { P = vec3(0.0, -40.0, 0.0); N = vec3(0.0, 1.0, 0.0); return; }
+  if (grp > 0 && ((int(H.z + 0.5) >> grp) & 1) == 0) { P = vec3(0.0, -40.0, 0.0); N = vec3(0.0, 1.0, 0.0); return; }
   if (part == ${VPART.LINE}) {
     int l = int(G2.x + 0.5);
     float t = G2.y;
@@ -642,6 +690,7 @@ export class VehicleBatch {
     const u = ctx.env.uniforms;
     const uniforms = { uVPose: { value: this.texture }, uVGeo: { value: this.geoTexture }, uWetness: u.uWetness };
     const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+    mat.userData.lampBody = true;
     extendMaterial(mat, {
       id: 'carriage-vehicle',
       uniforms,

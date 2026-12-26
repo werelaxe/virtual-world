@@ -68,6 +68,7 @@ export const VGROUP = Object.freeze({
   DRIVER: 15, // the driver on the box (off when he stands at the horse's head)
   LINES0: 16, // the first horse's reins and traces
   RUG: 17, // the sleigh's fur rug
+  WHIP: 18, // the whip in its socket (the driver's body may be a figure of the crowd: crew.js)
 });
 export const VTYPE = Object.freeze({ LANDAU: 0, COACH: 1, SLEIGH: 2 });
 
@@ -656,7 +657,7 @@ function lines(m, detail) {
 
 /** The long whip, standing upright in its socket by the driver's right hand. */
 function whip(m, base) {
-  m.setA(VPART.WHIP, 0, 0, 0).setB(VREG.WOOD, 0, VGROUP.DRIVER, 1);
+  m.setA(VPART.WHIP, 0, 0, 0).setB(VREG.WOOD, 0, VGROUP.WHIP, 1);
   const pts = [];
   const rad = [];
   for (let k = 0; k <= 6; k++) {
@@ -676,7 +677,7 @@ function whip(m, base) {
     const t = k / 5;
     lash.push([tip[0], tip[1] - t * 0.7, tip[2] + 0.06 * Math.sin(t * 3)]);
   }
-  m.setB(VREG.ROPE, 0, VGROUP.DRIVER, 1);
+  m.setB(VREG.ROPE, 0, VGROUP.WHIP, 1);
   const s1 = m.count;
   m.tube(lash, 0.004, 3);
   m.transform(s1, (p, n, a) => {
@@ -810,14 +811,14 @@ function buildLandau(m, T, detail) {
   m.beam([-0.36, 1.53, 1.58], [0.36, 1.53, 1.58], 0.05, 0.1);
   // footboard and dashboard (leather over an iron frame)
   m.setB(VREG.PAINT, 0, 0, 1);
-  m.beam([-0.36, 0.98, 2.12], [0.36, 0.98, 2.12], 0.42, 0.03, [0, 1, 0]);
+  m.beam([-0.36, 0.98, 2.22], [0.36, 0.98, 2.22], 0.64, 0.03, [0, 1, 0]);
   m.setB(VREG.LEATHER, 0, 0, 1);
   const dash = [];
   for (const [y, z] of [
-    [0.98, 2.33],
-    [1.12, 2.38],
-    [1.28, 2.37],
-    [1.36, 2.33],
+    [0.98, 2.53],
+    [1.12, 2.58],
+    [1.28, 2.57],
+    [1.36, 2.53],
   ]) {
     const ring = [];
     for (const x of [-0.38, -0.2, 0, 0.2, 0.38]) ring.push(x, y, z);
@@ -1001,7 +1002,7 @@ function buildCoach(m, T, detail) {
   m.box(0, 1.29, 1.95, 0.48, 0.035, 0.36);
   cushion(m, 0, 1.96, 2.0, 0.4, 0.05, 0.22, VREG.VELVET);
   m.setB(VREG.PAINT, 0, 0, 1);
-  m.beam([-0.4, 1.55, 2.45], [0.4, 1.55, 2.45], 0.3, 0.03, [0, 0.4, -0.9]);
+  m.beam([-0.4, 1.53, 2.5], [0.4, 1.53, 2.5], 0.36, 0.03, [0, 0.93, -0.36]); // (the footboard, rising forward)
   m.setB(VREG.IRON, 0, 0, 1);
   for (const s of [1, -1]) m.beam([s * 0.35, 1.25, 1.7], [s * 0.3, 0.9, 2.1], 0.04, 0.04);
   // footman's board at the back
@@ -1062,8 +1063,8 @@ function buildSleigh(m, T, detail) {
     [-0.15, 0.35, 0.86, 0.52, 0.64],
     [0.3, 0.35, 0.84, 0.5, 0.6],
     [0.7, 0.36, 0.98, 0.48, 0.56],
-    [0.98, 0.4, 1.18, 0.44, 0.5],
-    [1.12, 0.5, 1.3, 0.36, 0.42],
+    [1.04, 0.39, 1.16, 0.45, 0.51],
+    [1.27, 0.48, 1.3, 0.38, 0.44],
   ], { velvetY: 0.5 });
   cushion(m, 0, 0.66, -0.58, 0.55, 0.08, 0.3);
   // driver's bench at the front

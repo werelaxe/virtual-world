@@ -337,6 +337,7 @@ export class BirdRenderer {
       const model = familyModel(family);
       const inst = instanced(model, fullCaps[family], true);
       const material = new MeshLambertMaterial({ side: DoubleSide });
+      material.userData.lampBody = true;
       material.name = `bird-${family}`;
       extendMaterial(
         material,
@@ -369,6 +370,7 @@ export class BirdRenderer {
     });
     this.uniforms = { uBirdPx: { value: 0.0015 }, uBirdMinPx: { value: 1.7 } };
     const farMaterial = new MeshLambertMaterial({ side: DoubleSide });
+    farMaterial.userData.lampBody = true;
     farMaterial.name = 'bird-far';
     extendMaterial(
       farMaterial,

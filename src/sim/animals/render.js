@@ -446,6 +446,7 @@ export class AnimalRenderer {
       const inst = instancedAnimal(model, cap);
       const coats = kind === 'rat' ? ratLooks() : catCoats();
       const material = new MeshLambertMaterial({ side: FrontSide });
+      material.userData.lampBody = true;
       material.name = `animal-${kind}`;
       extendMaterial(material, {
         id: 'vw-animal',
@@ -614,6 +615,7 @@ export class AnimalRenderer {
       colours[k * 8 + 3] = c.id === 'steel' ? 1 : 0;
     });
     const bMat = new MeshLambertMaterial({ side: FrontSide });
+    bMat.userData.lampBody = true;
     bMat.name = 'animal-bins';
     extendMaterial(bMat, {
       id: 'vw-animal-bins',

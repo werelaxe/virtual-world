@@ -452,6 +452,10 @@ const COLOR_FRAGMENT = /* glsl */ `
     // a weight above 1 is an aimed spot: it does not fade with height and grows faster than the weight, so
     // that 2 (a figure on top of a column) outshines the washed walls even in dark bronze
     float fw = aux / 127.5;
+#ifdef USE_ALPHATEST
+    // gilt letters: no projector is aimed at them (the weight of a gilded spire), they burned like the letters of a shop sign
+    if (lmK == 8) fw = min(fw, 0.12);
+#endif
     float spot = clamp(fw - 1.0, 0.0, 1.0);
     // the lamps stand at the foot of the wall: most light low down, a third of it under the cornice, in soft scallops
     // of one lamp every 3.6 m that run into one another higher up

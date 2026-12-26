@@ -268,8 +268,9 @@ function solveLeg(fore, x, hz, hy, psi, bob, pitch, roll, swing, flexH, pivot, o
   let Uz;
   let Uy;
   if (fore) {
-    // stance: forearm and cannon in line, leaning with the leg
-    rotPsi(L.dE[0], L.dE[1], 0.75 * th, _t, 0);
+    // stance: forearm and cannon in line, leaning with the leg: the elbow stays under the shoulder, behind a hoof that is
+    // ahead (rotPsi turns an upright bone forward for psi > 0)
+    rotPsi(L.dE[0], L.dE[1], -1.15 * th, _t, 0);
     Uz = Fz + _t[0] * rF;
     Uy = Fy + _t[1] * rF;
     if (swing > 0) {
@@ -279,7 +280,7 @@ function solveLeg(fore, x, hz, hy, psi, bob, pitch, roll, swing, flexH, pivot, o
       Uy += (Py + _t[1] + 0.03 - Uy) * swing;
     }
   } else {
-    rotPsi(L.dT[0], L.dT[1], 0.7 * th - flexH * swing, _t, 0);
+    rotPsi(L.dT[0], L.dT[1], -0.85 * th + flexH * swing, _t, 0);
     Uz = Fz + _t[0] * rF;
     Uy = Fy + _t[1] * rF;
   }

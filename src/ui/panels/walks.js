@@ -22,8 +22,12 @@ export function createWalksPanel(app) {
   );
   const button = (label, onclick, kind = '') => h('button', { class: `vw-btn ${kind}`, onclick }, label);
 
-  function setTime(hour) {
+  function setTime(hour, day) {
     const { settings, env, events } = ctx;
+    if (day && env.dayOfYear !== day) {
+      if (settings.get('sky.day') !== undefined) settings.set('sky.day', day);
+      env.dayOfYear = day;
+    }
     if (settings.get('sky.time') !== undefined) settings.set('sky.time', hour);
     if (Math.abs(env.time - hour) > 0.05) {
       env.setTime(hour);
@@ -81,8 +85,8 @@ export function createWalksPanel(app) {
     let when = null;
     if (w.when) {
       const clock = fmtClock(w.when.hour);
-      const now = Math.abs(ctx.env.time - w.when.hour) < 1;
-      when = h('p', null, `Хорошее время — ${w.when.label}. ${w.when.why} `, now ? null : h('button', { class: 'vw-link', onclick: () => setTime(w.when.hour) }, `Поставить ${clock}`));
+      const now = Math.abs(ctx.env.time - w.when.hour) < 1 && (!w.when.day || Math.abs(ctx.env.dayOfYear - w.when.day) < 3);
+      when = h('p', null, `Хорошее время — ${w.when.label}. ${w.when.why} `, now ? null : h('button', { class: 'vw-link', onclick: () => setTime(w.when.hour, w.when.day) }, `Поставить ${w.when.date ? `${w.when.date}, ` : ''}${clock}`));
     }
     return h(
       'article',
@@ -105,7 +109,7 @@ export function createWalksPanel(app) {
     );
   }
 
-  const signature = () => `${walks.version}|${info.version}|${Math.round(ctx.env.time * 2)}`;
+  const signature = () => `${walks.version}|${info.version}|${Math.round(ctx.env.time * 2)}|${ctx.env.dayOfYear}`;
 
   function draw() {
     built = signature();

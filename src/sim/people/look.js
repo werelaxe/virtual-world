@@ -495,7 +495,8 @@ export function makeLook(rng, kind, w, out, o, info) {
     shoes = sole = hex('#111111');
     // the peaked service cap (model.js FEAT.PEAKED); the hair tied back under it as the regulations want: a low
     // bun at the nape for the women (render.js lowers it under the cap), short for the men (or bald)
-    flags = serviceHair(flags, female) | FEAT.PEAKED | (summer ? 0 : FEAT.COLLAR);
+    // below zero the ushanka takes the place of the cap
+    flags = serviceHair(flags, female) | (T < 0 ? FEAT.FURHAT : FEAT.PEAKED) | (summer ? 0 : FEAT.COLLAR);
     hat = navy;
     right = left = cold ? ARM.SWING : ARM.SWING;
     phone = false;
@@ -504,7 +505,7 @@ export function makeLook(rng, kind, w, out, o, info) {
     top = uarm = farm = hips = thigh = shin = skirtCol = black;
     inner = hex('#E9E8E3');
     // the peaked cap, its crown white in summer (life.md 6.5), the band and the peak black
-    flags = serviceHair(flags, female) | FEAT.PEAKED | (cold ? FEAT.SKIRT | FEAT.COLLAR : 0);
+    flags = serviceHair(flags, female) | (T < 0 ? FEAT.FURHAT : FEAT.PEAKED) | (cold ? FEAT.SKIRT | FEAT.COLLAR : 0);
     coat = 0.5;
     hat = summer ? hex('#F2F2F0') : black;
     shoes = sole = hex('#0E0E0E');
@@ -615,7 +616,10 @@ export function makeLook(rng, kind, w, out, o, info) {
   // what a hat or a hood leaves of the hair: a bun or a ponytail would poke through, so it falls loose
   if (flags & FEAT.HOOD && flags & (FEAT.PONYTAIL | FEAT.HAIR_BUN)) flags = (flags & ~(FEAT.PONYTAIL | FEAT.HAIR_BUN)) | FEAT.HAIR_LONG;
   // (not under the peaked service cap: there the bun is worn low, at the nape)
-  if (flags & (FEAT.BEANIE | FEAT.HEADSCARF | FEAT.CAP) && flags & FEAT.HAIR_BUN && (flags & FEAT.PEAKED) !== FEAT.PEAKED) flags = (flags & ~FEAT.HAIR_BUN) | FEAT.HAIR_LONG;
+  if (flags & (FEAT.BEANIE | FEAT.HEADSCARF | FEAT.CAP) && flags & FEAT.HAIR_BUN && (flags & FEAT.PEAKED) !== FEAT.PEAKED) {
+    // (in uniform it is tucked up under the ushanka)
+    flags = (flags & ~FEAT.HAIR_BUN) | (kind === KIND.POLICE || kind === KIND.CADET ? FEAT.HAIR_SHORT : FEAT.HAIR_LONG);
+  }
   // a scarf under a raised hood shows only its two ends, a patch on the chest: the hood is worn without one
   if (flags & FEAT.HOOD) flags &= ~FEAT.SCARF;
   if (flags & (FEAT.SCARF | FEAT.HOOD)) flags &= ~FEAT.COLLAR;

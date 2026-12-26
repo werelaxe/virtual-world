@@ -1139,6 +1139,7 @@ export class VehicleBatch {
   /** A standard material with the vehicle extension, for one level's texture set. */
   materialFor(vu, near = false) {
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+    m.userData.lampBody = true;
     m.envMapIntensity = 1.0;
     extendMaterial(m, {
       id: 'vehicles',

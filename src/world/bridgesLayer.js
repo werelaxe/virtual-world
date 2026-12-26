@@ -34,6 +34,7 @@ import { getRailings } from './embankments/railings.js';
 import { stoneBatches, midStoneObject, disposeMidStone } from './embankments/midBatch.js';
 import { drawOpening, drawClosed, LEAF_ANGLE } from './bridges/schedule.js';
 import { DrawBridges } from './bridges/leaves.js';
+import { CornerLight } from './bridges/cornerLight.js';
 
 /** Metres of shore field sent around a tile: enough for the far end of the longest bridge. */
 const FIELD_MARGIN = 700;
@@ -196,6 +197,7 @@ export default {
     const api = new BridgesApi(ctx.events, ctx.env);
     ctx.world.bridges = api;
     const offs = [];
+    const corners = new CornerLight();
     let serial = 0;
 
     const applyDistances = () => {
@@ -254,6 +256,7 @@ export default {
           api._add(id, anchors, res.bridges);
           if (lod === 'near') {
             railings.setSource(id, { ox, oz, bays: res.bays, posts: res.posts, group: 'bridge' });
+            corners.add(id, res.lanterns || [], ox, oz);
             if (res.segGrid) tiles.query.addSolids(id, ox, oz, res.segs, res.segGrid, null, null);
           }
           return obj;
@@ -262,6 +265,7 @@ export default {
           const id = object.userData.sourceId;
           if (id) {
             railings.removeSource(id);
+            corners.remove(id);
             tiles.query.removeSolids(id);
             api._remove(id);
           }
@@ -278,18 +282,20 @@ export default {
     } catch (err) {
       console.warn('[bridges] drawbridges disabled:', err);
     }
-    state = { railings, offs, ctx, draw };
+    state = { railings, offs, ctx, draw, corners };
   },
 
   update(dt) {
     if (!state) return;
     if (state.draw) state.draw.update(dt);
     state.railings.update();
+    state.corners.update(state.ctx.world.lampLight, state.ctx.env.lampsOn);
   },
 
   dispose() {
     if (!state) return;
     if (state.draw) state.draw.dispose();
+    state.corners.dispose();
     for (const off of state.offs) off();
     if (state.ctx.world.bridges) delete state.ctx.world.bridges;
     state = null;

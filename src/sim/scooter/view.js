@@ -59,6 +59,7 @@ export class ScooterView {
     this.root.visible = false;
     this.uniforms = { uScTint: { value: new Color(1, 1, 1) }, uScLamp: { value: new Vector3(0, 0, 0) } };
     const mat = (this.material = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }));
+    mat.userData.lampBody = true;
     mat.name = 'scooter';
     extendMaterial(mat, {
       id: 'scooter',

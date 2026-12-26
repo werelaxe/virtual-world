@@ -69,12 +69,14 @@ function skyTexture() {
  * uVwSkyBox: xy world x, z of the texture's corner, z 1 / its size in metres, w strength 0..1 (0 = off).
  * uVwSkyFade: xy world x, z of the middle, z the distance at which it starts to fade out, w 1 / width of the fade.
  * uVwSkyFloor: rgb what is left of the ambient light where no sky is seen: light thrown back by the walls.
+ * uVwSkyYard: rgb what the windows of a yard add to it after dark, in shares of the ambient light (skylight.js), 0 by day.
  */
 export const skyUniforms = {
   uVwSkyMap: { value: skyTexture() },
   uVwSkyBox: { value: new Float32Array([0, 0, 1, 0]) },
   uVwSkyFade: { value: new Float32Array([0, 0, 1, 1]) },
   uVwSkyFloor: { value: new Float32Array([0.52, 0.52, 0.52, 0]) },
+  uVwSkyYard: { value: new Float32Array([0, 0, 0, 0]) },
 };
 
 /** What was applied; filled by `applyShaderPatches`. */
@@ -351,6 +353,9 @@ function patchIbl() {
 }
 
 const f1 = (v) => v.toFixed(1);
+/** The share of the sky that is missing where the light of the windows begins (a street 20 m wide between houses of 18 m) and where all of it counts (a well of 10 x 10 m) [E]. */
+const YARD_FROM = 0.35;
+const YARD_FULL = 0.8;
 
 /**
  * `p` world point, `n` world normal -> what is left of the ambient light.
@@ -359,6 +364,8 @@ const f1 = (v) => v.toFixed(1);
  *   foot of a wall on an open street stays a shade deeper than its cornice).
  * - A roof stands in the middle of the cells of its house: it reads higher up, where the air is free.
  * - Light goes from wall to wall, so shade deepens slowly at first: 1 - (1 - v)^1.25.
+ * - The windows of a yard count where the houses stand close all round, 6 m up and higher (`u`): the foot of a monument
+ *   or of a palace on a square misses half of the sky near the ground, but no windows look at it.
  */
 const SKY_PARS = /* glsl */ `
 #define VW_SKY_PARS
@@ -366,18 +373,20 @@ uniform sampler2D uVwSkyMap;
 uniform vec4 uVwSkyBox;
 uniform vec4 uVwSkyFade;
 uniform vec4 uVwSkyFloor;
+uniform vec4 uVwSkyYard;
 vec3 vwSkyLeft( vec3 p, vec3 n ) {
 	float w = uVwSkyBox.w * ( 1.0 - smoothstep( 0.0, 1.0, ( length( p.xz - uVwSkyFade.xy ) - uVwSkyFade.z ) * uVwSkyFade.w ) );
 	if ( ! ( w > 0.0 ) ) return vec3( 1.0 );
 	float side = 1.0 - smoothstep( 0.3, 0.8, n.y );
 	float y = p.y + 10.0 * ( 1.0 - side ) * smoothstep( 3.0, 10.0, p.y );
 	vec4 s = textureLod( uVwSkyMap, ( p.xz + n.xz * ( 2.2 * side ) - uVwSkyBox.xy ) * uVwSkyBox.z, 0.0 );
-	float v = mix( s.r, s.g, clamp( ( y - ${f1(SLICES[0])} ) / ${f1(SLICES[1] - SLICES[0])}, 0.0, 1.0 ) );
-	v = mix( v, s.b, clamp( ( y - ${f1(SLICES[1])} ) / ${f1(SLICES[2] - SLICES[1])}, 0.0, 1.0 ) );
-	v = mix( v, s.a, clamp( ( y - ${f1(SLICES[2])} ) / ${f1(SLICES[3] - SLICES[2])}, 0.0, 1.0 ) );
-	v = mix( v, 1.0, clamp( ( y - ${f1(SLICES[3])} ) / 12.0, 0.0, 1.0 ) );
+	float u = mix( s.g, s.b, clamp( ( y - ${f1(SLICES[1])} ) / ${f1(SLICES[2] - SLICES[1])}, 0.0, 1.0 ) );
+	u = mix( u, s.a, clamp( ( y - ${f1(SLICES[2])} ) / ${f1(SLICES[3] - SLICES[2])}, 0.0, 1.0 ) );
+	u = mix( u, 1.0, clamp( ( y - ${f1(SLICES[3])} ) / 12.0, 0.0, 1.0 ) );
+	float v = mix( s.r, u, clamp( ( y - ${f1(SLICES[0])} ) / ${f1(SLICES[1] - SLICES[0])}, 0.0, 1.0 ) );
 	float d = 1.0 - min( v * ( 1.0 + 0.6 * side ), 1.0 );
-	return mix( vec3( 1.0 ), mix( vec3( 1.0 ), uVwSkyFloor.rgb, d * sqrt( sqrt( d ) ) ), w );
+	vec3 left = mix( vec3( 1.0 ), uVwSkyFloor.rgb, d * sqrt( sqrt( d ) ) );
+	return mix( vec3( 1.0 ), left + uVwSkyYard.rgb * smoothstep( ${YARD_FROM.toFixed(2)}, ${YARD_FULL.toFixed(2)}, 1.0 - u * ( 1.0 + 0.6 * side ) ), w );
 }
 `;
 
@@ -407,7 +416,7 @@ function patchSky() {
     'radiance += iblRadiance;',
     `radiance += iblRadiance;
 	#if defined( STANDARD ) && defined( VW_SKY_PARS )
-		if ( uVwSkyBox.w > 0.0 ) radiance *= mix( vec3( 1.0 ), vwSky, material.roughness );
+		if ( uVwSkyBox.w > 0.0 ) radiance *= mix( vec3( 1.0 ), min( vwSky, vec3( 1.0 ) ), material.roughness ); // (above 1: the windows of a yard)
 	#endif`,
   );
   for (const name of Object.keys(skyUniforms)) {

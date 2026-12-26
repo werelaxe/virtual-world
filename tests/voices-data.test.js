@@ -25,7 +25,8 @@ describe('the files of the voices', () => {
       expect(statSync(new URL(f.d + f.f, root)).size, f.id).toBe(f.bytes);
       sum += f.bytes;
     }
-    expect(sum).toBeLessThan(6e6);
+    // (with the recordings at most 15 MB: audio.samples.test.js)
+    expect(sum).toBeLessThan(7e6);
   });
 
   it('are read by the bank of recordings: ids do not collide, cuts lie inside the file', () => {

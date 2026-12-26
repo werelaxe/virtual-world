@@ -354,12 +354,6 @@
 @ pa-ticket | transit | role=announcer fx=pa hours=5-1
 Диктор: Не заб+удьте оплат+ить про+езд.
 
-@ metro-doors-gostiny | platform | role=announcer fx=hall hours=6-24 near=metro
-ДикторМетро: Остор+ожно, дв+ери закрыв+аются. <0.3> Сл+едующая ст+анция — Гост+иный двор.
-
-@ metro-doors-nevsky | platform | role=announcer fx=hall hours=6-24 near=metro
-ДикторМетро: Остор+ожно, дв+ери закрыв+аются. <0.3> Сл+едующая ст+анция — Н+евский просп+ект.
-
 @ metro-escalator | metro | role=announcer fx=hall hours=6-24 near=metro
 ДикторМетро: Не бег+ите по эскал+атору. <0.3> Держ+итесь за п+оручень.
 
@@ -368,3 +362,23 @@
 
 @ metro-close | metro | role=announcer fx=hall hours=23-1 near=metro
 ДикторМетро: Уваж+аемые пассаж+иры! <0.3> Ст+анция закрыв+ается на вход.
+
+# ---------------------------------------------------------------- New Year in the city (docs/style/life.md 10.6)
+@ ny-tree-which | street, stop | near=nevsky,palace-embankment season=winter days=354-15 hours=11-23 mood=friendly
+Оля: Пойдём ёлку смотр+еть?
+Дима: Кот+орую?
+Оля: Гл+авную. На Дворц+овой.
+
+@ ny-tree-real | square, tree | near=palace-square season=winter days=340-15 hours=10-23 mood=child kind=child
+Миша: Мам, а он+а насто+ящая?
+Вера: Насто+ящая, жив+ая.
+Миша: Ничег+о себ+е!
+
+@ ny-tree-fit | square, tree | near=palace-square season=winter days=354-15 hours=16-3 mood=joking
+Саша: Ёлка не влез+ает!
+Маша: Так отойд+и под+альше.
+Саша: Я уж+е у к+олонны сто+ю.
+
+@ ny-nevsky-lights | street | near=nevsky season=winter days=335-15 hours=17-2 mood=delight
+Нина: А Н+евский-то как+ой. Весь золот+ой.
+Вера: Л+ампочек-то! Куд+а ни посмотр+и.

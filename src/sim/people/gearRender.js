@@ -129,6 +129,13 @@ const GEAR_POSE = /* glsl */ `
     gP.x += h * h * 0.8 * sin(uTime * 5.3 + gA.x);
     gP.z += h * h * 0.8 * cos(uTime * 4.1 + gA.z);
   }
+  else if (gMove == ${MOVE.SPARK}) {
+    // (each spark some twelve times a second, of another length every time, now and then none)
+    float beat = uTime * (10.0 + 5.0 * fract(aCtl.z * 3.7)) + aCtl.z * 7.0 + gA.x * 1.3;
+    float r1 = fract(sin(floor(beat) * 12.9898 + aCtl.z * 78.233) * 437.585);
+    float f = r1 < 0.3 ? 0.0 : (0.35 + 0.95 * r1) * smoothstep(0.0, 0.35, fract(beat));
+    gP = vec3(0.0, aCtl.w, 0.0) + (gP - vec3(0.0, aCtl.w, 0.0)) * f;
+  }
   else if (gMove == ${MOVE.WING}) {
     // (the hand of the wing bends further than the arm)
     float th = (0.15 + 1.0 * sin(uTime * 37.0 + gB.w * 61.0)) * (0.75 + 1.1 * abs(gP.x));
@@ -160,7 +167,7 @@ const GEAR_POSE = /* glsl */ `
   vec3 gearTransformed = gHide ? gA.xyz : gA.xyz + gW * gC.x;
   vec3 objectNormal = normalize(vec3(gCy * gN.x + gSy * gN.z, gN.y, -gSy * gN.x + gCy * gN.z));
   // (a colour above 1 is a light: the part over 1 shines by itself; a flame, which moves, flickers)
-  vGearGlow = max(aCol - 1.0, 0.0) * (gMove == ${MOVE.POI} || gMove == ${MOVE.FLAME} ? 0.85 + 0.15 * sin(uTime * 23.0 + gA.x * 5.0) : 1.0);
+  vGearGlow = max(aCol - 1.0, 0.0) * (gMove == ${MOVE.POI} || gMove == ${MOVE.FLAME} || gMove == ${MOVE.SPARK} ? 0.85 + 0.15 * sin(uTime * 23.0 + gA.x * 5.0) : 1.0);
   vGearCol = min(aCol, vec3(1.0)) * (gTint > 2.5 ? gGood : gTint > 1.5 ? gearUnpack(gC.y) : gTint > 0.5 ? gearUnpack(gB.y) : vec3(1.0));
 `;
 
@@ -268,6 +275,7 @@ export class GearRenderer {
     this.models = models || {};
     const u = { uTime: uniforms.uTime };
     this.material = new MeshLambertMaterial({ color: 0xffffff });
+    this.material.userData.lampBody = true;
     extendMaterial(this.material, gearExtension(u));
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
     extendMaterial(this.depth, gearDepthExtension(u));

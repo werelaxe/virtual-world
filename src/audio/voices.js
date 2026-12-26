@@ -10,6 +10,7 @@
  * - **Guides** with a group (a teacher with a class), **barkers** with their megaphones, the guide on a **canal boat**
  *   that goes by or carries the player.
  * - **Trams, trolleybuses, buses**: the stop, the next stop, the doors; loud inside, faint through open doors outside.
+ * - **The New Year**: sellers at the fair, Father Frost, the countdown at midnight, the crowd under fireworks (feast.js).
  * - **Points**: the hall of the metro behind its doors, a window over a yard, tour buses, snow falling off a roof.
  *
  * Speech has to be understood: like people do, everybody raises the voice with the noise around (`_lift`, the
@@ -22,6 +23,7 @@
 import { Lines, seasonOf } from './lines.js';
 import { blocked, wallAhead } from './place.js';
 import { Murmur } from './murmur.js';
+import { FeastSounds } from './feast.js';
 import { Rng } from './dsp.js';
 import { seedFrom } from '../core/rng.js';
 import { LAYOUT as L, STRIDE, KIND, ARM } from '../sim/people/look.js';
@@ -47,7 +49,7 @@ const WHY_SQUARE = 7;
 /** A tram or bus standing at its stop (src/sim/transit/sim.js STATE). */
 const DWELL = 1;
 /** Who never chats while at it. */
-const SILENT_ROLES = new Set([ROLE.GUITARIST, ROLE.VIOLINIST, ROLE.SAXOPHONIST, ROLE.ACCORDIONIST, ROLE.DRUMMER, ROLE.BRASS, ROLE.SINGER, ROLE.LISTENER, ROLE.BARKER].filter((r) => r !== undefined));
+const SILENT_ROLES = new Set([ROLE.GUITARIST, ROLE.VIOLINIST, ROLE.SAXOPHONIST, ROLE.ACCORDIONIST, ROLE.DRUMMER, ROLE.BRASS, ROLE.SINGER, ROLE.LISTENER, ROLE.BARKER, ROLE.FROST, ROLE.RIDER].filter((r) => r !== undefined));
 const SILENT_KINDS = new Set([KIND.CLEANER, KIND.POLICE, KIND.PETER, KIND.CATHERINE, KIND.HUSSAR, KIND.COURTIER]);
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -79,6 +81,7 @@ export class Voices {
     this.talks = [];
     this.others = [];
     this.murmur = new Murmur({ engine: this.engine, ctx: this.ctx, rng: this.rng, book: this.book });
+    this.feast = new FeastSounds(this);
     /** People within 20 m and what the crowd bed makes of them. */
     this.people = 0;
     this.noise = 50;
@@ -133,6 +136,7 @@ export class Voices {
     if (!this.enabled) {
       if (this.talks.length || this.others.length) this.hush();
       this.murmur.silence();
+      this.feast.dispose();
       return;
     }
     for (const list of [this.talks, this.others]) {
@@ -162,7 +166,8 @@ export class Voices {
         if ((crowd.x[i] - ear.x) ** 2 + (crowd.z[i] - ear.z) ** 2 < 400) this.people++;
       }
     }
-    this.murmur.update(step, { crowd, ids: this._ids, n, people: this.people, ear, alt, muffle: E.place.muffle, here: this._here, seen: this._seen(ear), spots: this.ambience.spots, lift: this.lift, now: this.now });
+    this.feast.update(step, ear, n ? crowd : null);
+    this.murmur.update(step, { party: this.feast.party, crowd, ids: this._ids, n, people: this.people, ear, alt, muffle: E.place.muffle, here: this._here, seen: this._seen(ear), spots: this.ambience.spots, lift: this.lift, now: this.now });
     if (n) this._talkers(crowd, n, ear);
     this._transit(ear, step);
     this._slow -= step;
@@ -228,6 +233,7 @@ export class Voices {
         if (g && g.surfaceAt && g.surfaceAt(feet.x, feet.z, ear.y).type === 'deck') w.add('bridge');
       }
     }
+    this.feast.tag(H.where, ear);
     // the names of the places around change slowly
     if ((ear.x - this._nearAt.x) ** 2 + (ear.z - this._nearAt.z) ** 2 > 100) {
       this._nearAt.x = ear.x;
@@ -448,7 +454,7 @@ export class Voices {
     const why = C.why[i];
     const role = C.role[i];
     let own = null;
-    if (role === ROLE.QUEUER) own = ['queue'];
+    if (role === ROLE.QUEUER) own = H.where.has('fair') ? ['queue', 'fair'] : ['queue'];
     else if (role === ROLE.SITTER) own = ['cafe'];
     else if (why === WHY_STOP) own = ['stop'];
     else if (C.mode[i] === WALK && C.v[i] < 0.05) own = ['crossing', ...H.where];
@@ -914,6 +920,7 @@ export class Voices {
       others: this.others.map((t) => (t.line ? t.line.id : t.parts.map((p) => p.id).join('+'))),
       where: [...this._here.where],
       near: [...this._here.near],
+      feast: this.feast.stats(),
       ...this.counters,
     };
   }
@@ -922,5 +929,6 @@ export class Voices {
     for (const off of this._offs) off();
     this.hush();
     this.murmur.dispose();
+    this.feast.dispose();
   }
 }

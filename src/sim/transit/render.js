@@ -45,6 +45,7 @@ import {
 import { extendMaterial } from '../../core/shader.js';
 import { PARAM_TEXELS } from './build.js';
 import { MAT, PART } from './catalog.js';
+import { PLACE_GLSL, SEAT_PITCH, STAND_PITCH } from './crew.js';
 
 /** Light bits of an instance. */
 export const TLIGHTS = Object.freeze({
@@ -381,7 +382,12 @@ const SECTION_FRAGMENT = /* glsl */ `
 uniform highp sampler2D uTParam;
 uniform sampler2D uTAtlas;
 uniform float uTHasAtlas;
+#ifdef TT_DEPTH
+uniform mat4 projectionMatrix;
+#endif
 int ttType;
+float ttBack = 0.02;
+${PLACE_GLSL}
 vec4 ttPar(int k) { return texelFetch(uTParam, ivec2(k, ttType), 0); }
 
 // LED dot-matrix board: uv 0..1 inside the cell (v down); grid = dots across the part of the cell shown
@@ -431,13 +437,15 @@ vec4 ttPerson(vec2 q, float zc, float base, float h, float seated, float hs) {
 
 /* The interior seen along the ray P + t D (section coordinates). Returns the colour of what is hit; lamp is
    set to 1 where the hit is a ceiling light, outside to 1 where it is a window on the far side. */
-vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
+vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside, out float hit) {
   vec4 T0 = ttPar(0);
   vec4 T1 = ttPar(1);
   vec4 T6 = ttPar(6);
   vec4 T7 = ttPar(7);
   vec4 T9 = ttPar(9);
   vec4 T2 = ttPar(2);
+  float T5w = ttPar(5).w;
+  vec4 T11 = ttPar(11);
   float hw = T0.y - 0.08;
   float fl = T0.w;
   float ceilY = T0.z - 0.32;
@@ -451,6 +459,8 @@ vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
   vec3 tf = (mix(bmin, bmax, step(0.0, Ds)) - P) / Ds;
   float t = max(0.0, min(tf.x, min(tf.y, tf.z)));
   vec3 H = P + D * t;
+  hit = t;
+  float real = vI3.w; // within this distance of the eye the people are figures (crew.js)
   float seed = vI0.z;
   float load = vI0.w;
   float pillar = T1.z;
@@ -464,6 +474,7 @@ vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
     float tl = (lx - P.x) / Ds.x;
     if (tl <= 0.0 || tl >= t) continue;
     vec3 Q = P + D * tl;
+    hit = tl;
     if (Q.y < fl || Q.y > ceilY || Q.z < zA || Q.z > zB) continue;
     bool seatRow = j == 0 || j == 3;
     // handrails: vertical yellow poles at the seat rows' aisle edge, a horizontal rail under the ceiling
@@ -472,19 +483,24 @@ vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
       if (abs(pz - 0.5) * 2.0 * pillar < 0.022) return vec3(0.55, 0.38, 0.02);
       if (abs(Q.y - (ceilY - 0.22)) < 0.016) return vec3(0.4);
     }
+    // the cells of the seats and of who stands: crew.js placesOf counts them the same way
+    float cell = seatRow ? ${SEAT_PITCH} : ${STAND_PITCH};
+    float ci = floor((Q.z - cabEnd) / cell);
+    float zc = cabEnd + (ci + 0.5) * cell;
     bool atDoor = false;
     for (int k = 0; k < 4; k++) {
       vec2 dr = k == 0 ? T6.xy : k == 1 ? T6.zw : k == 2 ? T7.xy : T7.zw;
-      if (dr.x < 90.0 && Q.z > dr.x - 0.25 && Q.z < dr.y + 0.25) atDoor = true;
+      float pad = seatRow ? 0.39 : 0.25;
+      if (dr.x < 90.0 && zc > dr.x - pad && zc < dr.y + pad) atDoor = true;
     }
-    if (seatRow && !(j == 0 && atDoor) && Q.z > cabEnd) {
+    if (seatRow && !(j == 0 && atDoor) && Q.z > cabEnd && zc < zB - 0.3) {
       // seats at a pitch of 0.78; a passenger on most of them as the load grows
-      float cw = 0.78;
-      float ci = floor((Q.z - cabEnd) / cw);
-      float zc = cabEnd + (ci + 0.5) * cw;
-      float h = ttHash(vec2(ci + seed * 97.0, float(j) * 7.1));
-      vec2 q = Q.zy;
-      if (h < min(1.0, 0.25 + load * 1.2)) {
+      float h = ttPlace(ci, j, seed);
+      vec4 da = abs(T11 - zc);
+      float up = min(min(da.x, da.y), min(da.z, da.w)) < 0.7 ? 0.42 : 0.0; // (the podium over a wheel)
+      vec2 q = vec2(Q.z, Q.y - up);
+      if (up > 0.0 && q.y < fl) return vec3(0.12, 0.12, 0.13);
+      if (h < min(1.0, 0.25 + load * 1.2) && distance(vec3(lx, fl + up + 1.0, zc + 0.06), vTCam) >= real) {
         vec4 p = ttPerson(q, zc + 0.06, fl, 1.18 + 0.12 * fract(h * 13.0), 1.0, h);
         if (p.a > 0.5) return p.rgb;
       }
@@ -502,27 +518,56 @@ vec3 ttInterior(vec3 P, vec3 D, out float lamp, out float outside) {
         if (cy > -0.02 && cy < 0.045 + 0.02 * (1.0 - cu * cu)) return vec3(0.025, 0.035, 0.07);
         if (cy > -0.05 && cy <= -0.02) return vec3(0.1, 0.105, 0.11);
       }
-    } else if (!seatRow || atDoor) {
+    } else if ((!seatRow || (j == 0 && atDoor)) && Q.z > cabEnd) {
       // standing people, closer together by the doors
-      float cw = atDoor ? 0.55 : 0.7;
-      float ci = floor(Q.z / cw + float(j) * 0.37);
-      float h = ttHash(vec2(ci + seed * 53.0, float(j) * 3.3 + 1.7));
-      float pStand = clamp((load - 0.3) * 1.5, 0.0, 1.0) + (atDoor ? 0.25 * load : 0.0);
-      if (h < pStand) {
-        float zc = (ci + 0.5 - float(j) * 0.37 + (fract(h * 17.0) - 0.5) * 0.3) * cw;
+      ci = floor((Q.z - cabEnd) / ${STAND_PITCH});
+      zc = cabEnd + (ci + 0.5) * ${STAND_PITCH};
+      atDoor = false;
+      for (int k = 0; k < 4; k++) {
+        vec2 dr = k == 0 ? T6.xy : k == 1 ? T6.zw : k == 2 ? T7.xy : T7.zw;
+        if (dr.x < 90.0 && zc > dr.x - 0.25 && zc < dr.y + 0.25) atDoor = true;
+      }
+      float h = ttPlace(ci, j + 8, seed);
+      float pStand = clamp((load - 0.3) * 1.3, 0.0, 1.0) + (atDoor ? 0.2 * load : 0.0);
+      float lp = j == 0 ? lx : j == 1 ? 0.24 : -0.24;
+      if (h < pStand && zc < zB - 0.3 && (j > 0 || atDoor) && distance(vec3(lp, fl + 1.0, zc), vTCam) >= real) {
         vec4 p = ttPerson(Q.zy, zc, fl, 1.58 + 0.28 * fract(h * 29.0), 0.0, fract(h * 7.7));
         if (p.a > 0.5) return p.rgb;
       }
     }
   }
+  hit = t;
   // the driver (left-hand drive): seated in the cab
   if (T2.x > 0.5) {
-    float tl = (-hw + 0.55 - P.x) / Ds.x;
-    if (tl > 0.0 && tl < t) {
+    // the desk under the windscreen and, on a bus, the wheel over it
+    float front = -0.5 * T0.x;
+    float dx = -hw + 0.55;
+    float td = (fl + 0.84 - P.y) / Ds.y;
+    vec3 K = P + D * td;
+    if (td > 0.0 && td < t && K.x > -hw && K.x < 0.35 && K.z > zA && K.z < front + 0.55) {
+      hit = td;
+      return abs(K.x - dx) < 0.22 && K.z > front + 0.33 && fract(K.x * 14.0) < 0.5 ? vec3(0.09) : vec3(0.03, 0.031, 0.034);
+    }
+    if (T5w < 1.5) {
+      vec3 wn = vec3(0.0, 0.83, 0.558); // (tilted towards the driver)
+      vec3 wc = vec3(dx, fl + 0.98, front + 0.66);
+      float dn = dot(Ds, wn);
+      float tw = dot(wc - P, wn) / (abs(dn) < 1e-3 ? 1e-3 : dn);
+      vec3 W = P + D * tw - wc;
+      float wr = length(W);
+      if (tw > 0.0 && tw < t && (abs(wr - 0.205) < 0.017 || wr < 0.05 || (wr < 0.2 && min(abs(W.x), abs(W.x * 0.5 + W.z * 0.9)) < 0.012))) {
+        hit = tw;
+        return vec3(0.022);
+      }
+    }
+    float tl = (dx - P.x) / Ds.x;
+    if (tl > 0.0 && tl < t && distance(vec3(dx, fl + 1.0, front + 1.05), vTCam) >= real) {
       vec3 Q = P + D * tl;
+      hit = tl;
       vec4 p = ttPerson(Q.zy, -0.5 * T0.x + 1.05, fl + 0.1, 1.2, 1.0, fract(seed * 19.0));
       if (p.a > 0.5) return p.rgb;
     }
+    hit = t;
   }
 
   // the box
@@ -573,7 +618,16 @@ void ttGlass(vec3 P, float bits, float tint) {
   vec3 D = normalize(P - vTCam);
   float lamp;
   float outside;
-  vec3 c = ttInterior(P + D * 0.02, D, lamp, outside);
+  float hit;
+  vec3 c = ttInterior(P + D * 0.02, D, lamp, outside, hit);
+#ifdef TT_DEPTH
+  // the depth of what the window shows, so that the people behind it (crew.js) stand among it
+  {
+    float dc = max(length(P - vTCam), 1e-3);
+    float a = projectionMatrix[2][2];
+    gl_FragDepth = clamp(0.5 - 0.5 * a + 0.5 * (gl_FragCoord.z * 2.0 - 1.0 + a) * dc / (dc + ttBack + max(hit, 0.0)), 0.0, 1.0);
+  }
+#endif
   vec3 light = ttInteriorLight(bits);
   vec3 outC = mix(vec3(0.004, 0.005, 0.008), uSkyHorizon * 0.45, 1.0 - uNight * 0.97);
   vec3 seen = outside > 0.5 ? outC : c * light + lamp * ttBit(bits, 16.0) * vec3(1.0, 0.95, 0.85) * 1.6;
@@ -1001,7 +1055,8 @@ void ttSurface() {
     // the parting line of the moulding round the rim of the glass
     if (N.z > 0.2 && N.z < 0.55) ttAlbedo = vec3(0.012);
   } else if (mat < 8.5) {
-    // the open door: the interior from the step up
+    // the open door: the interior from the step up (while the leaves are shut their glass is the nearer of the two)
+    ttBack = 0.12;
     ttGlass(P, bits, 1.0);
     ttAlbedo = vec3(0.0);
     ttRough = 0.9;
@@ -1148,13 +1203,14 @@ class BaseBatch {
       this._shared.uTHasAtlas = { value: this.atlas && this.atlas.texture ? 1 : 0 };
     }
     const cap = opts.capacity || [];
-    this.levels = packed.map((p, i) => new Level(this, p, cap[i] || 64, opts.shadows !== false && i === 0 && kind === 'sections', i === packed.length - 1 && kind === 'sections' ? { TT_FAR: 1 } : null));
+    this.levels = packed.map((p, i) => new Level(this, p, cap[i] || 64, opts.shadows !== false && i === 0 && kind === 'sections', kind !== 'sections' ? null : i === packed.length - 1 ? { TT_FAR: 1 } : i === 0 ? { TT_DEPTH: 1 } : null));
     /** Meshes to add to the scene. */
     this.meshes = this.levels.map((l) => l.mesh);
   }
 
   _material(vu, defines) {
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+    m.userData.lampBody = true;
     m.envMapIntensity = 1.0;
     const sections = this.kind === 'sections';
     extendMaterial(m, {
@@ -1168,7 +1224,7 @@ class BaseBatch {
         begin_vertex: { replace: 'vec3 transformed = ttP;' },
       },
       fragment: {
-        color_fragment: 'ttSurface(); diffuseColor.rgb = ttAlbedo;',
+        color_fragment: '#ifdef TT_DEPTH\n  gl_FragDepth = gl_FragCoord.z;\n#endif\n  ttSurface(); diffuseColor.rgb = ttAlbedo;',
         roughnessmap_fragment: 'roughnessFactor = ttRough;',
         metalnessmap_fragment: 'metalnessFactor = ttMetal;',
         emissivemap_fragment: 'totalEmissiveRadiance += ttEmit;',

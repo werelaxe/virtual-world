@@ -160,7 +160,8 @@ describe('sound library: every buffer recipe', () => {
     expect(m.peak).toBeGreaterThan(0.1);
     expect(m.peak).toBeLessThan(0.999);
     expect(m.duration).toBeGreaterThan(0.03);
-    expect(m.seconds).toBeLessThan(20);
+    // (a band organ plays its two tunes through)
+    expect(m.seconds).toBeLessThan(name === 'carousel.organ' ? 60 : 20);
     expect(m.centroid).toBeGreaterThan(60);
     expect(m.centroid).toBeLessThan(10000);
     if (def.loop) {

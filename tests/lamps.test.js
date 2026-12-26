@@ -6,7 +6,7 @@ import { buildModels, packModels, sizeClasses } from '../src/world/lamps/geometr
 import { TYPES, TYPE, TYPE_COUNT, MAT, emits, headWorld, LAMP_STRIDE, LIGHT_STRIDE, SPAN_STRIDE, RAYS, FLAG, LIGHT, LIGHT_RGB, LIGHT_SURFACE_RGB } from '../src/world/lamps/catalog.js';
 import { placeTile, SQUARE_LIGHTS, historicPost, castRays, buildingEdges, wayTier, borderEdges, clipRays, BORDER_REACH, POST_STRIDE } from '../src/world/lamps/place.js';
 import { writeLampMatrix } from '../src/world/lamps/batch.js';
-import { LampLight, MAX_SPOTS, lampIrradiance, highLight, HIGH_LIGHT, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
+import { LampLight, MAX_SPOTS, lampIrradiance, bodyLight, highLight, HIGH_LIGHT, LAMP_CAP, LAMP_PROFILE, POINT_LIFT, POINT_GAIN, beamLight } from '../src/world/lamps/light.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { cityGardens } from '../src/world/vegetation/gardens.js';
 import { WIRE } from '../src/world/wires/kinds.js';
@@ -320,12 +320,12 @@ describe('lamps: light distribution', () => {
     const T = 250;
     const { h, I } = SQUARE_LIGHTS[0];
     expect(lampIrradiance(I, 0, h)).toBeLessThan(0.5 * 1.8); // well under what is under a post
-    for (const [i, j] of [[-2, -4], [0, 0]]) {
+    for (const [i, j] of [[-2, -4], [0, 0], [3, 3]]) {
       const out = placeTile({ i, j, ways: [], land: [], buildings: [], props: [] }, null, { tileSize: T });
       const here = SQUARE_LIGHTS.filter((l) => Math.floor(l.e / T) === i && Math.floor(l.n / T) === j);
       expect(out.lights.length / LIGHT_STRIDE).toBe(here.length);
     }
-    expect(SQUARE_LIGHTS.every((l) => Math.floor(l.e / T) === -2 && Math.floor(l.n / T) === -4)).toBe(true);
+    expect(SQUARE_LIGHTS.slice(0, 5).every((l) => Math.floor(l.e / T) === -2 && Math.floor(l.n / T) === -4)).toBe(true);
     // a walker on the deck of the Blue Bridge and on the roadway north of it stands in light
     for (const [e, n] of [[-385, -826], [-396, -780], [-420, -845], [-375, -812]]) {
       const sum = SQUARE_LIGHTS.reduce((t, l) => {
@@ -333,6 +333,39 @@ describe('lamps: light distribution', () => {
         return r < l.R ? t + lampIrradiance(l.I, r, l.h) * (1 - (r / l.R) ** 2) ** 2 : t;
       }, 0);
       expect(sum).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('lights the setts of Palace Square dimly and evenly, with no pools', () => {
+    const ground = (e, n) => SQUARE_LIGHTS.reduce((t, l) => {
+      const r = Math.hypot(l.e - e, l.n - n);
+      return r < l.R ? t + (lampIrradiance(l.I, r, l.h) * (1 - (r / l.R) ** 2) ** 2 * l.h) / Math.hypot(r, l.h) : t;
+    }, 0);
+    const at = [];
+    for (let e = -80; e <= 80; e += 20) for (let n = -60; n <= 40; n += 10) at.push(ground(e, n));
+    expect(Math.min(...at)).toBeGreaterThan(0.07);
+    expect(Math.max(...at)).toBeLessThan(0.45);
+    expect(Math.max(...at) / Math.min(...at)).toBeLessThan(4.5);
+  });
+
+  it('lights what stands upright from the side the lamps are on, and from all round between two rows', () => {
+    const n = { front: [1, 0, 0], back: [-1, 0, 0], across: [0, 0, 1], up: [0, 1, 0], down: [0, -1, 0] };
+    const lit = (E, at) => Object.fromEntries(Object.entries(n).map(([k, v]) => [k, bodyLight(E, at, 1.25, v)]));
+    // one lamp, 8 m to one side: a lit and a shaded side, the shaded one not black
+    const one = lit(1, { mx: 8, mz: 0, r2: 64, y: 8.4 });
+    expect(one.front).toBeGreaterThan(5 * one.back);
+    expect(one.back).toBeGreaterThan(0.04);
+    // lamps on both sides of the street: the mean direction points straight up, the coat is lit all the same
+    const two = lit(1, { mx: 0, mz: 0, r2: 144, y: 8.4 });
+    expect(two.front).toBeCloseTo(two.back, 6);
+    expect(two.front).toBeGreaterThan(0.2);
+    expect(two.up).toBeCloseTo(7.15 / Math.hypot(12, 7.15), 2); // what looks up gets what the ground gets
+    // a floodlit wall 5 m off lights the side that faces it more than the ground before it
+    const wall = lit(1, { mx: 5, mz: 0, r2: 25, y: 12 });
+    expect(wall.front).toBeGreaterThan(wall.up);
+    // nothing broken straight under a lamp, above it, or with no direction at all
+    for (const at of [{ mx: 0, mz: 0, r2: 0, y: 8 }, { mx: 0, mz: 0, r2: 0, y: 1.25 }, { mx: 3, mz: 1, r2: 10, y: 0 }]) {
+      for (const v of Object.values(lit(1, at))) expect(Number.isFinite(v) && v >= 0).toBe(true);
     }
   });
 

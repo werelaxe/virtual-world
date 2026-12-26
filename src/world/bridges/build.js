@@ -234,6 +234,7 @@ export function buildBridges(tile, opts) {
   const stone = new Stone();
   const bays = [];
   const posts = [];
+  const lanterns = []; // the corner pieces (x, y, z, POST): their light, cornerLight.js
   const segs = [];
   const anchors = [];
   const infos = [];
@@ -1014,6 +1015,7 @@ export function buildBridges(tile, opts) {
             else (dx = -c.c.dy), (dy = c.c.dx);
           }
           posts.push(c.c ? c.c.x : c.x, c.y + 0.012, -(c.c ? c.c.y : c.y0), dx, -dy, st.corner, 0xffffff, 1);
+          lanterns.push(c.c ? c.c.x : c.x, c.y, -(c.c ? c.c.y : c.y0), st.corner);
         }
       }
     }
@@ -1229,6 +1231,7 @@ export function buildBridges(tile, opts) {
     mesh,
     bays: new Float32Array(bays),
     posts: new Float32Array(posts),
+    lanterns,
     segs: segArr,
     segGrid: buildItemGrid(segArr, segArr.length / 6, 6, 0, 1, 2, 2, 8),
     anchors,

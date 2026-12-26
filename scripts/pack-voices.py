@@ -829,6 +829,55 @@ def crowd(W, ids):
         sf.write(f'{W}/beds/{o["id"]}.wav', np.concatenate(out), SR, subtype='PCM_16')
         json.dump({'id': o['id'], 'cuts': cuts, **{k: v for k, v in o.items() if k not in ('id', 'cuts', 'low', 'fade')}, 'src': sorted({c[0] for c in o['cuts']})}, open(f'{W}/beds/{o["id"]}.json', 'w'), ensure_ascii=False)
         print(f'{o["id"]:20s} {len(cuts)} cuts {t:5.1f} s', flush=True)
+    for o in src.get('chorus', []):
+        if ids and o['id'] not in ids:
+            continue
+        x = chorus(W, o)
+        cast = json.load(open(f'{LIST}/cast.json', encoding='utf-8'))['persons']
+        sf.write(f'{W}/beds/{o["id"]}.wav', x, SR, subtype='PCM_16')
+        json.dump({'id': o['id'], 'cuts': [[0.02, round(len(x) / SR - 0.05, 2)]], **{k: v for k, v in o.items() if k in ('at', 'level', 'ref')},
+                   'src': sorted({*(('piper-' if cast[w].get('engine') == 'piper' else 'silero-') + cast[w]['spk'] for w in o['voices']), *(c[0] for c in o['with'])})}, open(f'{W}/beds/{o["id"]}.json', 'w'), ensure_ascii=False)
+        print(f'{o["id"]:20s} {len(x) / SR:5.1f} s', flush=True)
+
+
+def chorus(W, o):
+    """A crowd of our own voices calling words together, one every `every` seconds, some late, some near, some far;
+    the last words freely, over the recorded cheer (`with`: recording, from, to, second it starts, dB)."""
+    rng = np.random.default_rng(seed(o['id']))
+    cast = json.load(open(f'{LIST}/cast.json', encoding='utf-8'))['persons']
+    tts = Silero(f'{W}/dl/silero_onnx')
+    dry, far = np.zeros(int(o['seconds'] * SR)), np.zeros(int(o['seconds'] * SR))
+
+    def put(x, t, d):
+        i = int(t * SR)
+        x = band(x, 120, 14000 / (1 + d / 12))[:max(0, len(dry) - i)]
+        dry[i:i + len(x)] += x * 2.0 / max(2.0, d)
+        far[i:i + len(x)] += x * (2.0 / max(2.0, d)) ** 0.5
+    for who in o['voices']:
+        p = cast[who]
+        s = p.get('shift', 1)
+        late, d = abs(rng.normal(0, 0.05)), rng.uniform(2, 14)
+        for k, text in enumerate(o['words'] + [o['free'][int(rng.integers(len(o['free'])))]]):
+            last = k == len(o['words'])
+            for echo in range(1 if last else 2):                 # each voice stands for two people of the crowd
+                q = dict(p, pitch=p.get('pitch', 1) / s * rng.uniform(1.0, 1.1), rate=p.get('rate', 1) / s * rng.uniform(1.0, 1.12))
+                a = say_piper(f'{W}/dl/piper', text, q, 'shout', rng) if p.get('engine') == 'piper' else say_silero(tts, text, q, 'shout', rng)
+                a = trim(shift(a, s))
+                a = eq(a / 10 ** (loudness(a) / 20), ('high', 1700, 4, 0.6))
+                put(a, k * o['every'] + late + (rng.uniform(0, 0.9) if last else rng.uniform(0, 0.09) + 0.05 * echo), d + 8 * echo)
+    x = dry + 0.35 * far + 0.5 * hall(far, 1.2, 1.0, rng)[:len(far)]
+    x /= 10 ** (loudness(x) / 20)
+    for name, a, b, t, db in o['with']:
+        y = band(read_audio(W, name)[int(a * SR):int(b * SR)], 120, 0)
+        n = int(0.3 * SR)
+        y[:n] *= np.linspace(0, 1, n)
+        y[-n:] *= np.linspace(1, 0, n)
+        i = int(t * SR)
+        y = y[:max(0, len(x) - i)] / 10 ** (loudness(y) / 20) * 10 ** (db / 20)
+        x[i:i + len(y)] += y
+    m = int(0.8 * SR)
+    x[-m:] *= np.cos(np.linspace(0, np.pi / 2, m)) ** 2
+    return level(x, TARGET)
 
 
 # ------------------------------------------------------------------ pack
@@ -837,7 +886,8 @@ ABOUT = (
     'Made by scripts/pack-voices.py; licences in docs/sounds.md. Read by src/audio/samples.js (f, cuts, gain, loop). '
     'gain is the same for all: with it `level` is the real level of the voice, LAeq in dB(A), at `ref` metres (engine.js: 75 dB(A) = gain 1). '
     'kind: talk (turns of two or three persons), phone (one half of a call), solo, child; stop, bed, shot. '
-    'where: street, square, embankment, bridge, canal, park, yard, stop, queue, cafe, crossing, pier, boat, transit, metro, platform, any. '
+    'where: street, square, embankment, bridge, canal, park, yard, stop, queue, cafe, crossing, pier, boat, transit, metro, platform, fair, rink, tree, moroz, salute, any. '
+    'fair: among the chalets of a Christmas market; tree: beside the great tree; moroz: beside Father Frost; salute: while a firework is in the sky. '
     'hours: from-to on the clock, may pass midnight. season, weather: any or a list. near: say it only at one of these: a landmark of landmarks-info.json, a place of `places` ([lat, lon, metres] circles), or pier (a landing of the boats), canals (aboard a canal boat), bridge-ahead, neva-ahead (aboard, just before a bridge or the open river), metro (at an entrance; `platform`: down in the station, not heard in the street). '
     'days: [[from, to], ...] of the year. pair: strangers, people who do not know each other. role: who says it (default a passer-by). '
     'turns: who, sex (m f c), age, t [start, end] in the file, text. fx: the loudspeaker is already in the sound.')
@@ -932,13 +982,13 @@ def pack(W, limit, ids=()):
             e['turns'] = [{**u, 't': [round(u['t'][0] + pad, 2), round(u['t'][1] + pad, 2)]} for u in t['turns']]
         e['src'] = sorted({('piper-' if cast[w].get('engine') == 'piper' else 'silero-') + cast[w]['spk'] for w, _, _ in l['turns']})
         index[l['pack']]['files'][i] = e
-    for b in src['beds'] + src['shots']:
+    for b in src['beds'] + src['shots'] + src.get('chorus', []):
         if ids and b['id'] not in ids:
             continue
         t = json.load(open(f'{W}/beds/{b["id"]}.json', encoding='utf-8'))
         x, _ = sf.read(f'{W}/beds/{b["id"]}.wav')
         bed = 'loop' in t
-        n = encode(x, OUT_SR, 48 if bed else 32, f'{OUT["general"]}/{b["id"]}.mp3')
+        n = encode(x, OUT_SR, 40 if bed else 32, f'{OUT["general"]}/{b["id"]}.mp3')
         e = {'f': f'{b["id"]}.mp3', 'bytes': n, 'sr': OUT_SR, 'ch': x.ndim, 'dur': round(len(x) / SR, 2), 'gain': 7, 'kind': 'bed' if bed else 'shot', **{k: v for k, v in t.items() if k != 'id'}}
         if bed:
             e.update(level=round(min(70, 48 + 10 * math.log10(t['people']) * 0.9)), ref=1)

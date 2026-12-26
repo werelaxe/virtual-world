@@ -45,6 +45,10 @@ and an ffmpeg with libmp3lame. For every file it
   start (browsers differ), so loops go on periodically for 0.15 s on both sides of their cut: the delay moves the loop and
   opens no gap.
 
+Beds without a tone of their own (wind, leaves, traffic, water, engines, old records) are packed at 32 kbit/s, animals,
+engines at idle, rain and doors at 40, the rest at 48. Against 48 the third-octave bands of a bed move by 0.6 to 3 dB
+(measured; no person has compared them by ear yet). It made room for the voices of the New Year.
+
 The limit is 9 MB for the recordings (15 MB with the voices); the script and `tests/audio.samples.test.js` check it.
 
 ## In the game
@@ -64,13 +68,22 @@ The limit is 9 MB for the recordings (15 MB with the voices); the script and `te
 - `src/audio/spots.js`: loops on things that stand in the city (signalled crossings, playgrounds, metro entrances, flagpoles).
 - A new sound: an entry in `cuts.py`, its source in `sources.json`, pack, a line in `RECORDED`, `--docs`.
 
+## The sounds of the New Year
+
+Made of formulas in `src/audio/recipes/festive.js`, no recording: the band organ of the carousel, the rink, the pans of
+the fair, a sparkler, sleigh bells, the shells of the fireworks (mortar, burst with its echoes off the quays, the same
+heard in a street, crackle). The organ plays two tunes in turn, both written down here note by note and both in the public
+domain: the first waltz of "An der schönen blauen Donau" (Johann Strauss the younger, 1867) and «В лесу родилась ёлочка»
+(tune by Leonid Bekman, 1905; he died in 1939; no words are sung, those of Raisa Kudasheva are not free yet).
+
 ## Voices
 
 Everything here is made by `scripts/pack-voices.py` from the lists in `scripts/voices/`. Nobody's voice is cloned; all lines
 were written for the game, and no real person, firm or overheard conversation is in them.
 
-196 street scenes (27 persons: 13 women, 12 men, 2 children), 193 stop names, 5 crowd loops, 12 sets of laughter,
-coughs, sneezes, whistles, cheers, applause; 5.8 MB, MP3 (24 kHz, stops and loudspeakers 16 kHz). Every take was
+254 street scenes (27 persons: 13 women, 12 men, 2 children), 193 stop names, 5 crowd loops, 13 sets of laughter,
+coughs, sneezes, whistles, cheers, applause, and the countdown to the New Year; 6.6 MB, MP3 (24 kHz, stops and loudspeakers
+16 kHz). Every take was
 transcribed by Whisper (small, doubtful ones by large-v3-turbo) and compared with its text; more than 12 % of wrong letters
 keeps a take out of the pack. In the crowd loops the recogniser found no sentence. No person has judged them by ear yet.
 
@@ -89,6 +102,11 @@ keeps a take out of the pack. In the crowd loops the recogniser found no sentenc
   through the open doors. Names of stops without a recording are left out.
 - `murmur.js` cross-fades the crowd beds by the number of people within 20 m, adds laughs, coughs and shouts from people who are
   there, café terraces, children at playgrounds, applause for buskers and a cheer when a bridge opens.
+- `feast.js` is the New Year and the fireworks: it tells the book when one stands at the fair, on the rink, under a great
+  tree, by Father Frost or under the shells (`where` = `fair`, `rink`, `tree`, `moroz`, `salute`), lets the sellers call
+  their own goods (role `seller`) and Father Frost and Snegurochka the children (`moroz`), and starts `countdown` ten
+  seconds before midnight on 31 December: the persons above say the numbers together, then the cheer. The chimes
+  of the fortress follow by themselves (`schedule.js`). The President's address and the Kremlin chimes are not imitated.
 - The setting «Голоса прохожих» (`audio.speech`) is the volume of all this; at 0 no file of it is loaded.
 - New lines: edit `scripts/voices/lines-*.txt`, run the script. Its step `index` rewrites only the conditions of the lines
   (place, hour, season, ...) and leaves the sound files as they are.
@@ -114,6 +132,7 @@ allowed by the brief, not needed); F5 Russian (NC); kokoro-ru and dialogs-ru (Op
 | babble of `crowd-thin`, `-medium`, `-dense`, `-festive` | Common Voice 22.0, Russian, `dev` (read sentences of some 130 volunteers, chopped to 0.5-2 s and mixed), from https://huggingface.co/datasets/fsicoli/common_voice_22_0 | Mozilla Common Voice and its volunteers | CC0 1.0 |
 | `crowd-indoors` | https://archive.org/details/aporee_71832_83893 : the audience before a concert, Small Hall of the Philharmonic, Nevsky 30 | albert.mail (radio aporee) | Public Domain Mark 1.0, set by the author |
 | under `crowd-dense` and `crowd-festive` | https://archive.org/details/aporee_49907_56916 : visitors of the Hermitage | Piotrek Zyla (radio aporee) | Public Domain Mark 1.0, set by the author |
+| `countdown` | the persons of the lines, each number spoken by many of them a little apart (`chorus()` in `scripts/pack-voices.py`), and the cheers fsd50k-267247, -403057, -340962 named below | this project | synthetic voices as above, CC0 1.0 |
 | `whistle-call`, `crowd-festive` | `own-whistle`: four whistled calls drawn by `whistles()` in `scripts/pack-voices.py`, no recording | this project | own work |
 | `sneeze` | fsd50k-82538 "Mark sneezing.wav" | Electron John | CC0 1.0 |
 | `laugh-man` | fsd50k-119459 "Male Laughter.wav" | Eneasz | CC0 1.0 |
@@ -182,56 +201,56 @@ The `fsd50k-*` clips were taken from FSD50K (https://zenodo.org/records/4060432)
 <!-- files -->
 | File | What for | Cuts | Seconds | KB | Sources |
 |---|---|---|---|---|---|
-| `gull-call.mp3` | herring gulls, six long calls and twelve times one or two cries: `gull.call` | 18 | 47 | 276 | fsd50k-318092, fsd50k-166703, fsd50k-331685, aporee-53971_61695, aporee-72526_84684, fsd50k-174895, fsd50k-174899, fsd50k-174902, fsd50k-75195, fsd50k-73497 |
-| `gull-flock.mp3` | a screaming flock of gulls: `gull.flock` | 4 | 33 | 195 | fsd50k-207131, fsd50k-331685, aporee-53971_61695 |
+| `gull-call.mp3` | herring gulls, six long calls and twelve times one or two cries: `gull.call` | 18 | 47 | 230 | fsd50k-318092, fsd50k-166703, fsd50k-331685, aporee-53971_61695, aporee-72526_84684, fsd50k-174895, fsd50k-174899, fsd50k-174902, fsd50k-75195, fsd50k-73497 |
+| `gull-flock.mp3` | a screaming flock of gulls: `gull.flock` | 4 | 33 | 162 | fsd50k-207131, fsd50k-331685, aporee-53971_61695 |
 | `gull-black.mp3` | black-headed gulls (Suzdal): `gull.cry` | 8 | 10 | 61 | aporee-53693_61374 |
-| `crow.mp3` | hooded crow, three to five caws: `crow.caw` | 9 | 24 | 139 | fsd50k-389609, fsd50k-387543, aporee-71171_83007, aporee-43321_49366 |
+| `crow.mp3` | hooded crow, three to five caws: `crow.caw` | 9 | 24 | 116 | fsd50k-389609, fsd50k-387543, aporee-71171_83007, aporee-43321_49366 |
 | `jackdaw.mp3` | jackdaws: `jackdaw` | 4 | 10 | 62 | aporee-34467_39627 |
 | `sparrows.mp3` | a bush of house sparrows: `sparrows` | 8 | 26 | 152 | fsd50k-369546, aporee-36255_41587, aporee-38225_43716 |
 | `tits.mp3` | great tit: `tits` | 1 | 2 | 11 | fsd50k-429156 |
 | `swifts.mp3` | swifts screaming past: `swifts` | 6 | 27 | 159 | fsd50k-395629, aporee-19015_22056, aporee-21611_84740 |
 | `mallard.mp3` | mallards: `mallard` | 8 | 11 | 65 | fsd50k-416893, fsd50k-416519, fsd50k-332423, fsd50k-233103, fsd50k-418509 |
-| `pigeon-coo.mp3` | pigeons cooing: `pigeon.coo` | 8 | 24 | 142 | aporee-18918_82147, fsd50k-115608, fsd50k-271038 |
+| `pigeon-coo.mp3` | pigeons cooing: `pigeon.coo` | 8 | 24 | 118 | aporee-18918_82147, fsd50k-115608, fsd50k-271038 |
 | `pigeon-flap.mp3` | pigeons flying up: `pigeon.flap` | 8 | 13 | 76 | fsd50k-120107, fsd50k-415019, fsd50k-231270, fsd50k-409779, fsd50k-153277, aporee-47763_54277 |
 | `garden-birds.mp3` | dawn chorus of a Petersburg garden (Smolenskoye): `amb.birds` | 1 (loop) | 35 | 169 | aporee-42876_48884 |
-| `dog.mp3` | dogs barking: `dog.bark` | 12 | 19 | 113 | fsd50k-418156, fsd50k-418155, fsd50k-418154, fsd50k-196127, fsd50k-180052, fsd50k-183992, fsd50k-261286, fsd50k-266511 |
+| `dog.mp3` | dogs barking: `dog.bark` | 12 | 19 | 95 | fsd50k-418156, fsd50k-418155, fsd50k-418154, fsd50k-196127, fsd50k-180052, fsd50k-183992, fsd50k-261286, fsd50k-266511 |
 | `cat.mp3` | cats: `cat.meow` | 8 | 12 | 72 | fsd50k-145046, fsd50k-418153, fsd50k-110010 |
-| `cat-fight.mp3` | two cats quarrelling at night: `animals.cat_fight` | 4 | 14 | 82 | fsd50k-400575, fsd50k-316916, fsd50k-191938 |
+| `cat-fight.mp3` | two cats quarrelling at night: `animals.cat_fight` | 4 | 14 | 68 | fsd50k-400575, fsd50k-316916, fsd50k-191938 |
 | `rat.mp3` | rat squeaks: `rat.squeak` | 6 | 4 | 26 | fsd50k-143125, fsd50k-397487 |
 | `rustle.mp3` | an animal rummaging in a rubbish bag: `animals.rustle` | 6 | 9 | 53 | fsd50k-278122, fsd50k-334208 |
 | `car-roll.mp3` | tyres and wind of a car at town speed, dry asphalt: `car.engine` | 4 (loop) | 26 | 126 | fsd50k-233465, fsd50k-39120, fsd50k-233467, fsd50k-3180, fsd50k-233471, fsd50k-3181, fsd50k-233464, fsd50k-411841 |
-| `car-idle.mp3` | car engines idling: `car.engine` at low speed | 3 (loop) | 16 | 96 | fsd50k-386792, fsd50k-332385, fsd50k-332387 |
+| `car-idle.mp3` | car engines idling: `car.engine` at low speed | 3 (loop) | 16 | 80 | fsd50k-386792, fsd50k-332385, fsd50k-332387 |
 | `car-wet.mp3` | tyres on a wet road: `car.wet`, `car.tyres` when wet | 2 (loop) | 15 | 74 | aporee-72117_84219, aporee-69735_81202 |
-| `car-pass.mp3` | cars going by: `car.passby` | 6 | 45 | 220 | fsd50k-233465, fsd50k-233467, fsd50k-233471, fsd50k-3180, fsd50k-39120, fsd50k-233464 |
+| `car-pass.mp3` | cars going by: `car.passby` | 6 | 45 | 176 | fsd50k-233465, fsd50k-233467, fsd50k-233471, fsd50k-3180, fsd50k-39120, fsd50k-233464 |
 | `car-pass-wet.mp3` | cars going by on a wet road: `car.passby.wet` | 4 | 39 | 191 | aporee-72117_84219, aporee-69735_81202 |
 | `car-horn.mp3` | car horns: `car.horn` | 6 | 5 | 30 | fsd50k-431841, fsd50k-406164, fsd50k-433578, fsd50k-179860 |
-| `moto.mp3` | a motorcycle going by: `moto.passby` | 3 | 24 | 116 | fsd50k-412437, fsd50k-412431, fsd50k-157803 |
-| `bus-idle.mp3` | bus diesel: `bus.diesel` | 2 (loop) | 13 | 77 | fsd50k-379383, fsd50k-54909 |
+| `moto.mp3` | a motorcycle going by: `moto.passby` | 3 | 24 | 93 | fsd50k-412437, fsd50k-412431, fsd50k-157803 |
+| `bus-idle.mp3` | bus diesel: `bus.diesel` | 2 (loop) | 13 | 64 | fsd50k-379383, fsd50k-54909 |
 | `air-brake.mp3` | air brakes of a bus or a lorry: `bus.brake` | 3 | 2 | 13 | fsd50k-263116, fsd50k-379368, fsd50k-138247 |
 | `bus-doors.mp3` | doors of a bus and a trolleybus: `bus.doors` | 5 | 11 | 67 | fsd50k-379373, fsd50k-133050 |
-| `tram-roll.mp3` | a tram rolling: `tram.rumble` | 3 (loop) | 28 | 139 | fsd50k-340460, fsd50k-340457, fsd50k-340461 |
+| `tram-roll.mp3` | a tram rolling: `tram.rumble` | 3 (loop) | 28 | 111 | fsd50k-340460, fsd50k-340457, fsd50k-340461 |
 | `tram-squeal.mp3` | wheels of a tram singing in a curve: `tram.squeal` | 1 (loop) | 8 | 45 | fsd50k-417657 |
 | `tram-bell.mp3` | tram bell: `tram.bell` | 2 | 2 | 12 | fsd50k-84972 |
-| `siren.mp3` | sirens of ambulances, yelp and wail: `traffic.siren`, `siren` | 3 (loop) | 26 | 129 | fsd50k-159743, fsd50k-184623, fsd50k-421017 |
+| `siren.mp3` | sirens of ambulances, yelp and wail: `traffic.siren`, `siren` | 3 (loop) | 26 | 103 | fsd50k-159743, fsd50k-184623, fsd50k-421017 |
 | `hoof.mp3` | one stroke of a hoof on stone: `horse.hoof` | 12 | 4 | 23 | fsd50k-345656 |
 | `horse-snort.mp3` | a horse snorting: `horse.snort` | 2 | 2 | 11 | fsd50k-397236 |
 | `harness.mp3` | bells of a harness, one shake: `harness.bells` | 6 | 5 | 32 | fsd50k-125141, fsd50k-125142, fsd50k-369506, fsd50k-261006 |
-| `carriage.mp3` | carriage wheels on setts: `carriage.wheels` | 1 (loop) | 8 | 41 | fsd50k-53488 |
-| `water-lap.mp3` | water slopping at a quay wall and lapping at a pontoon: `water.lap`, `amb.water` | 2 (loop) | 47 | 230 | aporee-56856_65036, aporee-66662_77078 |
+| `carriage.mp3` | carriage wheels on setts: `carriage.wheels` | 1 (loop) | 8 | 33 | fsd50k-53488 |
+| `water-lap.mp3` | water slopping at a quay wall and lapping at a pontoon: `water.lap`, `amb.water` | 2 (loop) | 47 | 184 | aporee-56856_65036, aporee-66662_77078 |
 | `water-slap.mp3` | one wave on a quay wall: `water.slap` | 9 | 12 | 72 | aporee-56856_65036 |
-| `boat-engine.mp3` | engine of a canal boat: `boat.engine` | 2 (loop) | 14 | 85 | fsd50k-398416, fsd50k-55050 |
-| `boat-ship.mp3` | diesel of a river ship: `boat.cargo` | 1 (loop) | 15 | 71 | aporee-58944_67644 |
+| `boat-engine.mp3` | engine of a canal boat: `boat.engine` | 2 (loop) | 14 | 71 | fsd50k-398416, fsd50k-55050 |
+| `boat-ship.mp3` | diesel of a river ship: `boat.cargo` | 1 (loop) | 15 | 57 | aporee-58944_67644 |
 | `boat-horn.mp3` | horns of ships: `boat.horn` | 3 | 10 | 58 | fsd50k-377496, fsd50k-420716 |
 | `boat-horn-deep.mp3` | horn of a big ship: `boat.horn.deep` | 2 | 8 | 50 | fsd50k-398415, fsd50k-377496 |
 | `halyards.mp3` | halyards rattling on the masts of a marina: `boat.halyards` | 1 (loop) | 23 | 111 | aporee-19895_23154 |
 | `splash.mp3` | something heavy falling into water: `player.splash` | 3 | 7 | 43 | fsd50k-320330, fsd50k-212143, fsd50k-195877 |
-| `rain.mp3` | rain on a street: `rain` | 2 (loop) | 23 | 138 | fsd50k-395937 |
+| `rain.mp3` | rain on a street: `rain` | 2 (loop) | 23 | 115 | fsd50k-395937 |
 | `rain-roof.mp3` | rain on a tin roof: `rain-roof` | 1 (loop) | 23 | 111 | aporee-58678_67327 |
-| `rain-pipe.mp3` | water running down a drainpipe: `rain.pipe` | 1 (loop) | 15 | 71 | aporee-49556_56509 |
+| `rain-pipe.mp3` | water running down a drainpipe: `rain.pipe` | 1 (loop) | 15 | 57 | aporee-49556_56509 |
 | `drip.mp3` | drops from a sill or a pipe: `drip` | 8 | 2 | 15 | fsd50k-394934 |
 | `thunder.mp3` | thunder: `thunder` | 4 | 34 | 132 | fsd50k-434352, fsd50k-394071, fsd50k-243757, fsd50k-418084 |
-| `leaves.mp3` | wind in trees, a breeze and a strong wind: `amb.leaves` | 2 (loop) | 49 | 240 | aporee-45007_51137, aporee-21474_24981 |
-| `wind.mp3` | gusts round a corner: `wind` | 2 (loop) | 16 | 78 | fsd50k-182899, fsd50k-182910 |
+| `leaves.mp3` | wind in trees, a breeze and a strong wind: `amb.leaves` | 2 (loop) | 49 | 192 | aporee-45007_51137, aporee-21474_24981 |
+| `wind.mp3` | gusts round a corner: `wind` | 2 (loop) | 16 | 63 | fsd50k-182899, fsd50k-182910 |
 | `step-asphalt.mp3` | footsteps on asphalt: `step.asphalt` | 9 | 4 | 22 | fsd50k-272380, fsd50k-431902 |
 | `step-slabs.mp3` | footsteps on granite slabs: `step.slabs` | 8 | 4 | 22 | fsd50k-427684 |
 | `step-setts.mp3` | footsteps on setts: `step.setts` | 8 | 3 | 18 | fsd50k-422756, fsd50k-422762, fsd50k-118985 |
@@ -246,27 +265,27 @@ The `fsd50k-*` clips were taken from FSD50K (https://zenodo.org/records/4060432)
 | `step-slush.mp3` | steps in slush: `step.slush` | 7 | 3 | 18 | fsd50k-48248 |
 | `land.mp3` | a person landing after a jump: `player.land` | 3 | 2 | 15 | fsd50k-422419, fsd50k-346692, fsd50k-346694 |
 | `far-traffic.mp3` | the far hum of a city, a wide motorway behind the houses (Moscow): `amb.city`, `amb.night` | 1 (loop) | 31 | 120 | aporee-43321_49366 |
-| `near-traffic.mp3` | traffic of an avenue in the evening (Nizhny Novgorod): `amb.traffic` | 2 (loop) | 46 | 227 | aporee-57761_66127 |
-| `courtyard.mp3` | a quiet yard among houses in the evening (Moscow): `amb.courtyard` | 1 (loop) | 37 | 179 | aporee-71364_83257 |
-| `door.mp3` | the melody of an entry-phone and a heavy door (Russia), doors of houses: `door.entry` | 5 | 20 | 118 | fsd50k-333036, fsd50k-333035, fsd50k-406197, fsd50k-324504 |
-| `suitcase.mp3` | a suitcase on wheels: `suitcase.pass` | 3 | 25 | 120 | aporee-63140_72648 |
+| `near-traffic.mp3` | traffic of an avenue in the evening (Nizhny Novgorod): `amb.traffic` | 2 (loop) | 46 | 182 | aporee-57761_66127 |
+| `courtyard.mp3` | a quiet yard among houses in the evening (Moscow): `amb.courtyard` | 1 (loop) | 37 | 143 | aporee-71364_83257 |
+| `door.mp3` | the melody of an entry-phone and a heavy door (Russia), doors of houses: `door.entry` | 5 | 20 | 98 | fsd50k-333036, fsd50k-333035, fsd50k-406197, fsd50k-324504 |
+| `suitcase.mp3` | a suitcase on wheels: `suitcase.pass` | 3 | 25 | 96 | aporee-63140_72648 |
 | `bike-bell.mp3` | bicycle bells: `bike.bell` | 6 | 10 | 61 | fsd50k-168709, fsd50k-383594, fsd50k-383631, fsd50k-383601, fsd50k-323128, fsd50k-267900 |
 | `crossing.mp3` | the ticking of a pedestrian signal: `crossing.signal` | 1 (loop) | 6 | 38 | aporee-17964_20871 |
 | `shovel.mp3` | clearing snow with a shovel: `snow.shovel` | 7 | 12 | 73 | ia-snow-shovel |
 | `crockery.mp3` | cups and plates of a café: `cafe.crockery` | 5 | 6 | 38 | fsd50k-389432, fsd50k-394911, fsd50k-418513, fsd50k-406428 |
 | `bottles.mp3` | bottles falling into a container: `bottle.bank` | 3 | 11 | 65 | fsd50k-141680 |
-| `playground.mp3` | children on a playground, far away: `playground` | 1 (loop) | 25 | 120 | aporee-41274_47091 |
-| `metro-hall.mp3` | platform hall of the metro (Nevsky Prospekt station): `metro.hall` | 1 (loop) | 23 | 111 | aporee-30738_35351 |
+| `playground.mp3` | children on a playground, far away: `playground` | 1 (loop) | 25 | 96 | aporee-41274_47091 |
+| `metro-hall.mp3` | platform hall of the metro (Nevsky Prospekt station): `metro.hall` | 1 (loop) | 23 | 88 | aporee-30738_35351 |
 | `bell-big.mp3` | one stroke of a big bell (a smaller one, slowed): `bell.big` | 1 | 15 | 86 | fsd50k-57070 |
 | `bell-middle.mp3` | one stroke of a middle bell: `bell.middle` | 1 | 6 | 35 | fsd50k-219054 |
 | `bell-small.mp3` | strokes of a small bell: `bell.small` | 5 | 12 | 72 | fsd50k-394657 |
 | `bell-peal.mp3` | ringing before the liturgy at St Catherine's on Vasilyevsky Island: `bells.trezvon` | 1 (loop) | 33 | 191 | aporee-74230_86868 |
 | `music-violin.mp3` | J. S. Bach, Adagio of the sonata BWV 1001: `busker.violin` | 1 (loop) | 62 | 304 | ia-bach-violin |
 | `music-guitar.mp3` | a guitarist playing a piece of his own: `busker.guitar` | 1 (loop) | 49 | 242 | ia-oxley-guitar |
-| `music-accordion.mp3` | I. Ivanovici, Danube Waves, a disc of about 1914: `busker.accordion` | 1 (loop) | 59 | 288 | ia-danube-waves |
-| `music-sax.mp3` | R. Wiedoeft, Saxophobia, a disc of 1920: `busker.sax` | 1 (loop) | 63 | 306 | ia-saxophobia |
+| `music-accordion.mp3` | I. Ivanovici, Danube Waves, a disc of about 1914: `busker.accordion` | 1 (loop) | 59 | 231 | ia-danube-waves |
+| `music-sax.mp3` | R. Wiedoeft, Saxophobia, a disc of 1920: `busker.sax` | 1 (loop) | 63 | 245 | ia-saxophobia |
 | `music-flute.mp3` | a recorder player improvising: `busker.flute` | 1 (loop) | 23 | 136 | fsd50k-324085 |
-| `music-brass.mp3` | J. Strauss I, Radetzky March, a disc of 1907: `busker.brass` | 1 (loop) | 51 | 250 | ia-radetzky |
+| `music-brass.mp3` | J. Strauss I, Radetzky March, a disc of 1907: `busker.brass` | 1 (loop) | 51 | 200 | ia-radetzky |
 | `music-band.mp3` | a band improvising a slow blues, their own: `busker.band` | 1 (loop) | 47 | 228 | ia-guitar-moods |
 | `music-piano.mp3` | F. Chopin, Waltz op. 34 no. 2, somebody playing at an open window: `window.piano` | 1 (loop) | 43 | 211 | ia-chopin-waltz |
 <!-- /files -->

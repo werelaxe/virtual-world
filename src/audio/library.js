@@ -15,6 +15,7 @@ import * as A from './recipes/animals.js';
 import * as V from './recipes/vehicles.js';
 import * as N from './recipes/nature.js';
 import * as B from './recipes/bells.js';
+import * as F from './recipes/festive.js';
 import * as L from './live.js';
 
 /** Sound groups, each with its own volume setting. */
@@ -240,6 +241,17 @@ export const LIBRARY = {
   'bells.trezvon': { kind: 'sequence', group: 'bells', score: scoreTrezvon, level: 85, ref: 100, far: true, maxDistance: 2500, desc: 'festive peal of all bells' },
   cannon: { kind: 'buffer', group: 'bells', recipe: B.cannon, sr: SR, variants: 2, level: 110, ref: 100, far: true, maxDistance: 6000, desc: 'the noon gun, open line of sight' },
   'cannon.street': { kind: 'buffer', group: 'bells', recipe: (sr, r) => B.cannon(sr, r, { muffled: true }), sr: LOW, variants: 1, level: 104, ref: 100, far: true, maxDistance: 6000, desc: 'the noon gun heard inside streets' },
+
+  /* ---- the New Year and the fireworks (recipes/festive.js; feast.js, fireworks.js) */
+  'carousel.organ': { kind: 'buffer', group: 'ambience', recipe: F.carouselOrgan, sr: 16000, variants: 1, loop: true, level: 72, ref: 5, maxDistance: 140, desc: 'the band organ of the carousel: a waltz and a song (54 s loop)' },
+  'skate.rink': { kind: 'buffer', group: 'ambience', recipe: F.skateRink, sr: LOW, variants: 1, loop: true, level: 58, ref: 5, maxDistance: 45, desc: 'skates of a few people on ice (loop)' },
+  'fair.pans': { kind: 'buffer', group: 'ambience', recipe: F.fairPans, sr: LOW, variants: 1, loop: true, level: 54, ref: 2, maxDistance: 25, desc: 'pans, pots and a ladle behind a counter (loop)' },
+  'sparkler.fizz': { kind: 'buffer', group: 'ambience', recipe: F.sparkler, sr: SR, variants: 1, loop: true, level: 50, ref: 1.5, maxDistance: 16, desc: 'a burning sparkler (loop)' },
+  'sleigh.bells': { kind: 'buffer', group: 'ambience', recipe: F.sleighBells, sr: SR, variants: 3, level: 64, ref: 3, maxDistance: 60, desc: 'a string of sleigh bells shaken' },
+  'salute.burst': { kind: 'buffer', group: 'nature', recipe: F.saluteBurst, sr: LOW, variants: 4, level: 93, ref: 500, far: true, maxDistance: 6000, desc: 'a firework shell bursting over the river' },
+  'salute.burst.street': { kind: 'buffer', group: 'nature', recipe: (sr, r) => F.saluteBurst(sr, r, { street: true }), sr: 16000, variants: 2, level: 86, ref: 500, far: true, maxDistance: 6000, desc: '... heard inside streets' },
+  'salute.crackle': { kind: 'buffer', group: 'nature', recipe: F.saluteCrackle, sr: SR, variants: 3, level: 78, ref: 500, far: true, maxDistance: 3000, desc: 'crackling stars' },
+  'salute.lift': { kind: 'buffer', group: 'nature', recipe: F.saluteLift, sr: LOW, variants: 3, level: 78, ref: 500, far: true, maxDistance: 2500, desc: 'a mortar throwing a shell' },
 
   /* ---- beds of the place (group ambience; follow the listener) */
   'amb.city': { kind: 'live', group: 'ambience', create: L.cityHum, loop: true, level: 60, cal: 4, ref: 1, street: true, desc: 'far traffic of the city, set("night", 0..1)', env: (inst, e, t) => inst.set && inst.set('night', e.night, t) },

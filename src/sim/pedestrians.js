@@ -33,6 +33,8 @@ import { GearRenderer } from './people/gearRender.js';
 import { GEAR, VARIANT } from './people/gear.js';
 import { ROLE, applyRole, roleKind } from './people/roles.js';
 import { ACT, lowSeat, hipDrop } from './people/rig.js';
+import { airTemperature, crewsOf } from './people/aboard.js';
+import { Breath } from './people/breath.js';
 import { Rng, seedFrom } from '../core/rng.js';
 
 /** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
@@ -257,7 +259,7 @@ function lineupRecord(ctx, e, out, o, info) {
 export default {
   id: 'pedestrians',
   deps: ['nav'],
-  after: ['tiles', 'traffic', 'transit'],
+  after: ['tiles', 'traffic', 'transit', 'carriages'],
 
   async init(ctx) {
     defineSettings(ctx.settings);
@@ -278,6 +280,9 @@ export default {
       lineup: null,
       lineupInfo: [],
       lineupGear: null,
+      // who sits in carriages, buses and trams (people/aboard.js), and the breath of all in the cold
+      crews: crewsOf(ctx),
+      breath: new Breath(ctx.scene, ctx.env.uniforms),
       off: [],
       ms: 0,
       prevWorld: ctx.world.pedestrians,
@@ -311,6 +316,7 @@ export default {
     s.off.push(places.attach());
 
     const api = {
+      drawsCrews: true,
       KIND,
       ARM,
       FEAT,
@@ -325,6 +331,12 @@ export default {
       riders,
       far,
       places,
+      /** Things put up for a season that people walk round (places.js `setBlocks`); the lanes are measured anew. */
+      setBlocks(id, rects) {
+        places.setBlocks(id, rects);
+        if (crowd.laneRoomOk) crowd.laneRoomOk.fill(0);
+        if (crowd.laneRoomVer) crowd.laneRoomVer.fill(-1);
+      },
       /** Numbers for the debug overlay and the budget. */
       stats() {
         const r = renderer.stats();
@@ -415,11 +427,14 @@ export default {
       if (dogs) dogs.density = num(ctx.settings.get('pedestrians.dogs'), 1);
       s.crowd.update(dt);
       rd.update(dt);
-      s.crowd.extraFigures = rd.count;
+      let aboard = 0;
+      for (const c of s.crews) aboard += c.count;
+      s.crowd.extraFigures = rd.count + aboard;
       s.crowd.draw(R);
       if (sc) sc.draw(s.gear);
       if (dogs) dogs.draw(s.gear, num(ctx.settings.get('pedestrians.gearDistance'), 160));
       rd.draw(R, s.gear);
+      for (const c of s.crews) if (c.count) c.draw(R, ctx.camera.position);
       // the people beyond the figures' draw distance, as specks
       const fd = s.far;
       fd.density = num(ctx.settings.get('pedestrians.far'), 1) * Math.min(1.5, Math.max(0.3, s.crowd.density / 0.6));
@@ -427,6 +442,8 @@ export default {
       fd.near = s.crowd.drawDist;
       fd.update(dt);
     }
+    if (s.lineup) for (const c of s.crews) if (c.count) c.draw(R, ctx.camera.position);
+    s.breath.update(R, ctx.camera.position, airTemperature(ctx), s.crews);
     R.commit();
     s.gear.commit();
     const ms = performance.now() - t0;
@@ -443,6 +460,7 @@ export default {
     s.crowd.dispose();
     s.places.dispose();
     s.renderer.dispose();
+    s.breath.dispose();
     s.gear.dispose();
     if (s.ctx.world.pedestrians && s.ctx.world.pedestrians.renderer === s.renderer) s.ctx.world.pedestrians = s.prevWorld || null;
   },

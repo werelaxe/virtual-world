@@ -45,6 +45,8 @@ export const MOVE = Object.freeze({
   FLAME: 11,
   /** A wing of a bird on the wing: beats about the line x = +-z-param, y = w-param by the instance's `phase`. */
   WING: 12,
+  /** A spark of a sparkler: shoots out of (0, w-param, 0) again and again, z-param its own beat. */
+  SPARK: 13,
 });
 
 /** Kinds of gear, one instanced mesh each. */
@@ -65,6 +67,8 @@ export const GEAR = Object.freeze({
   MUSIC: 'music',
   FIRE: 'fire',
   TERRACE: 'terrace',
+  /** The New Year: Father Frost's hat and furs, a sparkler (feast.js). */
+  FEAST: 'feast',
 });
 
 /** Variants (`aux`) of the kinds that have them. */
@@ -100,6 +104,12 @@ export const VARIANT = Object.freeze({
   SMALL_PLUSH_HORSE: 8, // ... a horse or a zebra
   SMALL_DOVE: 9, // a white dove perched on an arm or a shoulder
   SMALL_DOVE_FLY: 10, // ... on the wing
+  // the New Year (feast.js): what Father Frost and Snegurochka wear over the clothes of a figure, a burning sparkler
+  FEAST_FROST_HEAD: 1, // a red hat with a rim of white fur, the beard and the hair, worn over the head
+  FEAST_FROST_TRIM: 2, // the fur down the front and round the hem of a long coat, the staff in the right hand
+  FEAST_SNOW_HEAD: 3, // a hat with a rim of fur and a fair plait over the shoulder
+  FEAST_SNOW_TRIM: 4, // the fur of her coat
+  FEAST_SPARKLER: 5, // held at the origin, the wire up: sparks round its burning end
   MUSIC_GUITAR: 1,
   MUSIC_VIOLIN: 2,
   MUSIC_SAX: 3,
@@ -1293,6 +1303,77 @@ function buildEasel() {
   return b.done();
 }
 
+/** The small things of the New Year (feast.js); the coats and hats take the instance's tint, the fur is white. */
+function buildFeast() {
+  const b = new GearBuilder();
+  const fur = rgb('#EDEBE4');
+  const gold = rgb('#C99A3A');
+  // 1 and 3: hats, the centre of the head at the origin, the face to -z
+  for (const [tag, snow] of [[VARIANT.FEAST_FROST_HEAD, false], [VARIANT.FEAST_SNOW_HEAD, true]]) {
+    b.set({ tag, tint: 0 });
+    b.tube([0, 0.045, 0.01], [0, 0.115, 0.01], 0.126, 0.122, 10, fur, 1);
+    b.set({ tint: 1 });
+    b.tube([0, 0.11, 0.01], [0, 0.19, 0.012], 0.108, 0.1, 10, WHITE, 0);
+    b.tube([0, 0.19, 0.012], [0, snow ? 0.215 : 0.245, 0.014], 0.1, snow ? 0.06 : 0.045, 10, scl(WHITE, 0.92), 2);
+    b.set({ tint: 0 });
+    if (snow) {
+      // a star on the front of the hat, the plait down over the left shoulder with a bow at its end
+      b.disc([0, 0.155, -0.098], [0, 0, -1], 0.026, 5, rgb('#DDE8F2'));
+      const hair = rgb('#C9A266');
+      const way = [[-0.09, 0.02, 0.05], [-0.115, -0.1, 0.0], [-0.1, -0.2, -0.105], [-0.09, -0.33, -0.15], [-0.085, -0.47, -0.155]];
+      for (let k = 0; k + 1 < way.length; k++) b.tube(way[k], way[k + 1], 0.034 - 0.004 * k, 0.03 - 0.004 * k, 6, scl(hair, k & 1 ? 0.88 : 1), k === 3 ? 2 : 0);
+      b.box([-0.085, -0.48, -0.16], [0.07, 0.03, 0.02], rgb('#2D6FB0'));
+    } else {
+      // the hair from under the hat, the moustache and the beard down to the breast
+      b.tube([0, -0.1, 0.035], [0, 0.05, 0.03], 0.1, 0.112, 9, scl(fur, 0.92), 0);
+      for (const sx of [-1, 1]) b.tube([sx * 0.008, -0.045, -0.115], [sx * 0.07, -0.075, -0.09], 0.018, 0.008, 5, fur, 2);
+      b.loft([[-0.07, 0.092, 0.055, -0.052], [-0.13, 0.1, 0.06, -0.075], [-0.24, 0.086, 0.045, -0.115], [-0.35, 0.05, 0.028, -0.14], [-0.42, 0.012, 0.01, -0.145]].map(([y, rx, rz, z]) => [y, z, rx, rz, FLAT, 0, 0, scl(fur, 0.98)]), 8, fur, 3);
+    }
+  }
+  // 2 and 4: the fur of the long coats, the feet at the origin
+  for (const [tag, snow] of [[VARIANT.FEAST_FROST_TRIM, false], [VARIANT.FEAST_SNOW_TRIM, true]]) {
+    b.set({ tag, tint: 0 });
+    const hem = snow ? 0.4 : 0.2;
+    const r = snow ? 0.245 : 0.312;
+    b.tube([0, hem, 0.0], [0, hem + 0.09, 0.0], r, r - 0.008, 14, fur, 3);
+    b.box([0, (hem + 0.98) / 2, -0.2], [0.075, 0.98 - hem, 0.05], fur, 0, -0.05);
+    b.box([0, 1.16, -0.165], [0.075, 0.38, 0.05], fur, 0, -0.09);
+    // the belt with its buckle, the collar
+    b.tube([0, 0.97, 0], [0, 1.03, 0], 0.19, 0.188, 12, snow ? rgb('#DDE8F2') : gold, 0);
+    b.tube([0, 1.42, 0.015], [0, 1.49, 0.01], 0.135, 0.105, 10, fur, 3);
+    if (!snow) {
+      // the staff of ice through the hand held out before him: white with blue bands, a star of light on its top
+      const at = (y) => [0.14 + 0.058 * y, y, -0.42 - 0.011 * y];
+      b.tube(at(0), at(1.72), 0.017, 0.015, 6, rgb('#DCE9F2'), 0);
+      for (let k = 0; k < 7; k++) b.tube(at(0.2 + 0.23 * k), at(0.25 + 0.23 * k), 0.02, 0.02, 6, rgb('#4F8FC4'), 0);
+      b.tube(at(1.72), at(1.78), 0.045, 0.045, 6, gold, 3);
+      const [x, y, z] = at(1.87);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * 6.2832;
+        b.tube([x, y, z], [x + Math.cos(a) * 0.11, y + Math.sin(a) * 0.11, z], 0.02, 0.002, 4, [1.5, 1.7, 1.95], 0);
+      }
+    }
+  }
+  // 5: a sparkler: a steel wire, the burnt end of it dark, the head white hot, its sparks thin and short-lived
+  b.set({ tag: VARIANT.FEAST_SPARKLER, tint: 0 });
+  b.tube([0, -0.04, 0], [0, 0.14, 0], 0.0018, 0.0018, 3, C.steel, 0);
+  b.tube([0, 0.14, 0], [0, 0.23, 0], 0.0035, 0.0035, 4, rgb('#4A4744'), 0);
+  const Y = 0.235;
+  b.tube([0, Y - 0.012, 0], [0, Y + 0.012, 0], 0.007, 0.004, 5, [16, 13, 8], 3);
+  for (let k = 0; k < 26; k++) {
+    const u = ((k + 0.5) / 26) * 2 - 1;
+    const a = k * 2.39996;
+    const q = Math.sqrt(1 - u * u);
+    const d = [Math.cos(a) * q, u, Math.sin(a) * q];
+    b.set({ move: MOVE.SPARK, a: k * 0.3819 + 0.11, b: Y });
+    const r0 = 0.012;
+    const r1 = 0.075 + 0.075 * ((k * 0.7548) % 1);
+    b.tube([d[0] * r0, Y + d[1] * r0, d[2] * r0], [d[0] * r1, Y + d[1] * r1, d[2] * r1], 0.0028, 0.0012, 3, [11, 7.5, 3.4], 0);
+  }
+  b.set({ move: 0, tag: 0, tint: 0 });
+  return b.done();
+}
+
 function buildSmall() {
   const b = new GearBuilder();
   // 1: a folding stool: crossed legs, a canvas seat 0.42 up
@@ -1650,6 +1731,7 @@ const BUILDERS = {
   [GEAR.MUSIC]: buildMusic,
   [GEAR.FIRE]: buildFire,
   [GEAR.TERRACE]: buildTerrace,
+  [GEAR.FEAST]: buildFeast,
 };
 
 /** What stands round the tables of a cafe terrace. Colours above 1 glow by the part over 1 (gearRender.js). */

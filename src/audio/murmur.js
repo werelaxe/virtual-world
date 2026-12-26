@@ -104,7 +104,8 @@ export class Murmur {
     const db = babble(this.P) - 0.7 * Math.max(0, c.alt - 2);
     const night = c.here.hour >= 21.5 || c.here.hour < 3.5;
     // warm nights by the water: guitars, singing, a festive crowd
-    const party = night && c.here.season === 'summer' && (c.here.where.has('embankment') || c.here.where.has('bridge')) ? clamp01((this.P - 12) / 25) : 0;
+    // (the New Year, the fireworks: feast.js)
+    const party = c.party > 0 ? c.party : night && c.here.season === 'summer' && (c.here.where.has('embankment') || c.here.where.has('bridge')) ? clamp01((this.P - 12) / 25) : 0;
     this.party += (party - this.party) * (1 - Math.exp(-dt / 4));
     this._cheer = Math.max(0, this._cheer - dt);
     const extra = this._cheer > 0 ? 8 * Math.min(1, this._cheer / 4) : 0;

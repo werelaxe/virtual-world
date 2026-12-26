@@ -177,7 +177,7 @@ export function drawVehicle(S, P, v, lod, plod) {
     S.set(lod, k, 0, secs[i].type, v.livery, v.seed, v.load);
     S.set(lod, k, 1, v.c1[0], v.c1[1], v.c1[2], v.door);
     S.set(lod, k, 2, v.c2[0], v.c2[1], v.c2[2], bits);
-    S.set(lod, k, 3, v.cell, v.lamps, v.spin, 0);
+    S.set(lod, k, 3, v.cell, v.lamps, v.spin, v.glassR || 0);
   }
   if (plod < 0) return true;
   // bellows
@@ -295,7 +295,7 @@ export function drawVehicle(S, P, v, lod, plod) {
     }
   }
   // people at the doors (and inside the vehicle the player rides)
-  const lists = v.inner ? 2 : 1;
+  const lists = v.folk ? 0 : v.inner ? 2 : 1; // (near the eye they are figures: crew.js)
   for (let li = 0; li < lists; li++) {
     const list = li === 0 ? v.people : v.inner;
     for (const p of list) {

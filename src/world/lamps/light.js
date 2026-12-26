@@ -23,6 +23,13 @@
  * a facade gets its ground and first floor and fades above the lamp to a few per cent at the top floor
  * (`lampIrradiance` is the same formula on the CPU).
  *
+ * What stands upright in the light, people above all (`apply(material, { body: true })`, or `userData.lampBody` on the
+ * material), needs more than that one direction: with lamps on both sides of the street the sum points straight up, and a
+ * coat, which has no face that looks up, stayed black on a bright pavement. For a body the map says how much of the light
+ * comes from one side (`|m|² / r²`): that share is a lamp with a lit and a shaded side, the rest a ring of lamps all round.
+ * A floodlit front, which hangs in the map as a lamp high over its wall, lights a body from where the wall is, and the lit
+ * pavement throws a part of its light back up, under chins, hats and bumpers (`bodyLight` is the same formula on the CPU).
+ *
  * Moving sources (car headlights) are evaluated analytically as up to `MAX_SPOTS` dipped beams in the same extension
  * (`beamLight` is the same formula on the CPU): cut off at the height of the lamps, weaker towards the bumper, brightest
  * on the road some 4-6 m ahead, thinning out along the road and to both sides without an edge.
@@ -41,7 +48,8 @@
  * low beam, `range` its reach and `angle` how far it spreads to the sides (the direction's height is not used). With `raw: true` a point source is drawn exactly as given (no `POINT_LIFT`, no `POINT_GAIN`), and `rays`
  * (`RAYS` bytes, share of the radius that is free in each direction, 0 = north, clockwise) keep it to one side of a
  * wall. Uniforms live in `ctx.env.uniforms` (`uLampLight*`, `uLampSpot*`). A material opts out with
- * `material.userData.lampLight = false`.
+ * `material.userData.lampLight = false`; what stands upright (people, animals, vehicles, street furniture) says
+ * `material.userData.lampBody = true` before the sweep finds it.
  */
 import {
   WebGLRenderTarget,
@@ -198,6 +206,49 @@ export function highLight(I, r, Y) {
   return { I: (I * G(Y)) / G(y), y };
 }
 
+/**
+ * The light on what stands upright. `y0`, `y1`: a light of the map between these heights begins to count as a floodlit
+ * front (all street lamps hang lower), whose middle lies at `front` of its height in the map, never under `low` metres;
+ * its light is that of the ground, spread as a wall spreads it (at most `gain` times as strong on the side that faces it).
+ * `bounce`: albedo of the pavement that throws the light back up, bare and under snow [E].
+ */
+export const BODY_LIGHT = Object.freeze({ y0: 10.4, y1: 12, front: 0.3, low: 4.8, gain: 4, bounce: 0.2, bounceSnow: 0.5 });
+
+/**
+ * The light on a surface of a body, on the CPU (the same formula as the shader under `VW_LAMP_BODY`), as irradiance.
+ * @param {number} E irradiance of the lamps before the cosine (`lampIrradiance`)
+ * @param {{mx: number, mz: number, r2: number, y: number}} at the mean of the map: offset to the lights (metres, weighted
+ *   mean), mean squared distance, mean height
+ * @param {number} y height of the point
+ * @param {number[]} n unit normal, world
+ * @param {number} [bounce] albedo of the ground
+ */
+export function bodyLight(E, at, y, n, bounce = BODY_LIGHT.bounce) {
+  const B = BODY_LIGHT;
+  const t = Math.max(0, Math.min(1, (at.y - B.y0) / (B.y1 - B.y0)));
+  const yc = at.y + (Math.max(B.front * at.y, B.low) - at.y) * t * t * (3 - 2 * t);
+  const v0 = at.y - y;
+  const v = yc - y;
+  const i0 = 1 / Math.sqrt(at.r2 + v0 * v0 + 1e-4);
+  const i = 1 / Math.sqrt(at.r2 + v * v + 1e-4);
+  if (v0 > 0 && v > 0) E *= Math.max(1, Math.min(B.gain, (v0 * i0) / Math.max(v * i, 0.05)));
+  const side = Math.hypot(at.mx, at.mz);
+  const r = Math.sqrt(at.r2 + 1e-4);
+  const one = Math.min(1, side / r); // the share that comes from one side
+  const h = r * i;
+  const s = v * i;
+  const k = side > 1e-3 ? h / side : 0;
+  const direct = one * Math.max(0, (n[0] * at.mx + n[2] * at.mz) * k + n[1] * s);
+  const a = n[1] * s;
+  const b = Math.hypot(n[0], n[2]) * h;
+  let ring = Math.max(a, 0);
+  if (Math.abs(a) < b) {
+    const q = Math.acos(-a / b);
+    ring = (a * q + b * Math.sin(q)) / Math.PI;
+  }
+  return E * (direct + (1 - one) * ring + Math.max(s, 0) * bounce * (0.5 - 0.5 * n[1]));
+}
+
 const SPLAT_VERT = /* glsl */ `
 in vec4 aL0;   // world x, y, z of the light, pool radius R
 in vec4 aL1;   // linear colour x on, intensity I
@@ -280,6 +331,16 @@ uniform vec4 uLampSpotP[${MAX_SPOTS}];
 uniform vec4 uLampSpotD[${MAX_SPOTS}];
 uniform vec4 uLampSpotC[${MAX_SPOTS}];
 uniform int uLampSpotN;
+#ifdef VW_LAMP_BODY
+uniform float uLampLightBounce;
+/** The light a body gets from all round: its strength, the level and the upright share of its rays; the light back from the ground. */
+vec3 llRingE = vec3(0.0);
+vec2 llRingS = vec2(0.0);
+vec3 llUp = vec3(0.0);
+/** For the gloss of what stands in the light (people/paint.js): the way to the lamps, view space, and how much comes from there. */
+vec3 vwLampDir = vec3(0.0);
+float vwLampLum = 0.0;
+#endif
 vec2 llUv(vec3 wp, vec4 box, out float edge) {
   vec2 d = (wp.xz - box.xy) / box.z;
   edge = max(abs(d.x), abs(d.y));
@@ -321,6 +382,24 @@ bool llSample(vec3 wp, out vec3 E, out vec3 L) {
   // intensity cap (LAMP_CAP), soft and on the luminance: nothing near a source outshines its pool
   float lum = dot(E, vec3(0.2126, 0.7152, 0.0722));
   E *= inversesqrt(1.0 + lum * lum * ${(1 / (LAMP_CAP * LAMP_CAP)).toFixed(5)});
+#ifdef VW_LAMP_BODY
+  // bodyLight: what stands upright takes the lamps of one side as one lamp and the others as a ring round it
+  float yc = mix(Ym, max(${BODY_LIGHT.front.toFixed(2)} * Ym, ${BODY_LIGHT.low.toFixed(1)}), smoothstep(${BODY_LIGHT.y0.toFixed(1)}, ${BODY_LIGHT.y1.toFixed(1)}, Ym));
+  float vb = yc - wp.y;
+  float ib = inversesqrt(r2m + vb * vb + 1e-4);
+  if (v > 0.0 && vb > 0.0) E *= clamp(c / max(vb * ib, 0.05), 1.0, ${BODY_LIGHT.gain.toFixed(1)});
+  float side = length(m);
+  float rm = sqrt(r2m + 1e-4);
+  float one = min(side / rm, 1.0);
+  llRingE = E * (1.0 - one);
+  llRingS = vec2(rm, vb) * ib;
+  llUp = E * (max(llRingS.y, 0.0) * uLampLightBounce);
+  L = vec3(m.x, 0.0, m.y) * (side > 1e-3 ? llRingS.x / side : 0.0) + vec3(0.0, llRingS.y, 0.0);
+  float ll = length(L);
+  E *= one * min(ll, 1.0);
+  L = ll > 1e-3 ? L / ll : vec3(0.0, 1.0, 0.0);
+  return true;
+#endif
   // the vector sum of the light: lamps on opposite sides of a point cancel along the ground, and what is left is
   // only their height. Its length (1 for one lamp) is the share of E that a surface facing the sum receives.
   vec3 sum = vec3(m.x, v, m.y) * inversesqrt(d2 + 1e-4);
@@ -343,6 +422,23 @@ if (uLampLightParams.x > 0.5) {
     llLight.color = llE;
     llLight.direction = normalize((viewMatrix * vec4(llL, 0.0)).xyz);
     RE_Direct(llLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+#ifdef VW_LAMP_BODY
+    vwLampDir = llLight.direction;
+    vwLampLum = dot(llE, vec3(0.3333));
+#if defined( RE_IndirectDiffuse )
+    {
+      vec3 llN = (vec4(geometryNormal, 0.0) * viewMatrix).xyz;
+      float ra = llN.y * llRingS.y;
+      float rb = length(llN.xz) * llRingS.x;
+      float ring = max(ra, 0.0);
+      if (abs(ra) < rb) {
+        float rq = acos(clamp(-ra / rb, -1.0, 1.0));
+        ring = (ra * rq + rb * sin(rq)) * RECIPROCAL_PI;
+      }
+      irradiance += llRingE * ring + llUp * clamp(0.5 - 0.5 * llN.y, 0.0, 1.0);
+    }
+#endif
+#endif
   }
   if (uLampSpotN > 0) {
     vec3 sE = vec3(0.0);
@@ -453,6 +549,7 @@ export class LampLight {
       uLampSpotD: { value: Array.from({ length: MAX_SPOTS }, () => new Vector4()) },
       uLampSpotC: { value: Array.from({ length: MAX_SPOTS }, () => new Vector4()) },
       uLampSpotN: { value: 0 },
+      uLampLightBounce: { value: BODY_LIGHT.bounce },
     };
     // shared through ctx.env.uniforms (an existing object of the same name is reused)
     for (const k of Object.keys(own)) {
@@ -467,6 +564,8 @@ export class LampLight {
       fragmentHeader: EXT_HEADER,
       fragment: { lights_fragment_end: { before: EXT_LIGHTS } },
     };
+    /** The same for what stands upright (`BODY_LIGHT`). */
+    this.extBody = { ...this.ext, defines: { VW_LAMP_BODY: 1 } };
     this._applied = new WeakSet();
     this._sources = new Set();
     this._points = [];
@@ -484,9 +583,10 @@ export class LampLight {
   /**
    * Add the lamp light to a lit material (Standard, Physical, Lambert, Phong, Toon). Idempotent.
    * @param {import('three').Material} material
+   * @param {{body?: boolean}} [o] `body`: people, animals, vehicles, street furniture (default `material.userData.lampBody`)
    * @returns {boolean} true when the material is (now) extended
    */
-  apply(material) {
+  apply(material, o) {
     if (!isLit(material)) return false;
     if (this._applied.has(material)) return true;
     if (material.userData && material.userData.lampLight === false) return false;
@@ -498,7 +598,8 @@ export class LampLight {
         if (inj && typeof inj === 'object' && inj.replace !== undefined) return false;
       }
     }
-    extendMaterial(material, this.ext);
+    const body = o && o.body !== undefined ? o.body : material.userData && material.userData.lampBody;
+    extendMaterial(material, body ? this.extBody : this.ext);
     this._applied.add(material);
     return true;
   }
@@ -775,6 +876,8 @@ export class LampLight {
     // the eye gets used to the dark: in the dusk the same lamps count for less (atmosphere.js `lampAdapt`)
     const adapt = Number.isFinite(this.ctx.env.lampAdapt) ? this.ctx.env.lampAdapt : 1;
     this.u.uLampLightParams.value.x = on ? 1 : 0;
+    const snow = this.ctx.env.uniforms.uSnowGround; // weather.js: the snow where people walk
+    this.u.uLampLightBounce.value = BODY_LIGHT.bounce + (BODY_LIGHT.bounceSnow - BODY_LIGHT.bounce) * Math.max(0, Math.min(1, snow ? snow.value : 0));
     this._spotUniforms(on, cam, adapt);
     if (!on) {
       this.c0.valid = this.c1.valid = false;

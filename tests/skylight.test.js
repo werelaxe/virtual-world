@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { PerspectiveCamera, ShaderChunk } from 'three';
 import { applyShaderPatches, skyUniforms } from '../src/render/sky/patches.js';
-import { SkyLight } from '../src/render/sky/skylight.js';
+import { SkyLight, yardLight, FLOOR, FLOOR_NIGHT } from '../src/render/sky/skylight.js';
 import { defineSettings } from '../src/render/lighting.js';
 import { Settings } from '../src/core/settings.js';
 import { QueryStore } from '../src/world/query.js';
@@ -151,5 +151,45 @@ describe('the setting', () => {
     expect(read(-6, 0)).toBe(255);
     light.dispose();
     expect(skyUniforms.uVwSkyBox.value[3]).toBe(0);
+  });
+
+  it('lights a yard from its windows after dark, and leaves the day alone', async () => {
+    expect(yardLight(0.3, 0.25)).toBe(0); // `lampAdapt` by day
+    expect(yardLight(undefined, undefined)).toBe(0);
+    expect(yardLight(0.3, 1)).toBeGreaterThan(2 * yardLight(0.02, 1)); // the evening against the small hours
+    expect(yardLight(0, 1)).toBeGreaterThan(0); // the stair windows burn all night
+    const o = { segs: [], tris: [] };
+    box(-17, -17, 17, -5, 0, 22, o.segs, o.tris);
+    const segs = Float32Array.from(o.segs);
+    const tris = Float32Array.from(o.tris);
+    const query = new QueryStore(250);
+    query.addSolids('b:0_0', 0, 0, segs, buildItemGrid(segs, segs.length / 6, 6, 0, 1, 2, 2, 8), tris, buildItemGrid(tris, tris.length / 9, 9, 0, 2, 3, 3, 8));
+    const workers = { call: async (name, a) => (name === 'skylight.raster' ? rasterSolids(a) : { data: skyField(a), ms: 1 }) };
+    const env = { night: 0, windowLight: 0.3, lampAdapt: 0.25, ambientSky: { r: 0.02, g: 0.02, b: 0.025 } };
+    const light = new SkyLight({ env, world: { tiles: { query } }, workers, engine: {} });
+    const cam = new PerspectiveCamera();
+    cam.position.set(0, 1.7, 0);
+    cam.updateMatrixWorld(true);
+    const read = async (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        light.update(0.3, cam, true, 0);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return { floor: [...skyUniforms.uVwSkyFloor.value].slice(0, 3), yard: [...skyUniforms.uVwSkyYard.value].slice(0, 3) };
+    };
+    const day = await read(6);
+    for (const v of day.floor) expect(v).toBeCloseTo(FLOOR, 6);
+    expect(day.yard).toEqual([0, 0, 0]);
+    env.night = 1;
+    env.lampAdapt = 1;
+    const dark = await read();
+    for (const v of dark.floor) expect(v).toBeCloseTo(FLOOR_NIGHT, 6);
+    const [r, g, b] = dark.yard;
+    expect(r).toBeGreaterThan(1);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b); // warm
+    env.ambientSky = { r: 0, g: 0, b: 0 };
+    expect((await read()).yard.every((v) => Number.isFinite(v))).toBe(true);
+    light.dispose();
   });
 });

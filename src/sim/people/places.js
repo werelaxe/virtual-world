@@ -313,8 +313,37 @@ export class Places {
     this.spill = new Map();
     /** Increases whenever tiles come or go (the crowd re-reads what it caches). */
     this.version = 0;
+    /** Things put up for a season (`setBlocks`): id -> rects, and the same by tile for the lookup. */
+    this.blocks = new Map();
+    this._blockTiles = new Map();
     /** City landmarks: `{ id, name, x, z }`. */
     this.landmarks = ((ctx.city && ctx.city.landmarks) || []).map((l) => ({ id: l.id, name: l.name, x: l.x, z: l.z }));
+  }
+
+  /**
+   * Things people walk round that are not in the map: the stalls of the New Year fair. `blockedAt` answers BUILDING
+   * for them.
+   * @param {string} id @param {Float32Array|null} rects 6 floats each: centre x, z, unit vector of the long side (x, z),
+   *   half length, half width (null takes them away)
+   */
+  setBlocks(id, rects) {
+    if (rects && rects.length) this.blocks.set(id, rects);
+    else if (!this.blocks.delete(id)) return;
+    this._blockTiles.clear();
+    for (const R of this.blocks.values()) {
+      for (let o = 0; o + 5 < R.length; o += 6) {
+        const r = Math.hypot(R[o + 4], R[o + 5]);
+        for (let j = Math.floor((-R[o + 1] - r) / T); j <= Math.floor((-R[o + 1] + r) / T); j++) {
+          for (let i = Math.floor((R[o] - r) / T); i <= Math.floor((R[o] + r) / T); i++) {
+            const key = tileKey(i, j);
+            let list = this._blockTiles.get(key);
+            if (!list) this._blockTiles.set(key, (list = []));
+            list.push(R[o], R[o + 1], R[o + 2], R[o + 3], R[o + 4], R[o + 5]);
+          }
+        }
+      }
+    }
+    this.version++;
   }
 
   /** Listen to the tiles; returns the function that stops listening. */
@@ -438,6 +467,14 @@ export class Places {
     const key = tileKey(i, j);
     const t = this.tiles.get(key);
     if (!t || !t.blockers) return BLOCK.UNKNOWN;
+    const put = this._blockTiles.get(key);
+    if (put) {
+      for (let k = 0; k < put.length; k += 6) {
+        const dx = x - put[k];
+        const dz = z - put[k + 1];
+        if (Math.abs(dx * put[k + 2] + dz * put[k + 3]) < put[k + 4] && Math.abs(dz * put[k + 2] - dx * put[k + 3]) < put[k + 5]) return BLOCK.BUILDING;
+      }
+    }
     // first the buildings of the neighbours that reach in here (footprints are not clipped)
     const sp = this.spill.get(key);
     if (sp) {

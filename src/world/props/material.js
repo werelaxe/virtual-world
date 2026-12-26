@@ -76,6 +76,7 @@ bool propHas(float flags, float bit) { return mod(floor(flags / bit), 2.0) > 0.5
  */
 export function makeModelMaterial(U) {
   const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, side: FrontSide });
+  mat.userData.lampBody = true;
   mat.alphaToCoverage = true; // glass on a multisampled frame (uPropMsaa); without samples it does nothing
   mat.name = 'props';
   extendMaterial(mat, {

@@ -64,9 +64,9 @@ describe.skipIf(!have)('the walks of Saint Petersburg on the baked data', () => 
   }
   const inside = (p, x, z) => pointInRing(x, z, p.rings[0]) && !p.rings.slice(1).some((hole) => pointInRing(x, z, hole));
 
-  it('has five walks of 1.5 to 4 km with 7 to 12 stops, each place once in a walk and named by a card', () => {
-    expect(WALKS.length).toBe(5);
-    expect(new Set(WALKS.map((w) => w.id)).size).toBe(5);
+  it('has six walks of 1.5 to 4 km with 7 to 12 stops, each place once in a walk and named by a card', () => {
+    expect(WALKS.length).toBe(6);
+    expect(new Set(WALKS.map((w) => w.id)).size).toBe(6);
     for (const w of WALKS) {
       expect(w.stops.length).toBeGreaterThanOrEqual(7);
       expect(w.stops.length).toBeLessThanOrEqual(12);

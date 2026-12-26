@@ -187,12 +187,13 @@ describe('carriages: catalogue and models', () => {
     for (const detail of [true, false]) {
       const h = buildHorse({ detail });
       const n = h.indices.length / 3;
-      expect(n).toBeLessThan(detail ? 8000 : 4200);
-      for (let i = 0; i < h.vertices.length; i++) expect(Number.isFinite(h.vertices[i])).toBe(true);
+      // (the close horse is for the three nearest turnouts, six animals at the most)
+      expect(n).toBeLessThan(detail ? 16800 : 1900);
+      expect(h.vertices.every(Number.isFinite)).toBe(true);
       const models = [0, 1, 2].map((t) => buildVehicle(t, { detail }));
       const packed = packVehiclesData(models);
       for (let t = 0; t < 3; t++) expect(packed.counts[t] / 3).toBeLessThan(detail ? 9000 : 5600);
-      for (let i = 0; i < packed.data.length; i += 7) expect(Number.isFinite(packed.data[i])).toBe(true);
+      expect(packed.data.every(Number.isFinite)).toBe(true);
     }
   });
 

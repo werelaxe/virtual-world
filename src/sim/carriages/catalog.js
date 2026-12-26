@@ -97,9 +97,9 @@ export function pickTurnout(seed, season = {}) {
       coat: coatH,
       scale: 0.96 + 0.08 * r(),
       seed: hs,
-      look0: [r() < 0.6 ? 0 : r() < 0.5 ? 1 : 2, Math.floor(r() * 4), coatH === 2 || coatH === 1 ? socks : 0, blaze],
+      look0: [r() < 0.6 ? 0 : 1, Math.floor(r() * 4), coatH === 2 || coatH === 1 ? socks : 0, blaze],
       look1: [Math.floor(r() * 4), 0.3 + 0.7 * r(), 0, 0],
-      plume: type === VTYPE.COACH || r() < 0.25,
+      plume: type === VTYPE.COACH, // (a red or a white plume on the horses of the coaches, life.md §5.2)
     });
   }
   return { type, n, seed, horses, col, look: [costume, coat, r(), r()], costume };
@@ -120,13 +120,16 @@ export function horseFlags(spec, h, state = {}) {
 /**
  * The groups a vehicle shows (vehicles.js VGROUP bits).
  * @param {TurnoutSpec} spec
- * @param {{hood?: boolean, passengers?: number, driver?: boolean}} [state]
+ * @param {{hood?: boolean, passengers?: number, driver?: boolean, bodies?: boolean}} [state] `bodies` false: the people are
+ *   drawn as figures (crew.js), without the coarse bodies of the model
  */
 export function vehicleFlags(spec, state = {}) {
   let f = 1 | (1 << VGROUP.LINES0);
   f |= spec.n === 2 ? 1 << VGROUP.PAIR : 1 << VGROUP.SINGLE;
   if (spec.type === VTYPE.LANDAU) f |= state.hood ? 1 << VGROUP.HOOD_UP : 1 << VGROUP.HOOD_DOWN;
   if (spec.type === VTYPE.SLEIGH) f |= 1 << VGROUP.RUG;
+  if (state.driver !== false) f |= 1 << VGROUP.WHIP;
+  if (state.bodies === false) return f;
   if (state.driver !== false) {
     f |= 1 << VGROUP.DRIVER;
     const c = spec.costume;

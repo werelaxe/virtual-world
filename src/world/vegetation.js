@@ -345,7 +345,7 @@ export default {
             const dx = a[o] - x;
             const dz = a[o + 2] - z;
             if (dx * dx + dz * dz > r2) continue;
-            fn(a[o], a[o + 1], a[o + 2], a[o + INST.H], a[o + INST.CR], SPECIES[a[o + INST.SPECIES] | 0].id, a[o + INST.FLAGS]);
+            fn(a[o], a[o + 1], a[o + 2], a[o + INST.H], a[o + INST.CR], SPECIES[a[o + INST.SPECIES] | 0].id, a[o + INST.FLAGS], a[o + INST.TRUNK]);
           }
         }
       },
@@ -410,6 +410,6 @@ export default {
  * @property {TreeRenderer} trees
  * @property {() => Object} stats counts: tiles, trees loaded, impostors, LOD 0/1 instances, triangles, season
  * @property {(x: number, z: number, r: number, fn: (x: number, y: number, z: number, h: number, cr: number,
- *   species: string, flags: number) => void) => void} forEachTree the trees of the loaded tiles within r of (x, z)
+ *   species: string, flags: number, trunk: number) => void) => void} forEachTree the trees of the loaded tiles within r of (x, z)
  * @property {(speciesId: string, day?: number) => {fallen: number, grow: number, turned: number, flower: number}} foliage
  */

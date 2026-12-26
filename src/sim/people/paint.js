@@ -483,7 +483,12 @@ export const PERSON_PAINT = FACE + HAIR + CLOTH;
 export const PERSON_GLOSS = /* glsl */ `
 #if PED_DETAIL > 0 && NUM_DIR_LIGHTS > 0
   if (pedSpec > 0.0 && pedKind != 2) {
-    vec3 hv = directionalLights[0].direction + geometryViewDir;
+    vec3 gd = directionalLights[0].direction;
+#ifdef VW_LAMP_BODY
+    // at night the shine of leather and of a wet eye comes from the lamps (lamps/light.js)
+    if (vwLampLum > dot(directionalLights[0].color, vec3(0.3333))) gd = vwLampDir;
+#endif
+    vec3 hv = gd + geometryViewDir;
     float hl = dot(hv, hv);
     if (hl > 1e-6) {
       float nh = clamp(dot(geometryNormal, hv * inversesqrt(hl)), 0.0, 1.0);

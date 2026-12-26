@@ -36,6 +36,18 @@ export const ZONE = Object.freeze({
   PEDESTRIAN: 16, // other pedestrian streets
 });
 
+/**
+ * More people in the lit streets on the evenings of the New Year, and in its night till three (life.md 10.6; the
+ * factors are estimates).
+ */
+export function newYearCrowd(day, hour) {
+  const h = ((hour % 24) + 24) % 24;
+  if (day >= 365 && h >= 22) return 1.6;
+  if (day <= 1 && h < 4) return h < 2 ? 3 : 2;
+  return (day >= 354 || day <= 8) && h >= 15 && h < 23 ? 1.3 : 1;
+}
+const NEW_YEAR_ZONES = new Set([ZONE.N1, ZONE.P, ZONE.GRIB, ZONE.NEVA, ZONE.SQUARE, ZONE.PEDESTRIAN]);
+
 /** Hour bands of the 6.2 table: 02-06, 06-08, 08-10, 10-13, 13-17, 17-20, 20-23, 23-02; values at the centres. */
 const BAND_CENTRES = [4, 7, 9, 11.5, 15, 18.5, 21.5, 24.5];
 
@@ -234,6 +246,7 @@ export class Demand {
     this.residentHour = resH;
     // the 6.2 table already holds the hours of a July weekday; the weekend lifts 10-20 h by 1.15
     const h = ((c.hour % 24) + 24) % 24;
+    const feast = newYearCrowd(c.dayOfYear, c.hour);
     const weekendK = this.weekend && h >= 10 && h < 20 ? 1.15 : 1;
     for (const key of Object.keys(TABLE)) {
       const z = +key;
@@ -255,7 +268,7 @@ export class Demand {
       if (tHJuly > 0.02) tFactor *= Math.min(2, tH / tHJuly);
       let k = (1 - tShare) * rFactor * w.residents + tShare * tFactor * w.tourists;
       if (open && whiteNights(c.dayOfYear) && (h >= 23 || h < 2)) k *= 2; // 6.2: x2 on the Neva in the White Nights
-      this.zone[z] = v * k * weekendK;
+      this.zone[z] = v * k * weekendK * (feast > 1 && NEW_YEAR_ZONES.has(z) ? feast : 1);
       const tNow = tShare * tFactor * w.tourists;
       this.tourists[z] = k > 0 ? tNow / k : 0;
     }

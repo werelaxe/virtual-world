@@ -156,7 +156,8 @@ const sys = {
       LL.apply(S.spans.material);
       if (S.poles) LL.apply(S.poles.material);
     }
-    const fest0 = festive(ctx.env.dayOfYear || 172);
+    // the system `festive` decides (its setting); without it the calendar does
+    const fest0 = ctx.world.festive ? ctx.world.festive.active : festive(ctx.env.dayOfYear || 172);
     if (fest0 !== S.festive) {
       S.festive = fest0;
       S.dirty = true;
@@ -263,6 +264,8 @@ function rebuild(cam, lamps, lv) {
         const kind = sp[o + 7];
         if (kind === WIRE.GARLAND) {
           if (!S.festive) continue;
+          // where the figures of the winter hang on cables of their own (Nevsky), no plain string besides
+          if (S.ctx.world.festive && S.ctx.world.festive.covers((sp[o] + sp[o + 3]) * 0.5, (sp[o + 2] + sp[o + 5]) * 0.5)) continue;
           nG++;
         }
         if (kind === WIRE.DATA) {

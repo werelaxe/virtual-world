@@ -158,7 +158,8 @@ describe('goods that differ from stall to stall', () => {
     const all = buildAllGear();
     let total = 0;
     for (const m of Object.values(all)) total += m.triangles;
-    expect(total).toBeLessThan(12000);
+    // (with the furs of Father Frost, 961)
+    expect(total).toBeLessThan(13200);
     for (const kind of [GEAR.STALL, GEAR.EASEL]) {
       const m = all[kind];
       const st = m.ctl.length / (m.position.length / 3);

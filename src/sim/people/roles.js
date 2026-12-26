@@ -42,6 +42,12 @@ export const ROLE = Object.freeze({
   DOVES: 26, // with white doves for photographs (variant 1: the visitor with a dove on the arm)
   FIRE: 27, // swings burning balls on chains (the fire show of the Strelka)
   BRASS: 28, // a player of a brass quartet (variant 1: the tuba)
+  // the New Year (feast.js)
+  FROST: 29, // Father Frost in a long red coat (variant 1: Snegurochka in blue)
+  REVELLER: 30, // stands about at the fair or the tree (variant 1: a paper cup in the hand, 2: photographed, waving, 3: takes the picture)
+  SPARKLER: 31, // holds a burning sparkler before him
+  SKATER: 32, // on the ice of the rink, warm hat and gloves (feast.js moves him)
+  RIDER: 33, // on a horse of the carousel, both hands on the pole; variant 1: down the ice slide
 });
 
 const L = LAYOUT;
@@ -94,6 +100,10 @@ export function roleKind(role, u = 0.5) {
       return KIND.STUDENT;
     case ROLE.DOVES:
       return KIND.RESIDENT;
+    case ROLE.REVELLER:
+      return u < 0.4 ? KIND.TOURIST : u < 0.65 ? KIND.STUDENT : KIND.RESIDENT;
+    case ROLE.SKATER:
+      return u < 0.5 ? KIND.STUDENT : KIND.RESIDENT;
     default:
       return KIND.RESIDENT;
   }
@@ -133,6 +143,7 @@ const HINT = {
   [ROLE.PHOTOGRAPHER]: { cut: CUT.JACKET, plain: true },
   [ROLE.FISHER]: { cut: CUT.JACKET, plain: true },
   [ROLE.BRIDE]: PLAIN,
+  [ROLE.FROST]: PLAIN,
   [ROLE.BARKER]: { cut: CUT.JACKET, plain: true },
 };
 
@@ -385,6 +396,53 @@ export function applyRole(out, o, role, rng, w) {
       res.arms = ARM.GESTURE + 16 * ARM.HOLD;
       break;
     }
+    case ROLE.FROST: {
+      // the generic costume of every New Year: a long coat of one colour, white fur (gear.js), boots of felt
+      const snow = !!(w && w.variant === 1);
+      const coat = snow ? hex('#5B93C9') : hex('#B3161F');
+      out[o + L.FLAGS] = FEAT.SKIRT | (snow ? FEAT.HAIR_LONG : FEAT.HAIR_SHORT);
+      out[o + L.COAT] = snow ? 0.5 : 0.7;
+      out[o + L.OLD] = 0;
+      for (const r of [REGION.TOP, REGION.INNER, REGION.HIPS, REGION.SKIRT, REGION.UARM, REGION.FARM, REGION.THIGH]) out[C + r] = coat;
+      out[C + REGION.SHIN] = out[C + REGION.SHOES] = out[C + REGION.SOLE] = snow ? hex('#EDEBE4') : hex('#8E1218');
+      out[C + REGION.HANDS] = snow ? hex('#EDEBE4') : hex('#A3141C');
+      out[C + REGION.HAIR] = snow ? hex('#C9A266') : hex('#EDEBE4');
+      out[o + L.BULK] = snow ? 0.55 : 1;
+      if (!snow) out[o + L.BUILD] = Math.max(out[o + L.BUILD], 1.18);
+      // (his right hand is round the staff, as round the stick of an umbrella)
+      res.arms = snow ? ARM.GESTURE + 16 * ARM.HANG : ARM.UMBRELLA + 16 * ARM.HANG;
+      break;
+    }
+    case ROLE.REVELLER: {
+      const how = w && w.variant ? w.variant : 0;
+      out[o + L.FLAGS] &= ~(FEAT.CUP | (how === 1 ? HANDS : 0));
+      if (how === 1) {
+        // (the cup is in the left hand: model.js accessories)
+        out[o + L.FLAGS] |= FEAT.CUP;
+        res.arms = (v < 0.45 ? ARM.GESTURE : v < 0.75 ? ARM.POCKETS : ARM.HANG) + 16 * ARM.CUP;
+      } else if (how === 2) res.arms = (v < 0.4 ? ARM.RAISED : v < 0.7 ? ARM.HOLD : ARM.HANG) + 16 * (v < 0.25 ? ARM.RAISED : ARM.HANG);
+      else if (how === 3) {
+        out[o + L.FLAGS] |= FEAT.PHONE;
+        res.arms = ARM.PHOTO + 16 * ARM.PHOTO;
+      } else res.arms = v < 0.3 ? ARM.PHONE + 16 * ARM.POCKETS : v < 0.55 ? ARM.GESTURE + 16 * ARM.HANG : v < 0.8 ? ARM.POCKETS + 16 * ARM.POCKETS : ARM.CROSSED + 16 * ARM.CROSSED;
+      break;
+    }
+    case ROLE.SPARKLER:
+      out[o + L.FLAGS] &= ~HANDS;
+      res.arms = ARM.CUP + 16 * ARM.HANG;
+      break;
+    case ROLE.SKATER:
+      practical(out, o, u);
+      out[o + L.FLAGS] &= ~(BAGS | FEAT.HOOD);
+      if (cold && !(out[o + L.FLAGS] & HEADGEAR)) out[o + L.FLAGS] |= FEAT.BEANIE;
+      res.arms = ARM.SWING + 16 * ARM.SWING;
+      break;
+    case ROLE.RIDER:
+      practical(out, o, u);
+      out[o + L.FLAGS] &= ~BAGS;
+      res.arms = w && w.variant === 1 ? (v < 0.4 ? ARM.RAISED + 16 * ARM.RAISED : ARM.HOLD + 16 * ARM.HOLD) : ARM.CUP + 16 * ARM.CUP;
+      res.sit = true;
+      break;
     case ROLE.DOVES: {
       // the right forearm held level for a dove to sit on; the handler in plain clothes with a shoulder bag
       const guest = w && w.variant === 1;

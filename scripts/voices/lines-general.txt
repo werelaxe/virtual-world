@@ -401,3 +401,250 @@
 Виктор: Взял.
 Нина: А +яйца?
 Виктор: Как+ие +яйца?
+
+# ---------------------------------------------------------------- winter and the New Year
+#   where=fair: among the chalets of a Christmas market; rink; tree: beside the great tree; moroz: beside Father Frost;
+#   salute: while a firework is in the sky      role=seller: from behind the counter; role=moroz: Father Frost and Snegurochka
+@ ny-soon-strangers | street, stop, queue, fair | season=winter days=354-365 mood=festive pair=strangers hours=8-23
+Нина: С наступ+ающим вас!
+Николай: И вас с наступ+ающим! Здор+овья!
+
+@ ny-soon-men | street, stop, fair, tree | season=winter days=354-365 mood=festive hours=8-23
+Олег: Ну, с наступ+ающим!
+Виктор: Спас+ибо, и теб+я! Жен+е прив+ет.
+
+@ ny-soon-girls | street, fair, tree | season=winter days=350-365 mood=festive hours=10-23
+Маша: С наступ+ающим! Мы же до н+ового г+ода не ув+идимся.
+Аня: Ув+идимся. Ты у мен+я м+иску забр+ала.
+
+@ phone-granny | street, stop, fair | season=winter days=357-365 mood=soft
+Паша: С наступ+ающим, баб+уль! <0.7> Да, при+едем. <0.5> Да, в ш+апке.
+
+@ tangerines | street, yard, queue, stop | season=winter days=345-365 mood=home hours=9-22
+Нина: Ты мандар+ины вз^+ял?
+Виктор: Взял. Ц+елый пак+ет.
+Нина: Пак+ет — +это до в+ечера.
+
+@ tangerine-smell | street, stop, transit, fair | season=winter days=340-10 mood=joking
+Катя: Ч+увствуешь, мандар+инами п+ахнет?
+Саша: +Это у мен+я в рюкзак+е.
+
+@ presents-two | street, cafe, stop, fair | season=winter days=340-365 mood=friendly
+Лена: Ты под+арки уж+е все куп+ила?
+Катя: Полов+ину.
+Лена: А ком+у ост+алось?
+Катя: Всем.
+
+@ presents-men | street, stop, fair, queue | season=winter days=340-365 mood=friendly
+Дима: Что жен+е д+аришь?
+Олег: Секр+ет.
+Дима: Пон+ятно. Не прид+умал.
+
+@ salad | street, yard, stop, queue | season=winter days=362-1 mood=home
+Вера: Оливь+е нар+езала?
+Нина: Т+азик.
+Вера: А, ну как об+ычно.
+
+@ salad-left | street, yard, stop | season=winter days=2-9 mood=joking hours=10-23
+Гоша: Оливь+е ещё ост+алось.
+Костя: Я на нег+о уж+е смотр+еть не мог+у.
+
+@ what-date | street, park, fair, tree | season=winter days=2-9 mood=joking hours=10-23
+Оля: А как+ое сег+одня числ+о?
+Лена: Пон+ятия не им+ею. Кан+икулы.
+
+@ feet-gone | street, embankment, fair, tree, stop | season=winter mood=joking
+Паша: Н+оги замёрзли?
+Гоша: Как+ие н+оги?
+
+@ warm-up | street, embankment, tree | season=winter mood=grumble hours=11-22
+Аня: Пойдём куд+а-ниб+удь погр+еемся.
+Дима: Там все гр+еются.
+
+@ nose | street, embankment, fair, tree, stop | season=winter mood=care hours=10-23
+Оля: У теб+я нос кр+асный.
+Костя: У теб+я т+оже.
+
+@ nutcracker | street, stop, cafe, queue | season=winter days=335-10 mood=gossip hours=10-22
+Нина: Бил+еты на Щелк+унчика дост+ала?
+Вера: Дост+ала. Тр+етий +ярус, за кол+онной.
+
+@ kids-show | street, stop, yard | season=winter days=340-8 mood=home hours=9-21
+Лена: На ёлку-то бил+еты вз^+ял?
+Дима: Взял. На с+амое +утро.
+Лена: На ^+утро? Он+и же не вст+анут.
+
+@ snowflake-costume | street, stop, yard | season=winter days=340-364 mood=child kind=child hours=9-21
+Соня: Мам, а я сн+ова снеж+инка?
+Вера: А кем ты х+очешь?
+Соня: Ак+улой.
+
+@ fair-mulled | fair | season=winter mood=friendly
+Маша: Глинтв+ейн б+удешь?
+Саша: Он безалког+ольный.
+Маша: Зат+о гор+ячий.
+
+@ fair-price | fair | season=winter mood=joking
+Виктор: Ск^+олько-ск^+олько?
+Нина: +Это за два.
+Виктор: А. Ну тогд+а л+адно.
+
+@ fair-hot | fair | season=winter mood=care
+Вера: Остор+ожно, гор+ячий!
+Олег: Уж+е п+онял.
+
+@ fair-mittens | fair | season=winter mood=friendly
+Катя: Смотр+и, как+ие в+арежки!
+Аня: У теб+я же есть.
+Катя: Так+их нет.
+
+@ fair-carousel | fair | season=winter mood=child kind=child
+Миша: Мам, я ещё раз хоч+у!
+Лена: Ты уж+е тр+ижды кат+ался.
+Миша: Ну посл+едний!
+
+@ fair-gingerbread | fair | season=winter mood=child kind=child
+Соня: Пап, а +этот пр+яник м+ожно есть?
+Дима: М+ожно. Но снач+ала сфотограф+ируем.
+
+@ rink-hold | rink | season=winter mood=joking loud=raised
+Оля: Держ+и мен+я, держ+и!
+Паша: Да я сам +еле сто+ю!
+
+@ sell-mulled | fair | role=seller season=winter kind=solo loud=raised mood=work hours=12-21
+Зазывалка: Глинтв+ейн, гор+ячий глинтв+ейн! Подход+ите, гр+еемся!
+
+@ sell-pancakes | fair | role=seller season=winter kind=solo loud=raised mood=work hours=12-21
+Нина: Блин+ы, гор+ячие блин+ы! С мёдом, со смет+аной!
+
+@ sell-gingerbread | fair | role=seller season=winter kind=solo loud=raised mood=work hours=12-21
+Тамара: Пр+яники к ч+аю! Берём пр+яники!
+
+@ sell-mittens | fair | role=seller season=winter kind=solo mood=work hours=12-21
+Зинаида: Пример+яйте, пример+яйте. Шерсть, сам+а вяз+ала.
+
+@ sell-toys | fair | role=seller season=winter kind=solo mood=work hours=12-21
+Зазывала: Игр+ушки на ёлку, р+учная р+оспись! Стекл+о, не рон+яйте!
+
+@ moroz-poem | moroz | role=moroz season=winter kind=solo loud=raised mood=festive hours=11-23
+Виктор: С н+овым г+одом! А кто мне стиш+ок расск+ажет?
+
+@ moroz-photo | moroz | role=moroz season=winter kind=solo loud=raised mood=festive hours=11-23
+Маша: Подход+ите, фотограф+ируемся! Не стесн+яйтесь, д+едушка д+обрый!
+
+@ moroz-real | moroz, tree | season=winter mood=child kind=child
+Миша: Мам, а он насто+ящий?
+Лена: Кон+ечно. Вид+ал, как+ая бород+а?
+
+@ sparkler | tree, street | season=winter days=357-8 hours=17-2 mood=child kind=child
+Соня: Мам, а м+ожно ещё одн+у зажжём?
+Аня: Посл+едняя. Держ+и под+альше от к+уртки.
+
+@ wish | street, tree, embankment | season=winter days=365-365 hours=23.4-23.96 mood=soft
+Катя: Жел+ание загад^+ал?
+Костя: Загад+ал.
+Катя: Как+ое?
+Костя: Не скаж+у, а то не сб+удется.
+
+@ minutes-left | street, tree, embankment | season=winter days=365-365 hours=23.88-23.95 mood=hurry loud=raised
+Лена: Ск+олько ост+алось?
+Дима: П+ять мин+ут. Шамп+анское у ког+о?
+Лена: У теб+я!
+
+@ new-year-girls | street, tree, embankment, fair | season=winter days=1-1 hours=0-4 loud=shout mood=festive
+Маша: С н+овым г+одом, дев+чонки!
+Оля: Ур+а-а! С н+овым г+одом!
+
+@ new-year-men | street, tree, embankment | season=winter days=1-1 hours=0-4 loud=shout mood=festive
+Гоша: Реб+ята, с н+овым г+одом!
+Паша: С н+овым сч+астьем! Обн+имемся!
+
+@ salute-look | salute | mood=delight loud=raised hours=18-4
+Аня: Ой, смотр+и, смотр+и, начал+ось!
+Саша: В+ижу, в+ижу.
+
+@ salute-gold | salute | mood=delight loud=raised hours=18-4
+Лена: Ух ты! А +эта как расс+ыпалась!
+Катя: Золот+ая — с+амая крас+ивая.
+
+@ salute-bang | salute | mood=child kind=child loud=raised hours=18-4
+Соня: Пап, а почем+у б+ахает п+озже?
+Дима: Свет быстр+ее зв+ука.
+
+# ---------------------------------------------------------------- two women, two men
+@ haircut | street, cafe, stop, park | mood=friendly hours=9-22
+Оля: Ты подстр+иглась?
+Катя: М+есяц наз+ад.
+Оля: Ой. Теб+е идёт.
+
+@ diet | street, cafe, queue | mood=joking hours=10-21
+Вера: Я с понед+ельника на ди+ете.
+Нина: А +это что?
+Вера: Так сег+одня четв+ерг.
+
+@ sweater | street, park, stop, cafe | mood=joking
+Маша: Я теб+е к+офту верн+у.
+Аня: Как+ую к+офту?
+Маша: Зн+ачит, не верн+у.
+
+@ neighbour-drill | street, yard, stop, queue | mood=grumble hours=9-21
+Нина: Сос+ед оп+ять сверл+ит.
+Вера: В выходн^+ые?
+Нина: В семь утр+а!
+
+@ book-cried | street, cafe, park, stop | mood=friendly
+Лена: Дочит+ала? Ну как?
+Аня: Всю ночь пл+акала.
+Лена: Всё, дай мне.
+
+@ mum-soup | street, stop, cafe | mood=joking
+Катя: М+ама звон+ила.
+Оля: И что?
+Катя: Спр+ашивала, ем ли я суп.
+
+@ half-croissant | cafe, queue, street | mood=friendly hours=8-20
+Аня: Теб+е с+ырник +или круасс+ан?
+Маша: Дав+ай попол+ам.
+Аня: +Это знач+ит, об+а.
+
+@ ficus | street, yard, stop | mood=gossip hours=9-21
+Вера: У мен+я ф+икус зацвёл.
+Лена: А он+и р^+азве цвет+ут?
+Вера: Вот и я удив+илась.
+
+@ football | street, stop, yard, cafe | mood=grumble hours=9-23
+Олег: Вчер+а смотр^+ел?
+Виктор: Л+учше бы не смотр+ел.
+
+@ car-start | street, yard | season=winter mood=home hours=7-20
+Дима: Завел+ась?
+Олег: С п+ятого р+аза.
+Дима: Кл+ассика.
+
+@ gym | street, stop, park | mood=joking
+Костя: З+автра в зал идём?
+Паша: З+автра т+очно.
+Костя: Ты вчер+а так же говор+ил.
+
+@ new-boss | street, cafe, stop | mood=gossip hours=11-22
+Виктор: Ну, как н+овый нач+альник?
+Дима: Как ст+арый. Т+олько мол+оже.
+
+@ lend | street, yard, park | mood=joking hours=9-23
+Гоша: Займ+и до п+ятницы.
+Саша: Ты пр+ошлую п+ятницу п+омнишь?
+Гоша: Нет.
+Саша: А я п+омню.
+
+@ charger | street, stop, cafe, transit | mood=hurry
+Паша: Ты зар+ядку взял?
+Костя: Я д+умал, ты.
+
+@ fence | street, yard, stop, queue | season=spring,summer,autumn mood=home hours=9-21
+Олег: Кр+ышу на д+аче дод+елал?
+Виктор: Дод+елал. Теп+ерь заб+ор.
+
+@ fishing | embankment, street | mood=calm hours=7-20
+Степан: Клюёт?
+Николай: Вчер+а клев+ало.
+Степан: Всегд+а вчер+а.

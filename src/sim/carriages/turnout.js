@@ -57,7 +57,7 @@ export class Turnout {
     this._prevV = 0;
     this._t = spec.seed * 50;
     /** Visible state. */
-    this.state = { hood: false, passengers: 0, driver: true, rug: false, lamps: 0 };
+    this.state = { hood: false, passengers: 0, driver: true, rug: false, lamps: 0, bodies: true };
   }
 
   /** Middle of horse h (world x, z) for the current front unit. */

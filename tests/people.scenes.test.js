@@ -327,10 +327,10 @@ describe('the things people bring', () => {
         expect(l).toBeLessThan(1.02);
       }
       // one copy of a thing is cheap: there may be a hundred chairs in view
-      expect(m.triangles, kind).toBeLessThan(kind === GEAR.MUSIC || kind === GEAR.STALL || kind === GEAR.SMALL || kind === GEAR.TERRACE ? 2600 : 900);
+      expect(m.triangles, kind).toBeLessThan(kind === GEAR.MUSIC || kind === GEAR.STALL || kind === GEAR.SMALL || kind === GEAR.TERRACE || kind === GEAR.FEAST ? 2600 : 900);
       total += m.triangles;
     }
-    expect(total).toBeLessThan(12000);
+    expect(total).toBeLessThan(13200);
     // the same builder runs in the worker task and by kind
     expect(gearTask()[GEAR.BIKE].triangles).toBe(all[GEAR.BIKE].triangles);
     expect(buildGear(GEAR.DOG).triangles).toBe(all[GEAR.DOG].triangles);
@@ -360,7 +360,7 @@ describe('the things people bring', () => {
     for (const [kind, m] of Object.entries(all)) {
       let hot = 0;
       for (let i = 0; i < m.color.length; i++) if (m.color[i] > 1.0001) hot++;
-      if (kind === GEAR.FIRE || kind === GEAR.TERRACE) expect(hot).toBeGreaterThan(20);
+      if (kind === GEAR.FIRE || kind === GEAR.TERRACE || kind === GEAR.FEAST) expect(hot).toBeGreaterThan(20);
       else expect(hot, kind).toBe(0);
     }
     // the balls swing beside the body, clear of it and of the ground

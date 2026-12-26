@@ -525,8 +525,8 @@ face unless stated).
 **Hanging baskets**: on `L1`, `L2` and tier-A `L12` posts a ring bracket at 3.0–3.3 m carries one or two round
 baskets 0.6 across overflowing with petunias (magenta, purple, white) from late May to September [V:P9][V:P14].
 
-**Festive light**: from 1 December to 15 January (life.md §10.3) tier A streets get garlands across the street
-on the span wires every 30 m (warm-white nets and stars) [E]; on 9 May and 27 May flags in the brackets on the
+**Festive light**: from 1 December to 15 January tier A streets get garlands across the street on the span wires every
+30 m [E]; Nevsky, Liteyny, Vladimirsky, the squares and the fair have figures of their own (life.md §10.6); on 9 May and 27 May flags in the brackets on the
 posts.
 
 ### 6.4 Light

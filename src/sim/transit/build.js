@@ -25,7 +25,7 @@ import { MODELS, SECTION_TYPES, MAT, PART, PART_COUNT, WIRE } from './catalog.js
 import { roundedBox } from '../vehicles/shapes.js';
 
 /** Texels (vec4) of shader parameters per section type. */
-export const PARAM_TEXELS = 11;
+export const PARAM_TEXELS = 12;
 
 /** Levels of detail of the sections. */
 export const SECTION_LODS = Object.freeze([
@@ -307,6 +307,9 @@ export function sectionParams(m, si) {
   const cabEnd = g.cab ? g.z0 + Math.max(1.3, g.rf + 0.9) : g.z0 + 0.12;
   set(9, g.cab ? g.z0 + 1.0 : g.z0 + 0.45, cabEnd, g.z1 - 0.12, s.pole !== undefined ? s.pole + g.z0 : 99);
   // wheel radius; z of the rear window end of the interior; does the section end in a rear window; mode bits
+  // the axles of a low floor: the seats over them stand on a podium (interior.js)
+  const ax = (k) => (m.mode !== 'tram' && g.axles[k] !== undefined ? g.axles[k] : 99);
+  set(11, ax(0), ax(1), ax(2), ax(3));
   set(10, m.rw || 0.47, g.rearEnd ? g.z1 - 0.12 : g.z1 + 1, m.retro ? 1 : 0, m.floor > 0.5 ? 1 : 0);
   return out;
 }

@@ -108,6 +108,10 @@ export const SQUARE_LIGHTS = [
   { e: -376, n: -827, h: 12, R: 42, I: 150 },
   { e: -386, n: -803, h: 12, R: 42, I: 120 },
   { e: -402, n: -786, h: 12, R: 42, I: 120 },
+  // Palace Square: its posts stand along the edges, 60-130 m from the middle, and the light of the washed walls (landmark/frontLight.js)
+  // reaches 40 m, so the setts were 67 : 1 under the palace, where photographs have 3.3-18 : 1 (life.md 10.3). What the palace, the
+  // General Staff and the beams on the column throw over the whole square is drawn as high, wide sources with no pool of their own [E]
+  ...[[-120, -30], [-75, 15], [-70, -60], [-30, 50], [-15, -60], [40, -55], [42, 15], [25, 80], [90, -20], [90, 45]].map(([e, n]) => ({ e, n, h: 38, R: 100, I: 470 })),
 ];
 
 /** The entry of `HISTORIC_POSTS` for a street lamp at planar `(e, n)` that belongs to the street `name`. */
@@ -1176,7 +1180,7 @@ class Placer {
         const isDoor = op.type === 'door';
         const isArch = op.type === 'arch';
         if (!isDoor && !isArch) continue;
-        if (hashFloat('lamps-flood', w.id, op.u0) > (isDoor ? 0.45 : 0.8)) continue;
+        if (isDoor && hashFloat('lamps-flood', w.id, op.u0) > 0.45) continue; // (the lamp over an arch shows the way out: always)
         const h = Math.min(op.y1 + 0.35, w.top - 0.3);
         if (h < 2.2) continue;
         const u = (op.u0 + op.u1) / 2;
@@ -1185,7 +1189,7 @@ class Placer {
         const y = w.a[1] + w.dir[1] * u;
         if (!this.inTile(x, y)) continue;
         const seed = hashFloat('lamps-flood-f', w.id, u);
-        const flags = (seed < 0.04 ? FLAG.DEAD : seed > 0.97 ? FLAG.FLICKER : 0) + seed * 0.99;
+        const flags = (seed < 0.04 && isDoor ? FLAG.DEAD : seed > 0.97 ? FLAG.FLICKER : 0) + seed * 0.99;
         const dep = typeof w.depthAt === 'function' ? w.depthAt(u) || 0 : 0;
         const yaw = Math.atan2(w.normal[0], w.normal[1]);
         this.addLamp(TYPE.FLOOD, x + w.normal[0] * (dep + 0.01), y + w.normal[1] * (dep + 0.01), h, yaw, hashFloat('lamps-flood-c', w.bid) < 0.75 ? LIGHT.NEUTRAL : LIGHT.WARM, this._onOf(key), flags);

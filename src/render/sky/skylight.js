@@ -30,6 +30,25 @@ const EASE = 0.8;
 export const FLOOR = 0.52;
 export const FLOOR_NIGHT = 0.7;
 const WARM = [1.09, 0.995, 0.86];
+/**
+ * The light of a yard after dark. Where little sky is seen the houses stand close, and what lights the ground and the walls
+ * there is not the sky but their windows: `stairs` (the stair windows and the lamps over the doors, all night) and
+ * `flats` times the lit share of the windows (`env.windowLight`), radiance in the units of `env.ambientSky`, added to it
+ * where the houses stand close all round (patches.js `uVwSkyYard`). [E], tuned so that the unlit wall beside a lit window reads as life.md 10.3 has
+ * it (panes 3-6 times as light; walls 55-80 of 255, asphalt 30-45); a yard was 40 : 1, a hole behind the lit street.
+ */
+export const YARD = Object.freeze({ stairs: 0.022, flats: 0.15 });
+/** Its colour, luminance 1: mostly warm white lamps, some cold ones (life.md 10.5). */
+const WINDOWS = [1.24, 0.965, 0.64];
+
+/**
+ * How light it gets in a yard, as radiance (pure). @param {number} windowLight share of lit windows 0..0.7
+ * @param {number} adapt 0..1 how far the eye has got used to the dark (atmosphere.js `lampAdapt`: 0.25 by day,
+ * when the windows add nothing)
+ */
+export function yardLight(windowLight, adapt) {
+  return clamp01(((adapt || 0) - 0.25) / 0.75) * (YARD.stairs + YARD.flats * Math.max(0, windowLight || 0));
+}
 /** Rasters started per frame. */
 const PER_FRAME = 2;
 /** Solids that are houses, by their id in the store: tiles and landmarks, not benches, fences and bridges. */
@@ -107,7 +126,14 @@ export class SkyLight {
     const s = clamp01(sunny);
     const env = this.ctx.env;
     const floor = FLOOR + (FLOOR_NIGHT - FLOOR) * clamp01((env && env.night) || 0);
-    for (let k = 0; k < 3; k++) c[k] = floor * (1 + (WARM[k] - 1) * s);
+    const yard = env ? yardLight(env.windowLight, env.lampAdapt) : 0;
+    const sky = env && env.ambientSky ? env.ambientSky : null;
+    const add = skyUniforms.uVwSkyYard.value;
+    for (let k = 0; k < 3; k++) {
+      c[k] = floor * (1 + (WARM[k] - 1) * s);
+      // the shader multiplies the light of the sky by this: what the windows add is reckoned in shares of it
+      add[k] = yard > 0 && sky ? (yard * WINDOWS[k]) / Math.max(k ? (k > 1 ? sky.b : sky.g) : sky.r, 0.004) : 0;
+    }
   }
 
   /** Keep a height map of every set of houses within reach of the window. */

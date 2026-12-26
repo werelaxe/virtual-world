@@ -154,7 +154,8 @@ export function buildInterior(mi, si) {
   const z1 = L / 2 - (s.rear === 'rear' ? 0.25 : 0.02);
   const xi = m.hw - 0.07;
   const fl = m.floor;
-  const ceil = m.H - 0.3;
+  // (a tram with a high floor has a thin roof: one stands upright in it)
+  const ceil = Math.max(m.H - 0.3, Math.min(m.H - 0.05, fl + 2.04));
   const wb = m.winB;
   const wt = m.winT;
   const doors = g.doors;
@@ -298,6 +299,31 @@ export function buildInterior(mi, si) {
     T.quad([-xi, wt, z1], [xi, wt, z1], [xi, ceil, z1], [-xi, ceil, z1], C.wall, [0, 0, -1]);
   }
   return { body: T.done(), leaves: leaves.done() };
+}
+
+/**
+ * The places to sit in a section, as `buildInterior` puts its seats: `{ x, y, z }`, y the floor under the seat (the podium
+ * over a wheel), z the middle of the cushion.
+ */
+export function seatsOf(mi, si) {
+  const m = MODELS[mi];
+  const s = m.sections[si];
+  const g = sectionGeom(m, si);
+  const cab = s.front === 'cab';
+  const z0 = -s.L / 2 + (cab ? 0.3 : 0.02);
+  const z1 = s.L / 2 - (s.rear === 'rear' ? 0.25 : 0.02);
+  const xi = m.hw - 0.07;
+  const inDoor = (z) => g.doors.some(([a, b]) => z > a - 0.05 && z < b + 0.05);
+  const onArch = (z) => m.mode !== 'tram' && g.axles.some((a) => z > a - 0.72 && z < a + 0.72);
+  const out = [];
+  for (const sx of [-1, 1]) {
+    for (let z = z0 + (cab ? 1.2 : 0.3); z + 0.5 < z1; z += 0.78) {
+      if ((sx > 0 && (inDoor(z) || inDoor(z + 0.5))) || (sx < 0 && cab && z < z0 + 1.5)) continue;
+      const y = m.floor + (onArch(z + 0.2) ? 0.42 : 0);
+      for (const e of [0.27, 0.69]) out.push({ x: sx * (xi - e), y, z: z + 0.25 });
+    }
+  }
+  return out;
 }
 
 /**

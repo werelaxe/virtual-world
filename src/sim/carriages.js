@@ -41,6 +41,8 @@ import { HorseBatch, VehicleBatch, VP, VPOSE } from './carriages/render.js';
 import { POSE } from './carriages/gait.js';
 import { Turnout } from './carriages/turnout.js';
 import { pickTurnout } from './carriages/catalog.js';
+import { drawCrew, horseBreath } from './carriages/crew.js';
+import { ABOARD_MID, aboardReady, airTemperature, crewsOf } from './people/aboard.js';
 import { CarriageSim, STATE, RIDE, NOSE, isWinter } from './carriages/sim.js';
 import { GRAND_ROUTE } from './carriages/routes.js';
 
@@ -292,6 +294,7 @@ export default {
       unclaim: null,
       wheelLoops: [],
       lampSources: [],
+      crews: [],
       ground: (x, z, y) => {
         if (!G) return 0;
         const h = G.heightAt(x, z, y);
@@ -414,6 +417,24 @@ export default {
       },
     };
     ctx.world.carriages = api;
+    // the coachmen and the passengers, drawn with the crowd (people/aboard.js)
+    const crew = {
+      get count() {
+        return s.crews.length * 3;
+      },
+      draw(R, eye) {
+        const T = airTemperature(ctx);
+        for (const t of s.crews) drawCrew(t, R, eye, T);
+      },
+      breath(B) {
+        for (const t of s.crews) horseBreath(t, B);
+      },
+    };
+    crewsOf(ctx).push(crew);
+    s.off.push(() => {
+      const l = crewsOf(ctx);
+      if (l.includes(crew)) l.splice(l.indexOf(crew), 1);
+    });
   },
 
   update(dt, ctx) {
@@ -433,7 +454,10 @@ export default {
         stopSounds(s);
       }
     }
-    if (!enabled) return;
+    if (!enabled) {
+      s.crews.length = 0;
+      return;
+    }
     s.time += dt;
     const env = ctx.env;
     const cam = ctx.camera;
@@ -497,6 +521,9 @@ export default {
         items.push(c.t);
       }
     }
+    // (the people are figures of the crowd where one sees them close: carriages/crew.js)
+    const people = aboardReady(ctx);
+    s.crews.length = 0;
     // sort by distance (insertion: a handful)
     const dist = s.dist || (s.dist = []);
     dist.length = 0;
@@ -526,7 +553,10 @@ export default {
       const cost = t.n * hb.triangles + vb.packed.counts[t.type] / 3;
       // a crowd far off (a full stand and more passing) stays within the triangle budget
       if (!isNear && d > BUDGET_FROM && tris + cost > TRI_BUDGET) continue;
+      const folk = people && d < ABOARD_MID && isNear;
+      t.state.bodies = !folk;
       t.pack({ lamps: t.state.lamps });
+      if (folk) s.crews.push(t);
       for (let h = 0; h < t.n; h++) copy(t.hpose, h * POSE, hb.data, hb.slot(), POSE);
       const o = vb.slot(t.type);
       const row = vb.data[o + VP.ROW];

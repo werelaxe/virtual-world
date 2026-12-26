@@ -27,6 +27,8 @@ import { MODELS, MODEL_INDEX, MODE_NAMES, boardText, WIRE } from './transit/cata
 import { buildAll } from './transit/build.js';
 import { TransitBatch, PartBatch, BoardAtlas, TLIGHTS } from './transit/render.js';
 import { TransitVehicle, drawVehicle, layTrail, updatePoles } from './transit/draw.js';
+import { ABOARD_GLASS, crewsCount, drawCrews, glassRadius } from './transit/crew.js';
+import { ABOARD_MID, aboardReady, airTemperature, crewsOf } from './people/aboard.js';
 import { seedFrom, hashFloat } from '../core/rng.js';
 
 const CATEGORY = 'Общественный транспорт';
@@ -178,6 +180,31 @@ async function buildGeometry(ctx) {
     console.warn('[transit] worker build failed, building on the main thread:', err && err.message);
   }
   return { ...buildAll({ width: 1024 }), where: 'main' };
+}
+
+/**
+ * Whose people are figures of the crowd's renderer this frame (crew.js), and how far behind the glass; before the
+ * vehicles are drawn, since their windows leave those people out.
+ */
+function chooseCrews(s, list, cp) {
+  s.aboard.length = 0;
+  s.glassy.length = 0;
+  const ready = !!list && aboardReady(s.ctx);
+  for (const v of list || []) {
+    const d = Math.hypot(v.cx - cp.x, v.cy - cp.y, v.cz - cp.z) - v.radius;
+    v.folk = ready && (d < ABOARD_MID || v.inner !== null && v.inner !== undefined);
+    v.glassR = 0;
+    if (!v.folk) {
+      if (v.crewRecs) v.crewRecs = null;
+      continue;
+    }
+    if (!v.inside && !inPlanes(_planes, v.cx, v.cy, v.cz, v.radius + 2)) continue;
+    s.aboard.push(v);
+    if (!v.inner && d < Math.min(ABOARD_GLASS, s.lodNear)) s.glassy.push(v);
+  }
+  if (!s.glassy.length) return;
+  const r = glassRadius(s.glassy, cp);
+  for (const v of s.glassy) v.glassR = r;
 }
 
 /** Draw one vehicle with level of detail and culling; returns 1 if drawn. */
@@ -349,6 +376,9 @@ export default {
       parts,
       service: null,
       lineupVehicles: null,
+      // the vehicles whose people the crowd's renderer draws this frame, and those seen into through the glass
+      aboard: [],
+      glassy: [],
       drawn: 0,
       ms: 0,
       msMax: 0,
@@ -366,6 +396,18 @@ export default {
       if (Math.hypot(x - cp.x, y - cp.y, z - cp.z) - r > Math.min(450, s.drawDist)) return false;
       return inPlanes(_planes, x, y, z, r + 2);
     };
+    // the people near the eye: figures of the crowd's renderer (crew.js)
+    const crews = crewsOf(ctx);
+    const folk = {
+      get count() {
+        return s.visible && s.aboard.length ? crewsCount(s.aboard) : 0;
+      },
+      draw(R, eye) {
+        drawCrews(s.aboard, R, eye, ctx.env.uniforms.uTime.value, airTemperature(ctx));
+      },
+    };
+    crews.push(folk);
+    s.off.push(() => crews.splice(crews.indexOf(folk), 1));
     s.off.push(set.onChange('transit.shadows', (v) => (sections.levels[0].mesh.castShadow = !!v)));
 
     // the service simulation (optional: without it the system still shows line-ups)
@@ -470,10 +512,12 @@ export default {
     s.sections.begin();
     s.parts.begin();
     let drawn = 0;
+    chooseCrews(s, s.lineupVehicles, cp);
     if (s.lineupVehicles) {
       for (const v of s.lineupVehicles) drawn += drawOne(s, v, cp);
     } else if (s.service) {
       s.service.update(dt, ctx);
+      chooseCrews(s, s.service.vehicles, cp);
       for (const v of s.service.vehicles) drawn += drawOne(s, v, cp);
     }
     s.sections.end();

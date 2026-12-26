@@ -1185,13 +1185,31 @@ years old [S:LGT]. Per-object treatment [E]:
 | cafe terraces | strings of warm bulbs at 2.4 m |
 | boats | §8.1 |
 | phones | every third face in a night crowd is lit from below by a screen `#C9D8FF` |
-| New Year garlands, 1 December–15 January | nets of white and gold lamps strung across Nevsky from facade to facade every 30–40 m at 8–10 m, lit trees on squares, a 25 m tree and a market on Palace Square (market dates 13 December–23 January in 2022–23 [S:DP23]) |
-| fireworks | from the beach of the Peter and Paul Fortress at **21:00 on 27 January** (the hour given in the city administration's announcements; fact-checked, the earlier "22:00" was wrong for this date) and at 22:00 on 9 May and Navy Day [N], and after midnight on New Year: 10 min, bursts 150–250 m up, each one mirrored in the Neva and echoing between the embankments (§11.2) |
+| New Year lights, 1 December–15 January | §10.6: figures of gold rope light on the posts of Nevsky and on cables across it, stars over Liteyny, the great tree of 23–30 m on Palace Square, the Christmas fair |
+| fireworks | from the beach of the Peter and Paul Fortress at **21:00 on 27 January** (the hour given in the city administration's announcements; fact-checked, the earlier "22:00" was wrong for this date) and at 22:00 on 9 May and Navy Day [N], and after midnight on New Year: 10 min, bursts 150–250 m up, each one mirrored in the Neva and echoing between the embankments (§11.2). Built by `src/world/fireworks.js` from `src/cities/spb/salute.js`; what the sources say about each show stands under the table |
+
+**The shows** (built: `src/cities/spb/salute.js`):
+
+- **27 January**: 21:00, twelve D-44 field guns on the Great Beach under the fortress wall, thirty volleys, fireworks with
+  them [S:F250127][S:DP230128]. A volley every 20 s, which gives the ten minutes, is [E].
+- **9 May and Navy Day**: 22:00, built in the same way [N]; number of volleys and guns not looked up.
+- **New Year**: the city has had no fireworks in the centre in the nights to 2024, 2025 and 2026; the last one planned from
+  this beach, for the night to 2024, was called off [S:F231228][S:F251225]. When there were any, the first salvo came at 03:00
+  [S:KP]. The show at 00:05 in the game is **its own liberty**, asked for by the project, not a picture of these years.
+- **Shells** [E]: 125–250 mm, open 150–250 m up after 4–6 s, 100–200 m wide: peonies, chrysanthemums, rings, palms with a
+  golden stem, crossettes (every star breaks into four after a second), willows and brocades of gold that hang for 5–7 s,
+  white strobes, fans of fire from the ground. Nobody who knows a real programme has checked ours.
+- **Torches of the Rostral Columns**: 31 December 23:55 to 00:20 and 6 January 23:55 to 03:30 on the 7th [S:PB263]; the
+  days of the other holidays as in §12, their hours [E].
+
+Sources, read 2026-12-26: F250127 `fontanka.ru/2025/01/27/75036011` · DP230128 `dp.ru`, 28.01.2023 · F231228
+`fontanka.ru/2023/12/28/73070717` · F251225 `fontanka.ru/2025/12/25/76189251` · KP `kp.ru/afisha/spb/prazdniki/salyut-na-novyj-god-v-sankt-peterburge`
+(summary) · PB263 Peterburg2.ru, note 263326 of 23.12.2026.
 
 **How light things are after dark** [E, measured on 59 photographs of the city at night, ratios of light inside one
 frame, median and middle half; the display values are what the picture should read, 0–255]. The render is tuned to
 this table (`src/world/lamps/light.js`, `src/world/landmark/material.js`, `src/world/landmark/frontLight.js`,
-`src/world/water/lampColumns.js`, `src/render/post.js`):
+`src/world/water/lampColumns.js`, `src/render/sky/skylight.js` (yards), `src/render/post.js`):
 
 | relation | photographs | reads as |
 |---|---|---|
@@ -1288,6 +1306,67 @@ Rules:
   cleaner moving floor by floor until 21:00.
 - **Empty and dark**: 8–12 % of the windows of any old house never light (unoccupied flats, storerooms). Keep
   them: a fully lit facade looks like a hotel.
+
+### 10.6 The city at New Year
+
+What the winters 2023/24 to 2025/26 looked like, from the city's newspapers and their photographs (sources at the end).
+Built by `src/world/festive.js` from `src/cities/spb/festive.js`.
+
+**Calendar**
+
+| what | dates |
+|---|---|
+| lights on the streets | on by 1–2 December (2 December 2025 at 16:00 on Nevsky), taken down from 14–15 January [S:F251202][S:DP260115] |
+| great tree on Palace Square | lit 20 December 2025, 21 December 2024; stands until 14–15 January [S:DP251220][S:F241221] |
+| Christmas fair | 14 December 2024–9 January 2025; 13 December 2025–11 January 2026; 12 December 2026–10 January 2027, 12:00–21:00 [S:DP260115][S:TT26] |
+| New Year night | show on the front of the Guards Corps headquarters from 21:00 to 03:00 (2024/25) [S:F241221]; the torches of the Rostral Columns burn from 23:55 to 00:20 [S:PB263]; fireworks: §10.3 |
+
+**Who is out** [E: hours from the fair's, numbers tuned to "busy, one can still walk"; nobody counted heads]. Built by
+`src/sim/people/feast.js`: sellers, queues of 3–8 at the hot food, people with a steaming cup at the tables, groups round the
+great tree and pairs who photograph each other, children with sparklers after dark, Father Frost and Snegurochka in costumes
+of no particular troupe (20 December–8 January, 12:00–21:00, the last night till 01:30), skaters, riders of the carousel, sliders
+on the ice slide. Fullest from 16:00 to 21:00 in the last days of the year and round midnight on the 31st. In the last ten
+seconds of the year the crowd at the tree counts aloud; then the chimes of the fortress strike twelve (§11.5).
+
+**What hangs and stands where**
+
+| place | what | source |
+|---|---|---|
+| Nevsky Prospekt | 114 light compositions on the lamp posts, 21 on cables across the street, 16.5 km of garlands; steady warm gold, no running colours. On a post: a "fountain" of gold rope light that hugs the shaft, two tiers of openwork leaves, small red and gold balls at the tips, one glossy red ball of about 1 m below the lamp heads, a red cord wound round the shaft. On a cable: three hanging "palms" with a ball on top and a twisted tail, upright rods between them, nets of small warm lamps in sagging swags; above the trolleybus wires, at the second and third storey. By day a dark wire frame with balls | [S:F251202][V]; which posts and spans [E]: the 111 twin lamps from the Admiralty to Vosstaniya Square carry a figure, cables stand 30–50 m apart in groups |
+| Nevsky, Vosstaniya Square | live firs in tubs | [S:PB251], places [E] |
+| Liteyny and Vladimirsky | Christmas stars over the street (2024/25) | [S:F241210], spacing [E] |
+| Palace Square | live spruce of 30 m (28 m in another report), lower boughs 10 m across; 2024/25: 23 m. On the axis between the Column and the arch. About 14 slanting rounds of large warm-white lamps in swags, an open five-pointed star of white wire, toys in the manner of the 1950s and 60s (snowmen, nutcrackers, huts, balls, sweets, horses, flags), a low blue fence, small firs inside it, figures on podiums. The lamps burn by day too | [S:DP251220][V]; exact place, a programme of colours: not found; steady white as photographed |
+| Palace Square, the side of the Guards Corps headquarters | «Рождественская горка», an ice slide 65 m long and 8 m high, slatted timber sides with stars, stars on wires between masts, a gate of fir twigs with the name (2024/25) | [S:F241214][S:F250110] |
+| Манежная площадь | the fair's centre: brown chalets of horizontal boards under dark gables with a warm lit counter, tables to stand at, a large fir, a ceiling of strings of bulbs, a rink, a yellow gate «Рождественская ярмарка» | [S:F250109][V]; the plan [E] |
+| Малая Садовая улица | a vault of white openwork arches over the whole street every 10–15 m, joined by dense strings of lamps, chalets on both sides, a tiered fountain of light 6–7 m high | [S:F250109][V] |
+| Кленовая улица | a two-storey carousel under a red-and-white tent roof with gilded cresting | [S:F250109][V]; in the game it stands on the wide east pavement, where it blocks nobody [E] |
+| Blue Bridge, St Isaac's Square | a "winter garden": firs with red and gold balls in white tubs, white trees of light, white arches of branches, "lotus" flowers of light on round podiums | [S:F241210B][V] |
+| Alexander Garden | a twinkling sky «Млечный путь» over an alley, arches of falling stars | [S:DP260423], which alley [E] |
+| Конногвардейский бульвар | tunnels of light with the monograms of Peter I and Catherine II | [S:DP260423], length [E] |
+| Площадь Искусств | two tents of light and an LED "starry sky" | [S:DP260423], places [E] |
+| the Spit of Vasilievsky Island | «Парад планет», glowing planets | [S:DP260423], sizes and places [E] |
+| Малая Конюшенная / Большая Конюшенная | a labyrinth of light / arches and glowing balls on the trees | [S:DP260423][S:PB251] |
+| Winter Canal | arches of light over the water | [S:PB251] |
+| shop fronts | garlands of fir round the doors with red, gold and silver balls and small warm lamps (Караванная, Большая Конюшенная) | [S:F251230]; which fronts, and icicles of lamps under the belt course [E] |
+
+In all more than 700 addresses and 14 000 elements in 2025/26 [S:DP260423]. The fair of 2025/26 had 136 stalls: 57 with
+hot food, 34 with groceries, 45 with goods [S:DP260115]: glass and painted toys, wooden figures, candles, ceramics,
+mittens and scarves, gingerbread, honey, jam, pastila, tea, pancakes, sausages, pretzels, trdelník, waffles, hot chocolate
+and mulled wine without alcohol. Not found and so not built: decoration of its own for DLT, Gostiny Dvor and the Passage;
+found but not built: the 200 light firs of the Alexander Nevsky Bridge, Sennaya Square, the rink of New Holland, the
+children's train on Манежная.
+
+**How bright** [E, by eye on the photographs]: a figure on a post reads as bright as the opal globes above it; a net or a
+sky of small lamps is a dotted texture, never a white sheet; the snow and the paving under a vault are lit like under a
+street lamp, not brighter; by day the unlit strings are thin dark wire with grey glass.
+
+Sources, read 2026-12-26 (page unless noted): F251202 `fontanka.ru/2025/12/02/76151310` · F241210 and F241210B
+`fontanka.ru/2024/12/10/74862881`, `…/74863247` · F241214 `fontanka.ru/2024/12/14/74881391` · F241221
+`fontanka.ru/2024/12/21/74909603` · F250109 `fontanka.ru/2025/01/09/74967101` · F250110 Fontanka 10.01.2025 (the slide) ·
+F251230 `fontanka.ru/2025/12/30/76201800` · DP251220 `dp.ru/a/2025/12/20/na-glavnoj-jolke-peterburga` · DP260115
+`dp.ru/a/2026/01/15/rozhdestvenskaja-jarmarka-v-peterburge` · DP260423 `dp.ru/a/2026/04/23/peterburg-na-prazdnikah-pogruzilsja`
+· PB251 Peterburg2.ru, notes 207721 and 210000 (winter 2025/26) · TT26 `travelto.ru` (summary) · [V] the photographs in
+these reports, looked at, not shipped.
 
 ---
 
@@ -1467,7 +1546,7 @@ Optional states for a "date" setting; each changes populations, lights and sound
 | date | what the city looks like |
 |---|---|
 | 1–8 January | a 25 m lit tree and a market on Palace Square (the 2022–23 market ran 13 December–23 January [S:DP23]); tourist factor 0.9; fireworks after midnight on the 1st; carriages and sleighs; garlands over Nevsky |
-| 27 January | flames on the Rostral Columns, a gun salute and fireworks at the fortress at 21:00 (§10.3) |
+| 27 January | flames on the Rostral Columns, thirty volleys of twelve guns and fireworks at the fortress at 21:00 (§10.3) |
 | Easter night (April or early May) | bells from every church at midnight (§11.5) |
 | 10 April | navigation opens with the noon shot [S:DPNS][S:MOST]; trial bridge openings |
 | 9 May | parade on Palace Square in the morning: Nevsky closed to traffic and full of people; fireworks at 22:00; bridges stay down on the nights of 1–2 and 9–10 May [S:MOST] |
@@ -1476,7 +1555,7 @@ Optional states for a "date" setting; each changes populations, lights and sound
 | **one night in the last week of June: «Алые паруса»** (24–28 June in 2022–2025 [N]) | a two-masted brig under scarlet sails passes along the Neva between Trinity and Palace bridges at about 00:40 [E−] to music and fireworks; a stage on Palace Square; about a million people on the embankments [N]; bridge and lighting schedules change and rental scooters are switched off in the centre [S:LGT][S:MOST][S:KICK] |
 | the week before the last Sunday of July: Navy Day | warships anchored along the Neva (§8.5), a parade on the water, sailors everywhere, fireworks |
 | 1 September | children in white shirts with flowers, at 08:30 |
-| 1 December–15 January | New Year lights (§10.3) |
+| 1 December–15 January | New Year lights (§10.6); the fair 12 December–10 January, 12:00–21:00 |
 
 ---
 

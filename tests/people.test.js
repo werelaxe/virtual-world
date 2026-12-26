@@ -233,16 +233,22 @@ describe('clothing', () => {
     }
   });
 
-  it('ties hair back under the peaked service cap: a low bun or short hair, never loose long hair', () => {
+  it('ties hair back under the peaked service cap: a low bun or short hair, never loose long hair; an ushanka in winter', () => {
     let women = 0;
     let buns = 0;
     for (let s = 0; s < 400; s++) {
       for (const kind of [KIND.POLICE, KIND.CADET]) {
-        for (const w of [summer, winter]) {
+        for (const w of [summer, wet, winter]) {
           const out = dress(kind, w, s).out;
           const f = out[LAYOUT.FLAGS];
-          expect(f & FEAT.PEAKED).toBe(FEAT.PEAKED);
           expect(f & (FEAT.HAIR_LONG | FEAT.PONYTAIL)).toBe(0);
+          if (w === winter) {
+            // below zero the ushanka, never a summer cap over a padded jacket
+            expect(f & FEAT.FURHAT).toBe(FEAT.FURHAT);
+            expect(f & FEAT.CAP).toBe(0);
+            continue;
+          }
+          expect(f & FEAT.PEAKED).toBe(FEAT.PEAKED);
           if (out[LAYOUT.FEM] > 0.5) {
             women++;
             expect(f & (FEAT.HAIR_BUN | FEAT.HAIR_SHORT)).not.toBe(0);

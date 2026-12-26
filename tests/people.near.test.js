@@ -23,9 +23,10 @@ describe('the near figures', () => {
     const winter = FEAT.SKIRT | FEAT.BEANIE | FEAT.SCARF;
     expect(visibleTriangles(figs[0], typical)).toBeLessThan(6600);
     expect(visibleTriangles(figs[0], winter)).toBeLessThan(7000);
-    expect(figs[0].triangles).toBeLessThan(9600);
+    // (with every hat, bag and cape, of which a person wears a few: 6000 to 7200 are drawn)
+    expect(figs[0].triangles).toBeLessThan(10100);
     expect(visibleTriangles(figs[1], typical)).toBeLessThan(1300);
-    expect(figs[1].triangles).toBeLessThan(1900);
+    expect(figs[1].triangles).toBeLessThan(2200);
   });
 
   it('are whole: finite numbers, unit normals, shares of a second bone within 0..1', () => {

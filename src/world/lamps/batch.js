@@ -332,6 +332,7 @@ export class LampLevel {
 
 function lampMaterial(vu, { leaf, ...shared }) {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+  m.userData.lampBody = true;
   m.name = 'lamps';
   extendMaterial(m, {
     id: 'lamps',

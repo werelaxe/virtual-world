@@ -114,7 +114,7 @@ const SETTINGS = [
     category: 'Графика',
     type: 'bool',
     default: true,
-    presets: { low: false, medium: true, high: true, ultra: true },
+    presets: { low: true, medium: true, high: true, ultra: true }, // (without it people are black figures on a lit pavement)
   },
   {
     key: 'lamps.floods',

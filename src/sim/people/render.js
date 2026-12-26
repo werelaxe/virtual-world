@@ -203,6 +203,9 @@ vec3 pedActHand(int act, float side, float t) {
   if (act == ${ACT.LEAD}) return vec3(side * 0.25, 0.03, -0.16);
   // (the grips of a bicycle that is walked: rig.js ACT.PUSH)
   if (act == ${ACT.PUSH}) return vec3(${PUSH_X.toFixed(2)} + (side < 0.0 ? -${(BIKE.barHalf - 0.02).toFixed(3)} : ${(BIKE.barHalf - 0.06).toFixed(3)}), ${(BIKE.barY - 0.875).toFixed(3)}, ${(BIKE.barZ + 0.065).toFixed(3)});
+  // (the reins gathered over the lap, giving with the horses' heads; the rim of a steering wheel)
+  if (act == ${ACT.REINS}) return vec3(side * 0.07, 0.255 + 0.008 * sin(t * 2.3 + side), -0.3 - 0.012 * sin(t * 1.9));
+  if (act == ${ACT.WHEEL}) return vec3(side * 0.175, 0.27 + 0.02 * side * sin(t * 0.6), -0.4);
   if (act == ${ACT.BOUQUET}) return vec3(side * 0.05, 0.2, -0.2);
   // (a dove let go: rig.js ACT.DOVE)
   if (act >= ${ACT.DOVE}) {
@@ -301,8 +304,9 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
 
   // sitting
   float seat = 0.45 * mix(1.0, 0.85, child) + 0.06 * kH;
-  float sitTh = 1.48;
-  float sitKn = 1.5;
+  // (a coachman's feet stand on a board before the box, a little higher and further out than from a chair)
+  float sitTh = act == ${ACT.REINS} ? 1.56 : 1.48;
+  float sitKn = act == ${ACT.REINS} ? 1.28 : 1.5;
   hipY = mix(hipY, seat, sitW);
   float pelZ = sitW * 0.02;
   // a low seat: the hips come down to it, the feet stay out in front and the knees go up
@@ -508,7 +512,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   // sitting: hands on the lap unless the pose says otherwise
   // (the upper arm a little forward, the forearm along the thigh: the hands rest on the lap, over the knees' half)
   // (a bag held in the hand is put on the seat: render the hand on the lap too)
-  if (code == 0 || code == 13 || code == 5) a = mix(a, vec4(0.17, 0.97, -0.05, 0.1), sitW);
+  if (code == 0 || code == 13 || code == 5) a = mix(a, vec4(0.17, 0.97 + 0.16 * smoothstep(0.68, 0.73, iD.y), -0.05, 0.1), sitW); // (higher on a rug)
   // standing still: let the swinging arms hang
   // (each a little differently: a straight, stiff, identical hang reads as a row of dolls)
   float pedEb = fract(seed * 11.3);
@@ -534,7 +538,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     tgt = pelvisPos + vec3(side * (${SKEL.hipHalf} * wid + 0.05 * kH), -Lt * cos(thK) + 0.07 * kH, -Lt * sin(thK) + 0.05 * kH);
   } else if (act >= 7 && code == 15) {
     reach = true;
-    grip = act == ${ACT.PUSH};
+    grip = act == ${ACT.PUSH} || act >= ${ACT.REINS};
     tgt = pelvisPos + pedActHand(act, side, t) * kH;
   }
   float armYaw = 0.0;
@@ -629,6 +633,10 @@ function poseCode(lod, depth = false) {
   float pedAo = aInfo.w;`
   }
   int pedFlags = int(round(iD.x));
+  // the hats of model.js coachHats: HEADSCARF with another hat
+  int pedSpecial = pedFlags & ${FEAT.HEADSCARF | FEAT.TRICORN | FEAT.BEANIE | FEAT.CAP};
+  if (pedSpecial != ${FEAT.TOPHAT} && pedSpecial != ${FEAT.FURHAT} && pedSpecial != ${FEAT.FLATCAP}) pedSpecial = 0;
+  ${lod > 1 ? `if (pedSpecial != 0) pedFlags = (pedFlags & ~pedSpecial) | ${FEAT.BEANIE};` : `if (pedSpecial != 0) pedFlags &= ~${FEAT.HEADSCARF};`}
   // the peaked cap is CAP and TRICORN together (model.js pieceShown): then neither the baseball cap nor the tricorn
   bool pedPeak = (pedFlags & ${FEAT.PEAKED}) == ${FEAT.PEAKED};
   // from the third level on the headscarf and the baseball cap are a knitted hat; the peaked cap has its own far shape
@@ -642,11 +650,13 @@ function poseCode(lod, depth = false) {
   bool pedShako = !pedPeak && (pedFlags & ${FEAT.SHAKO}) == ${FEAT.SHAKO};
   if (pedMask == ${FEAT.SHAKO}) pedHidden = !pedShako;
   else if (pedShako && (pedMask == ${FEAT.BEANIE} || pedMask == ${FEAT.TRICORN})) pedHidden = true;
-  if (pedMask == ${FEAT.TRICORN} && (pedFlags & ${FEAT.WIG}) != 0) pedHidden = true;`
+  if (pedMask == ${FEAT.TRICORN} && (pedFlags & ${FEAT.WIG}) != 0) pedHidden = true;
+  if (pedMask == ${FEAT.TOPHAT} || pedMask == ${FEAT.FURHAT} || pedMask == ${FEAT.FLATCAP}) pedHidden = pedSpecial != pedMask;
+  else if (pedSpecial != 0 && pedMask != 0 && (pedMask & pedSpecial) == pedMask) pedHidden = true;`
       : ''
   }
   // a headscarf covers all the hair
-  ${lod < 3 ? `if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (int(round(iD.x)) & ${FEAT.HEADSCARF}) != 0) pedHidden = true;` : ''}
+  ${lod < 3 ? `if (pedRegion == ${REGION.HAIR} && pedMask != ${FEAT.BEARD} && (pedFlags & ${FEAT.HEADSCARF}) != 0) pedHidden = true;` : ''}
   ${near ? `// the head and the hair: a corner of the table (shapes.js); a shaven head has no hair, clear glasses no dark panes
   bool pedHead = pedBone == ${BONE.HEAD} && pedMask == 0;${depth ? `
   // (fingers are finer than the shadow map: their shadow would only be scribbles on the hand itself)
@@ -710,7 +720,7 @@ function poseCode(lod, depth = false) {
     }
   }
   // (a hat sits on the skull of the master head: as wide, high and deep as this one's)
-  if (pedBone == ${BONE.HEAD} && (pedMask == ${FEAT.BEANIE} || pedMask == ${FEAT.CAP} || pedMask == ${FEAT.PEAKED}))
+  if (pedBone == ${BONE.HEAD} && (pedMask == ${FEAT.BEANIE} || pedMask == ${FEAT.CAP} || pedMask == ${FEAT.PEAKED} || pedMask == ${FEAT.TOPHAT} || pedMask == ${FEAT.FURHAT} || pedMask == ${FEAT.FLATCAP}))
     pedP = vec3(0.0, 0.183, -0.008) + (pedP - vec3(0.0, 0.183, -0.008)) * texelFetch(uPedShape, ivec2(${SIZE_COL}, int(iG.z + 0.5)), 0).xyz;
   // (and the straps that lie on it)
   if (pedBone == ${BONE.TORSO} && (pedMask == 0 && pedRegion == ${REGION.TOP} || pedRegion == ${REGION.STRAP})) {
@@ -821,6 +831,8 @@ function poseCode(lod, depth = false) {
   }
   if (pedBone == ${BONE.HEAD} || (pedMask != 0 && pedMask != ${FEAT.COLLAR} && pedMask != ${FEAT.SKIRT})) pedInfl = 0.0;
   ${near ? `if (pedBone == ${BONE.TORSO} && pedMask == 0) pedInfl *= 1.0 - pedExt.y; // (the neck of the garment stays at the neck)
+  // (over the armhole the sleeve is no thicker than the shoulder of the trunk beside it: a step there cuts a notch into the outline)
+  if (pedMask == 0 && (pedBone == ${BONE.UARM_L} || pedBone == ${BONE.UARM_R})) pedInfl *= 1.0 - 0.58 * clamp(pedExt.x, 0.0, 1.0);
   if (pedBone == ${BONE.FARM_L} || pedBone == ${BONE.FARM_R}) pedInfl *= 0.38 + 0.62 * smoothstep(-0.225, -0.13, position.y); // (and a padded sleeve is gathered at the wrist)
   if (pedBone == ${BONE.FOOT_L} || pedBone == ${BONE.FOOT_R}) {
     // the shoe bends at the ball of the foot
@@ -906,7 +918,7 @@ function poseCode(lod, depth = false) {
     pedBody = mix(pedBody, pedLocal + pedOn, pedKs);
     pedN = normalize(mix(pedN, pedN0, pedKs));
   }
-  float pedFade = iE.z;
+  float pedFade = min(iE.z, 1.0); // (above 1: a person inside a vehicle, aboard.js CABIN)
   mat3 pedYaw = pedRy(iA.w);
   pedTransformed = iA.xyz + pedYaw * (pedBody * pedFade);
   objectNormal = pedYaw * pedN;
@@ -942,7 +954,8 @@ function poseCode(lod, depth = false) {
   }
   vPedCol = pedCol * pedAo * pedShade;
   vPedLoc = pedP;
-  vPedTag = vec4(float(pedBone), float(pedRegion), iD.w + 4.0 * pedQuilt, iE.y);
+  // (+16 for every half step above 1 of the fading channel: how a person inside a vehicle is lit, aboard.js CABIN)
+  vPedTag = vec4(float(pedBone), float(pedRegion), iD.w + 4.0 * pedQuilt + 16.0 * max(0.0, floor(iE.z * 2.0 - 1.75)), iE.y);
   vPedSkin = pedSkin;
   ${near ? `if (pedHead && !pedStrand) vPedLoc = position; // the face is painted on the master head
   // a sleeve and a trouser leg are one piece each: the lower half counts on in the frame of the upper one
@@ -957,7 +970,7 @@ function poseCode(lod, depth = false) {
   if (pedHead && !pedStrand) vPedHa.w = (pedMarks & ${MARK.SUN}) != 0 ? 1.0 : 0.0;
   if (pedBone == ${BONE.TORSO}) vPedHa.rgb = pedBag * 0.55;
   float pedTr = pedLong || pedSlot(${REGION.HIPS}) == pedSlot(${REGION.THIGH}) ? 2.0 : 0.0;
-  vPedMF = vec4(float(pedMask), float(pedFlags), (pedLong ? 1.0 : 0.0) + pedTr, float(pedMarks & 63));
+  vPedMF = vec4(float(pedMask), float(pedSpecial != 0 ? pedFlags | ${FEAT.HEADSCARF} : pedFlags), (pedLong ? 1.0 : 0.0) + pedTr, float(pedMarks & 63));
   vPedIn = vec4(pedUnpack(iF0.w), floor(iG.x / 256.0) / 15.0 + ((pedMarks & ${MARK.LIPS}) != 0 ? 2.0 : 0.0));
   // a blink every four to seven seconds
   float pedBk = fract(uTime * (0.14 + 0.1 * fract(iE.y * 3.3)) + iE.y * 19.0) / 0.018;
@@ -1022,8 +1035,9 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     int pmask = int(vPedMF.x + 0.5);
     int pflags = int(vPedMF.y + 0.5);
     float seed = vPedTag.w;
-    float quilt = step(2.0, vPedTag.z);
-    float bulk = vPedTag.z - 4.0 * quilt;
+    float bulk = mod(vPedTag.z, 16.0);
+    float quilt = step(2.0, bulk);
+    bulk -= 4.0 * quilt;
     vec3 q = vPedLoc;
     // the size of a pixel on the figure (metres): painted features never get finer than it (no flicker)
     float px = length(fwidth(q));
@@ -1032,11 +1046,27 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
     float midK = 1.0 - smoothstep(30.0, 50.0, dist);
     vec3 col = diffuseColor.rgb;
     // who is in costume (life.md 6.5): 1 "Peter I" (the tricorn), 2 a hussar (the shako), 3 a courtier in his wig
-    int costume = (pflags & ${FEAT.PEAKED}) == ${FEAT.TRICORN} ? ((pflags & ${FEAT.WIG}) != 0 ? 3 : (pflags & ${FEAT.BEANIE}) != 0 ? 2 : 1) : 0;
+    // and 4 the livery of a coachman (life.md 5.3): the tricorn without the long hair of "Peter I"
+    int costume = (pflags & ${FEAT.PEAKED | FEAT.HEADSCARF}) == ${FEAT.TRICORN} ? ((pflags & ${FEAT.WIG}) != 0 ? 3 : (pflags & ${FEAT.BEANIE}) != 0 ? 2 : (pflags & ${FEAT.HAIR_LONG}) != 0 ? 1 : 4) : 0;
     const vec3 PED_GOLD = vec3(0.62, 0.38, 0.07);
     bool cloth = pr == ${REGION.TOP} || pr == ${REGION.UARM} || pr == ${REGION.FARM} || pr == ${REGION.HIPS} || pr == ${REGION.SKIRT};
 ` + PERSON_PAINT + /* glsl */ `
 #if PED_DETAIL > 1
+    if (pmask == ${FEAT.TOPHAT} && pr == ${REGION.HAT}) {
+      // silk plush with a ribbon round the foot of the crown
+      float hy = q.y - 0.18;
+      float rb = step(0.056, hy) * (1.0 - smoothstep(0.086, 0.086 + px, hy));
+      col *= mix(1.0 + 0.5 * smoothstep(0.3, 0.9, abs(sin(atan(q.x, q.z + 0.009) * 1.5))), 0.45, rb * midK);
+    }
+    if (costume == 4 && pmask == ${FEAT.TRICORN}) col = mix(col, PED_GOLD, (1.0 - smoothstep(0.006, 0.006 + px, abs(q.y - 0.2935))) * step(0.13, length(q.xz)) * midK); // (a gold lace round the brims)
+    if (pmask == ${FEAT.FURHAT}) {
+      // tufts of fur: a cell pattern drawn out along the hair
+      float fa = atan(q.x, q.z + 0.0085) * 3.0;
+      vec3 fq = vec3(fa * 9.0, q.y * 105.0, length(q.xz) * 130.0);
+      float bend = sin(fa * 2.0 + q.y * 60.0) + 0.6 * sin(fa * 5.0 - q.y * 43.0);
+      float tuft = 0.55 * sin(fq.x + 1.9 * bend) * sin(fq.y + 2.3 * bend) + 0.45 * sin(fq.x * 3.7 + fq.y * 0.6 + fq.z + 2.6 * bend) * sin(fq.y * 0.7 + 1.1 * bend);
+      col *= mix(1.0, 1.0 + 0.5 * tuft, nearK);
+    }
     if (costume > 0 && costume < 3 && pb == ${BONE.HEAD} && pr == ${REGION.SKIN} && q.z < -0.05) {
       // the moustache of "Peter I" and of the hussar, turned up at the ends
       float mx = abs(q.x) / 0.028;
@@ -1098,6 +1128,10 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
         if (costume > 0) {
           float cuffK = (1.0 - smoothstep(-0.142, -0.138, fy)) * sleeve;
           if (costume == 1) col = mix(col, vec3(0.366, 0.016, 0.025), cuffK);
+          else if (costume == 4) {
+            col = mix(col, vPedInner * 0.85, cuffK);
+            col = mix(col, PED_GOLD, (1.0 - smoothstep(0.006, 0.006 + px, abs(fy + 0.146))) * sleeve * midK);
+          }
           else if (costume == 2) {
             col = mix(col, vec3(0.018, 0.045, 0.16), cuffK);
             col = mix(col, PED_GOLD, (1.0 - smoothstep(0.004, 0.004 + px, abs(fy + 0.13 + 0.5 * abs(q.x)))) * sleeve * midK);
@@ -1138,7 +1172,9 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
           float yy = tail ? q.y : q.y + 0.4;
           vec2 bt = vec2(ax - (tail ? 0.02 : edge + 0.02), (fract(yy / 0.052) - 0.5) * 0.052);
           float btn = 1.0 - smoothstep(0.008, 0.008 + px, length(bt));
-          if (costume == 1) gold = max(tail && q.y < -0.16 ? 0.0 : btn, 1.0 - smoothstep(0.003, 0.003 + px, abs(ax - (tail ? 0.003 : edge + 0.004))));
+          // (a livery: a broad braid down the front edges and flat bars from the buttons)
+          if (costume == 4) gold = max(1.0 - smoothstep(0.007, 0.007 + px, abs(ax - (tail ? 0.008 : edge + 0.008))), tail ? 0.0 : (1.0 - smoothstep(0.004, 0.004 + px, abs(bt.y))) * step(edge, ax) * (1.0 - smoothstep(edge + 0.055, edge + 0.055 + px, ax)));
+          else if (costume == 1) gold = max(tail && q.y < -0.16 ? 0.0 : btn, 1.0 - smoothstep(0.003, 0.003 + px, abs(ax - (tail ? 0.003 : edge + 0.004))));
           else {
             float w = (tail ? ax : ax - edge) / 0.036;
             float leaf = 0.5 + 0.5 * sin(q.y * 190.0) * sin(ax * 260.0 + q.y * 95.0);
@@ -1187,6 +1223,25 @@ const FIGURE_FRAG_BUMP = /* glsl */ `
 #endif
 `;
 
+/**
+ * People inside a vehicle (aboard.js CABIN): behind its glass the colours come through the tint, with the lamps of the
+ * saloon on them and the pale sky on the pane; with the watcher inside only the lamps are added. The factors are those of
+ * the painted passengers farther off (transit/render.js ttGlass).
+ */
+const FIGURE_FRAG_CABIN = /* glsl */ `
+#if PED_DETAIL > 0
+  {
+    float pedCab = floor(vPedTag.z / 16.0 + 0.01);
+    if (pedCab > 0.5) {
+      float pedLit = step(0.5, mod(pedCab, 2.0));
+      float pedTop = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); // (the lamps are in the ceiling)
+      vec3 pedLamp = pedLit * (0.74 + 0.34 * pedTop) * vec3(1.0, 0.92, 0.78) * diffuseColor.rgb;
+      outgoingLight = pedCab > 3.5 ? outgoingLight * 0.36 + pedLamp * 0.27 + uSkyHorizon * 0.022 * (1.0 - uNight) : outgoingLight + pedLamp * 0.3;
+    }
+  }
+#endif
+`;
+
 function figureExtension(lod, uniforms) {
   const near = lod < 2;
   return {
@@ -1198,9 +1253,9 @@ function figureExtension(lod, uniforms) {
       beginnormal_vertex: { replace: poseCode(lod) },
       begin_vertex: { replace: 'vec3 transformed = pedTransformed;' },
     },
-    fragmentHeader: VARYINGS(near) + (near ? FIGURE_FRAG_HEADER + PERSON_FRAG_HEADER : ''),
+    fragmentHeader: VARYINGS(near) + (near ? 'uniform vec3 uSkyHorizon;\nuniform float uNight;\n' + FIGURE_FRAG_HEADER + PERSON_FRAG_HEADER : ''),
     fragment: near
-      ? { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP, lights_fragment_end: FIGURE_FRAG_SKIN + PERSON_GLOSS }
+      ? { color_fragment: FIGURE_FRAG_DETAIL, normal_fragment_maps: FIGURE_FRAG_BUMP, lights_fragment_end: FIGURE_FRAG_SKIN + PERSON_GLOSS, opaque_fragment: { before: FIGURE_FRAG_CABIN } }
       : { color_fragment: FIGURE_FRAG_FAR },
   };
 }
@@ -1279,6 +1334,7 @@ class FigureLod {
     this.data = data;
     this.count = 0;
     const mat = new MeshLambertMaterial({ color: 0xffffff });
+    mat.userData.lampBody = true; // the street lamps light what stands upright (lamps/light.js)
     extendMaterial(mat, figureExtension(lod, uniforms));
     this.material = mat;
     const mesh = new Mesh(geometry, mat);
@@ -1357,6 +1413,7 @@ class Umbrellas {
     this.triangles = this.fig.triangles;
     this._make(capacity);
     const mat = new MeshLambertMaterial({ color: 0xffffff, side: DoubleSide });
+    mat.userData.lampBody = true; // the street lamps light what stands upright (lamps/light.js)
     extendMaterial(mat, {
       id: 'vw-people-umbrella',
       uniforms,
@@ -1511,7 +1568,7 @@ export class PeopleRenderer {
   constructor(scene, uniforms, capacity = 256) {
     const flat = new DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1);
     flat.needsUpdate = true;
-    const u = { uTime: uniforms.uTime, uPedShape: { value: flat }, uPedCloth: { value: flat } };
+    const u = { uTime: uniforms.uTime, uPedShape: { value: flat }, uPedCloth: { value: flat }, uSkyHorizon: uniforms.uSkyHorizon || { value: [0.6, 0.65, 0.7] }, uNight: uniforms.uNight || { value: 0 } };
     this.uniforms = u;
     /** @type {FigureLod[]} */
     this.lods = [0, 1, 2, 3].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));

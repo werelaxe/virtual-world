@@ -9,8 +9,9 @@ import { TLIGHTS } from './render.js';
 import { DoorPerson } from './draw.js';
 import { MODE_NAMES, boardText, destinationOf, WIRE } from './catalog.js';
 import { sectionToWorld } from './trail.js';
-import { buildInteriors } from './interior.js';
+import { buildInteriors, seatsOf } from './interior.js';
 import { seedFrom, hashFloat, mulberry32 } from '../../core/rng.js';
+import { extendMaterial } from '../../core/shader.js';
 
 const _w = new Float64Array(3);
 const _w2 = new Float64Array(3);
@@ -259,26 +260,32 @@ export class Service {
     this._buildInterior(v);
     // people inside, standing and sitting
     const rnd = mulberry32((v.key >>> 0) + 17);
-    const n = Math.round(4 + v.load * 6 * m.sections.length);
     v.inner = [];
-    for (let i = 0; i < n; i++) {
+    const add = (si, x, y, z, seated, turn) => {
       const p = new DoorPerson();
-      const si = Math.floor(rnd() * m.sections.length);
-      const s = m.sections[si];
       p.si = si;
-      const seated = rnd() < 0.55;
-      p.lx = seated ? (rnd() < 0.5 ? -1 : 1) * (m.hw - 0.5) : (rnd() - 0.5) * 0.8;
-      p.lz = (rnd() - 0.5) * (s.L - 2);
-      p.ly = m.floor + (seated ? -0.42 : 0);
-      p.turn = seated ? 0 : (rnd() - 0.5) * 3;
+      p.seated = seated;
+      p.lx = x;
+      p.ly = y - (seated ? 0.42 : 0);
+      p.lz = z;
+      p.turn = turn;
       p.seed = rnd();
-      p.stride = 0;
-      p.phase = 0;
+      p.take = rnd(); // (taken when the vehicle is as full as that: crew.js)
       p.active = true;
-      // nobody on the player's spot
-      if (si === _door.section && Math.abs(p.lz - _door.dz) < 1.2 && p.lx > 0) p.active = false;
       v.inner.push(p);
+    };
+    for (let si = 0; si < m.sections.length; si++) {
+      const s = m.sections[si];
+      for (const e of seatsOf(v.mi, si)) add(si, e.x, e.y, e.z, true, 0);
+      // who stands: at the poles of the aisle, more of them the fuller it is
+      const z0 = -s.L / 2 + (s.front === 'cab' ? 0.3 : 0.02) + 1.3;
+      for (let z = z0; z < s.L / 2 - 0.8; z += 2 * m.pillar) {
+        for (const x of [-0.24, 0.24]) {
+          if (rnd() < 0.5) add(si, x, m.floor, z + (x > 0 ? 0.16 : -0.16), false, (x > 0 ? -1 : 1) * (0.6 + 1.6 * rnd()));
+        }
+      }
     }
+    for (const p of v.inner) if (!p.seated) p.take = 0.45 + 0.55 * p.take;
     this._asked = false;
     this._toast(`Вы едете: ${MODE_NAMES[m.mode].short.toLowerCase()} № ${v.route.ref} → ${sentence(boardText(destinationOf(v.route)))} E — выйти на остановке`, 5000);
     return true;
@@ -360,6 +367,14 @@ export class Service {
     if (this.riding !== v || !data) return;
     if (!this._mat) {
       this._mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 });
+      // the lamps in the ceiling light the saloon as they light the people in it (people/render.js, CABIN)
+      this._saloon = { value: 0 };
+      extendMaterial(this._mat, {
+        id: 'transit-saloon',
+        uniforms: { uSaloon: this._saloon },
+        fragmentHeader: 'uniform float uSaloon;',
+        fragment: { emissivemap_fragment: 'totalEmissiveRadiance += vColor.rgb * uSaloon * vec3(1.0, 0.92, 0.78) * (0.74 + 0.34 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));' },
+      });
       // the light strips, the route display and the validator screens glow in their own colours
       this._lampMat = new MeshBasicMaterial({ color: new Color(1, 1, 1), vertexColors: true });
     }
@@ -410,6 +425,7 @@ export class Service {
     if (typeof pl.syncCamera === 'function') pl.syncCamera();
     const night = this.ctx.env ? this.ctx.env.night || 0 : 0;
     if (this._lampMat) this._lampMat.color.setScalar(0.55 + 0.6 * Math.min(1, night * 2));
+    if (this._saloon) this._saloon.value = v.lights & 16 ? 0.3 : 0;
     for (const g of this.interior) if (g.leaves) g.leaves.visible = v.door < 0.35;
     // people inside
     if (v.inner) {

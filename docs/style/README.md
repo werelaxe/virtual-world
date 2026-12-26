@@ -71,7 +71,7 @@ Sections are listed in reading order. "Own style" = the one `§3.x` of `architec
 | **Animals** | `life.md` §7.1–7.3 | `life.md` §11.3 (their voices), §11.5 (noon gun rule), §13 | water polygons, gardens, yards |
 | **Boats** | `life.md` §8.1–8.6 | `life.md` §10.4, §9.10; `street.md` §7.4 (landings); `landmarks.md` §3.22 | water polygons, `BridgePiece.rise`, `th` |
 | **Sky and weather** | `life.md` §9.1–9.10, §2.1, §2.4 | `street.md` §9.10, §11.6, §12 (wet and night variants) | `ctx.env.time`, `ctx.env.dayOfYear` |
-| **Night lighting** | `life.md` §10.1–10.5, §9.2 (note at the end) | `street.md` §6.2–6.4, §3.3, §4.2 (row "night") | `ctx.env.night`, sun altitude |
+| **Night lighting** | `life.md` §10.1–10.6, §9.2 (note at the end) | `street.md` §6.2–6.4, §3.3, §4.2 (row "night") | `ctx.env.night`, sun altitude |
 | **Audio** | `life.md` §11.1–11.5 | `life.md` §5.4, §7.1, §8.1, §13 (row "sound emitters"); `landmarks.md` §4.1 (noon gun) | — |
 | **UI information cards** | `cities/spb/landmarks-info.json`; `landmarks.md` §0, §5 | `sources.md` §1, §5.3, §5.4, §10 (what not to state as fact); `street.md` §4.3, §9.3 (local words); `life.md` §10.4 | `n`, `yr`, `ar`, `ad`, `wd` |
 
@@ -349,7 +349,7 @@ Master wall palette, `architecture.md` §5.2 (E). Weights per style: §5.3. Rule
 | Neva bridges open | per bridge, between 01:10 and 05:10; Palace Bridge 01:10–02:50 and 03:10–04:55 | S | `life.md` §10.4 |
 | noon gun | 12:00:00, Naryshkin Bastion; heard after distance ÷ 340 s | S | `life.md` §11.5 |
 | hanging baskets, planters, terraces | May to September | V, E | `street.md` §2.2, §6.3 |
-| New Year garlands | 1 December–15 January | E | `life.md` §10.3 |
+| New Year lights | 1 December–15 January; great tree lit 20 December; fair 12 December–10 January | S | `life.md` §10.6 |
 | populations: simulated within, default density setting, hard cap | pedestrians 250 m / 0.6 / 700; cars 500 m / 0.8 / 250; transit 1 000 m / 1.0 / 40; carriages 600 m / 1.0 / 8; perched birds 150 m / 0.7 / 600; boats 1 500 m / 1.0 / 60 | E | `life.md` §13 |
 | density of everything on the street | per 100 m of one side, by tier | E | `street.md` §2.2 |
 

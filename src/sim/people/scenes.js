@@ -16,7 +16,8 @@
  * - boat-trip barkers with megaphones at the corners of the Nevsky bridges, their ticket booths and A-boards;
  * - people in plush costumes at the corners of Nevsky, dove handlers on Palace Square and by Kazan Cathedral;
  * - circles of friends sitting on the grass of the Field of Mars and of New Holland;
- * - the crowd that comes to watch the bridges rise.
+ * - the crowd that comes to watch the bridges rise;
+ * - the people of the New Year fair and tree, Father Frost, the crowd at the fireworks (feast.js).
  *
  * A scene is laid out once on the real ground (free pavement only, `places.blockedAt`) and kept; every few
  * seconds `want()` asks the crowd for the figures the hour, the season and the weather call for (fixed spots
@@ -35,6 +36,7 @@ import { ZONE, weddingSeason, whiteNights } from './demand.js';
 import { sitesOf } from './sites.js';
 import { createWalkStep } from '../nav/walk.js';
 import { inSeason } from '../scooter/rules.js';
+import { Feast } from './feast.js';
 import { DRAW_SPANS, DRAW_TIMES, SEASON, drawClosed } from '../../world/bridges/schedule.js';
 
 /** `WHY` code of the crowd for a figure of a scene. */
@@ -158,7 +160,9 @@ export class Scenes {
     this.distance = 160;
     this.share = 1;
     /** Figures asked for at the last `want`, by scene. */
-    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, bark: 0, touts: 0, lawn: 0, watch: 0 };
+    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, bark: 0, touts: 0, lawn: 0, watch: 0, feast: 0 };
+    /** The New Year and the fireworks. */
+    this.feast = new Feast(this);
     /** Crowd seconds before which no megaphone calls again. */
     this._barkAt = 0;
     this.n = 0;
@@ -412,6 +416,7 @@ export class Scenes {
       k[name] = this.n - n0;
       n0 = this.n;
     };
+    scene('feast', () => this.feast.want(), 330);
     scene('music', this._music, 120);
     scene('art', this._art, 40);
     scene('stalls', this._stalls, 70);
@@ -2326,6 +2331,7 @@ export class Scenes {
   }
 
   dispose() {
+    this.feast.dispose();
     const s = this._sound;
     if (s && s.handle && typeof s.handle.stop === 'function') {
       try {

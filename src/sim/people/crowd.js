@@ -2221,6 +2221,7 @@ export class Crowd {
     this._buildGrid();
     this._simulate(dt);
     if (this.dogs) this.dogs.update(dt);
+    if (this.scenes) this.scenes.feast.move(dt);
     if (this.scenes && this._frame % 15 === 0) this.scenes.shuffle();
     if (this._frame % 30 === 0) this._despawnSurplus();
     this._sound(dt);

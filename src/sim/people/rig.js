@@ -72,6 +72,9 @@ export const ACT = {
    * (DOVE_HOLD), and up over the head (DOVE_UP). Whole numbers: the fraction of an act is the sitting weight.
    */
   DOVE: 20,
+  /** The reins of a carriage in both hands, over the lap; the wheel of a bus, the controller of a tram (beyond the doves). */
+  REINS: 62,
+  WHEEL: 63,
 };
 export const PUSH_X = 0.37;
 export const DOVE_HOLD = 12;

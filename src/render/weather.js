@@ -283,6 +283,18 @@ function buildApi() {
   const m = state.model;
   const factors = { residents: 1, tourists: 1, sitting: 1, cars: 1, carSpeed: 1, boats: 1 };
   const api = {
+    /**
+     * Lamps of another system (the New Year lights) that mirror in the wet ground and light the falling snow like the
+     * street lamps: `x, y, z` each, null takes them away.
+     * @param {string} id @param {Float32Array|null} xyz
+     */
+    setLamps(id, xyz) {
+      if (xyz && xyz.length) state.lampTiles.set(`+${id}`, xyz);
+      else if (!state.lampTiles.delete(`+${id}`)) return;
+      state.lampList.length = 0;
+      for (const arr of state.lampTiles.values()) state.lampList.push(arr);
+      state.lampTimer = 0;
+    },
     calendar: state.calendar,
     model: m,
     modes: MODES,

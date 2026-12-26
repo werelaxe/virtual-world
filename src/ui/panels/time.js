@@ -217,6 +217,10 @@ export function createTimePanel(app) {
     );
     quickDay.append(
       quick('Белые ночи', '21 июня', () => setDay(dayOfYear(5, 21))),
+      quick('Новый год', '31 декабря, 23:50: ёлка на Дворцовой, бой часов, в 00:05 — фейерверк над Невой', () => {
+        setDay(365);
+        setTime(23 + 50 / 60);
+      }),
       quick('Золотая осень', '5 октября', () => setDay(dayOfYear(9, 5))),
       quick('Зимнее солнцестояние', '21 декабря', () => setDay(dayOfYear(11, 21))),
       quick('Весна', '20 апреля', () => setDay(dayOfYear(3, 20))),
