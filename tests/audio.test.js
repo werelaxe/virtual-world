@@ -7,7 +7,8 @@ import { makeImpulse, REVERB } from '../src/audio/reverb.js';
 import { summarize, analyze as hear, cellAt, BIT, wayLevel } from '../src/audio/place.js';
 import { marksBetween, ringings, dayOfWeek, Schedule } from '../src/audio/schedule.js';
 import { activity } from '../src/audio/ambience.js';
-import { CITY_SOUNDS } from '../src/audio/places.js';
+import { cityModule, useCity } from '../src/cities/index.js';
+import SPB from '../src/cities/spb/sounds.js';
 
 /* ------------------------------------------------------------------------------- a fake WebAudio */
 
@@ -584,7 +585,7 @@ describe('schedule of the gun and the bells', () => {
     expect(saturday.some((w) => w.kind === 'trezvon' && w.start === 17.75)).toBe(true);
     const monday = ringings(5, tower);
     expect(monday.map((w) => w.kind)).toEqual(['blagovest', 'blagovest']);
-    const easter = CITY_SOUNDS.spb.easterDay;
+    const easter = SPB.easterDay;
     expect(ringings(easter - 1, tower, easter).some((w) => w.start > 23.8)).toBe(true);
     expect(ringings(10, { id: 'isaac', feasts: true }, easter)).toEqual([]);
   });
@@ -635,6 +636,65 @@ describe('schedule of the gun and the bells', () => {
   });
 });
 
+describe('the sound of another city', () => {
+  it('Moscow has no gun, no horns, no white nights, no lines of Petersburg; a city without a module is silent', async () => {
+    for (const id of ['msk', 'nowhere']) {
+      const m = await cityModule(id);
+      expect(m.whiteNights).toBe(null);
+      expect(m.sounds.gun).toBe(null);
+      expect(m.sounds.horns).toBe(null);
+      expect(m.sounds.guitar).toBe(null);
+      expect(m.sounds.voices).toBe(false);
+      expect(m.sounds.touts).toEqual([]);
+      expect(m.birds.gulls.share).toBeLessThan(0.5);
+      expect(m.birds.gulls.roofs).toBe(false);
+    }
+    expect((await cityModule('nowhere')).sounds.chimes).toBe(null);
+  });
+
+  it('the clock of the Spasskaya tower rings runs of its own bells, one for a quarter, and strikes the hours without waiting for a gun', async () => {
+    const { chimes } = (await cityModule('msk')).sounds;
+    expect(chimes.landmark).toBe('spasskaya');
+    const calls = [];
+    const s = new Schedule({ engine: { playAt: (name, pos, o) => calls.push({ name, o }) }, places: { chimes: { x: 0, y: chimes.y, z: 0, ...chimes }, towers: [] } });
+    s.update({ time: 11.7, dayOfYear: 100 }, { x: 0, y: 0, z: 0 });
+    s.update({ time: 11.76, dayOfYear: 100 }, { x: 0, y: 0, z: 0 });
+    s.update({ time: 12.001, dayOfYear: 100 }, { x: 0, y: 0, z: 0 });
+    expect(calls.map((c) => c.name)).toEqual(['chime.quarter', 'chime.hour']);
+    expect(calls[1].o.delay).toBe(0);
+    const quarter = scoreQuarter(calls[0].o);
+    expect(quarter.length).toBe(3 * chimes.tune.bells.length);
+    // downhill, and one run after another
+    for (let k = 1; k < quarter.length; k++) {
+      expect(quarter[k][0]).toBeGreaterThan(quarter[k - 1][0]);
+      if (k % 8) expect(quarter[k][2]).toBeLessThan(quarter[k - 1][2]);
+    }
+    const hour = scoreHour(calls[1].o);
+    expect(hour.filter((n) => n[1] === 'bell.hour').length).toBe(12);
+    expect(hour.every((n) => n.every((v) => typeof v === 'string' || Number.isFinite(v)))).toBe(true);
+    // over before the next quarter
+    expect(hour.at(-1)[0]).toBeLessThan(80);
+  });
+
+  it('the tables are asked of the city shown: Nevsky and the Neva in Petersburg only, a loud Tverskaya in Moscow', async () => {
+    const T = 250;
+    const water = (n) => ({ i: 0, j: 0, water: [{ n, p: [[0, 0, 25000, 0, 25000, 25000, 0, 25000]] }] });
+    const neva = (n) => (cellAt(new Map([['0_0', summarize(water(n), T)]]), T, 100, -100) & BIT.NEVA) !== 0;
+    expect(neva('Нева')).toBe(true);
+    expect(activity(23, 170).people).toBeGreaterThan(activity(23, 210).people);
+    try {
+      await useCity('msk');
+      expect(neva('Нева')).toBe(false);
+      expect(activity(23, 170).people).toBe(activity(23, 210).people);
+      expect(wayLevel({ k: 'primary', n: 'Тверская улица' })).toBeGreaterThan(75);
+      expect(wayLevel({ k: 'residential', n: 'Садовническая улица' })).toBe(55);
+    } finally {
+      await useCity('spb');
+    }
+    expect(wayLevel({ k: 'primary', n: 'Невский проспект' })).toBe(75);
+  });
+});
+
 describe('ambience activity', () => {
   it('follows the hourly table (quiet at night, busy by day)', () => {
     const night = activity(3.5, 150);
@@ -663,6 +723,7 @@ describe('dsp helpers', () => {
 describe('audio system (src/audio/audio.js)', () => {
   async function boot(AC) {
     vi.resetModules();
+    await (await import('../src/cities/index.js')).useCity('spb'); // a fresh module knows no city yet
     if (AC === undefined) vi.stubGlobal('AudioContext', undefined);
     else vi.stubGlobal('AudioContext', AC);
     const { default: system } = await import('../src/audio/audio.js');

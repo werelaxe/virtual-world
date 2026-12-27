@@ -24,6 +24,7 @@ from shapely.ops import unary_union
 from .config import TILE_SIZE, City
 from .geom import (GRID, MIN_AREA, clean, closing, encode_polygon, line_substring, polygonal, polygons, split_by_tiles,
                    thinner_than)
+from .medians import tree_strips
 from .paving import MARGIN, neighbours, strip_fill
 from .roads import RANK, SURFACES, Seg, load_network, resolve_surface
 from .store import Cache
@@ -620,6 +621,14 @@ def run(city: City, cache: Cache, log=print, workers: int | None = None) -> None
     feats.extend(strips)
     log(f"  trams: {n['filled']} gaps between carriageways filled with roadway, {n['beds']} islands crossed by a flush bed "
         f"({n['m2']:.0f} m2), {n['own']} strips of the tram's own")
+    if city.cfg.get("treeMedians"):
+        rows = tree_strips([(o["e"], o["n"]) for o in cache.load("nodes") if o["tags"].get("natural") == "tree"],
+                           list(roadway.values()), net)
+        if rows:
+            cut = shapely.union_all(np.array(rows, dtype=object))
+            roadway = {s: clean(shapely.difference(g, cut), MIN_AREA) for s, g in roadway.items()}
+            feats.extend(("grass", None, g) for g in rows)
+        log(f"  medians: {len(rows)} strips of lawn under rows of trees in the roadway ({sum(g.area for g in rows):.0f} m2)")
     if not water_cut.is_empty:
         water_final = []
         for w in water:

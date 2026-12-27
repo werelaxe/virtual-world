@@ -10,7 +10,7 @@ import { MAT_SILICATE, MAT_BRICK, MAT_SHEET, MAT_PLASTER, GLZ_SHOP, GLZ_PLASTIC 
 import { utilityKind } from '../types.js';
 import {
   SHEET_DOOR, SHEET_RIBS, SHEET_GARAGE, SHEET_SECTIONAL, SHEET_FASCIA, MARK_DANGER, MARK_STENCIL, MARK_RUST,
-  MARK_GRAFFITI, MAT_PANEL_PAINT, LIT_SHOP, LIT_STAIR,
+  MARK_GRAFFITI, MAT_PANEL_PAINT, MAT_STONE_SLAB, LIT_SHOP, LIT_STAIR,
 } from './consts.js';
 import { seeded, rgb, lin, pick } from './util.js';
 import { sheet, louvre, band, GARAGE_COLORS } from '../elements/modern.js';
@@ -35,7 +35,10 @@ export function dress(vp) {
   if (/brick/i.test(key)) vp.wallMat = MAT_BRICK;
   else if (key === 'cement') vp.wallMat = MAT_PANEL_PAINT;
   else vp.wallMat = MAT_SILICATE;
-  if (k === 'shell' || k === 'kiosk') {
+  // stands of a square whose stone the map names: a dressed wall without the doors and grilles of a switch house
+  const stands = vp.kind === 'grandstand' && !!vp.v.m;
+  if (stands) vp.wallMat = MAT_STONE_SLAB;
+  else if (k === 'shell' || k === 'kiosk') {
     vp.wallMat = MAT_SHEET;
     c.wall = k === 'kiosk' ? rgb(pick([['#e4e2dc', 0.5], ['#c9ccce', 0.3], ['#9fb3a2', 0.2]], u('kc'))) : SHELL[Math.floor(u('sc') * SHELL.length)];
   } else if (k === 'shed') {
@@ -53,7 +56,7 @@ export function dress(vp) {
   c.court = c.wall;
   c.ground = c.wall;
   vp.courtMat = vp.wallMat;
-  if (!vp.blank || OPEN_KINDS.has(vp.kind) || vp.bridge || vp.passageOnly) {
+  if (stands || !vp.blank || OPEN_KINDS.has(vp.kind) || vp.bridge || vp.passageOnly) {
     vp.util = null;
     return;
   }

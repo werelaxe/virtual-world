@@ -3,8 +3,9 @@
  * One-command bundle: installs the dependencies if needed, builds the static site and packs it into a zip that
  * can be uploaded as is to S3 or any static host (all paths are relative).
  *
- *   npm run bundle                  # -> dist-bundle/virtual-world-spb.zip (+ the unpacked folder next to it)
- *   npm run bundle -- --no-zip      # only the folder dist-bundle/virtual-world-spb/
+ *   npm run bundle                  # every city -> dist-bundle/virtual-world.zip (+ the unpacked folder next to it)
+ *   npm run bundle -- --city=spb    # that city alone (or several: --city=spb,msk) -> dist-bundle/virtual-world-spb.zip
+ *   npm run bundle -- --no-zip      # only the folder
  *   npm run bundle -- --no-install  # skip the dependency check
  *
  * Needs only Node.js (^20.19 or >= 22.12, the same as Vite) and npm. The zip is made with the system `zip`
@@ -12,15 +13,11 @@
  * `npm install`. Messages are in Russian: this is for the owner.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NAME = 'virtual-world-spb';
-const OUT_DIR = path.join(ROOT, 'dist-bundle');
-const FOLDER = path.join(OUT_DIR, NAME);
-const ZIP = path.join(OUT_DIR, NAME + '.zip');
 const WIN = process.platform === 'win32';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
@@ -50,6 +47,16 @@ function sizeOf(p) {
 }
 const mb = (n) => (n / 1048576).toFixed(1) + ' МБ';
 
+// ---- 0. Which cities: all of cities.json, or those asked for
+const ALL = JSON.parse(readFileSync(path.join(ROOT, 'public/data/cities.json'), 'utf8'));
+const wanted = typeof args.city === 'string' ? args.city.split(',').filter(Boolean) : ALL.map((c) => c.id);
+for (const id of wanted) if (!ALL.some((c) => c.id === id)) fail(`нет такого города: ${id}. Есть: ${ALL.map((c) => c.id).join(', ')}`);
+const CITIES = ALL.filter((c) => wanted.includes(c.id));
+const NAME = ['virtual-world', ...(CITIES.length < ALL.length ? CITIES.map((c) => c.id) : [])].join('-');
+const OUT_DIR = path.join(ROOT, 'dist-bundle');
+const FOLDER = path.join(OUT_DIR, NAME);
+const ZIP = path.join(OUT_DIR, NAME + '.zip');
+
 // ---- 1. Node version (the same range Vite 8 needs)
 {
   const [maj, min] = process.versions.node.split('.').map(Number);
@@ -68,7 +75,7 @@ if (!args['no-install']) {
 }
 
 // ---- 3. The address index of the map search follows the baked chunks; then the build
-run(process.execPath, [path.join(ROOT, 'scripts', 'addresses.mjs')], 'Сверяю указатель адресов с данными города…');
+for (const c of CITIES) run(process.execPath, [path.join(ROOT, 'scripts', 'addresses.mjs'), `--city=${c.id}`], `Сверяю указатель адресов с данными города (${c.name.ru})…`);
 run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], 'Собираю сайт (vite build)…');
 const DIST = path.join(ROOT, 'dist');
 if (!existsSync(path.join(DIST, 'index.html'))) fail('сборка не создала dist/index.html');
@@ -78,8 +85,10 @@ rmSync(FOLDER, { recursive: true, force: true });
 rmSync(ZIP, { force: true });
 mkdirSync(OUT_DIR, { recursive: true });
 cpSync(DIST, FOLDER, { recursive: true });
+for (const c of ALL) if (!CITIES.includes(c)) rmSync(path.join(FOLDER, 'data', c.id), { recursive: true, force: true });
+if (CITIES.length < ALL.length) writeFileSync(path.join(FOLDER, 'data/cities.json'), JSON.stringify(CITIES, null, 1) + '\n');
 const total = sizeOf(FOLDER);
-writeFileSync(path.join(FOLDER, 'README.txt'), `Виртуальный Петербург — статическая сборка.
+writeFileSync(path.join(FOLDER, 'README.txt'), `${CITIES.length === 1 && CITIES[0].id === 'spb' ? 'Виртуальный Петербург' : `Виртуальный мир: ${CITIES.map((c) => c.name.ru).join(', ')}`} — статическая сборка.
 
 Это обычный статический сайт: залейте содержимое этой папки (index.html, assets/, data/) в корень
 бакета или в любую подпапку — все пути относительные. Сервер не нужен.

@@ -47,6 +47,7 @@ import { createLeaderInfo } from './nav/occupancy.js';
 import { sitesOf } from './people/sites.js';
 import { weddingSeason } from './people/demand.js';
 import { seedFrom } from '../core/rng.js';
+import { currentRelief } from '../world/relief.js';
 
 const CATEGORY = 'Движение';
 
@@ -253,6 +254,7 @@ function setPlane(out, i, x, y, z, w) {
 
 /** Sphere against the frustum (the far plane is ignored: distances are tested separately). */
 function inPlanes(pl, x, y, z, r) {
+  y += currentRelief().lift(x, z); // where a hill puts it (0 in a flat city)
   for (let i = 0; i < 24; i += 4) {
     if (i === 16) continue;
     if (pl[i] * x + pl[i + 1] * y + pl[i + 2] * z + pl[i + 3] < -r) return false;

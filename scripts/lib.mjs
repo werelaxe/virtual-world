@@ -75,6 +75,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
   '.vwz': 'application/octet-stream',
@@ -130,6 +131,25 @@ async function startStaticServer() {
     url: `http://127.0.0.1:${port}${prefix}`,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+}
+
+/**
+ * The code a plain visit to the build loads by itself: the entry script and what it imports at once.
+ * @returns {string[]} paths as the page asks for them, `/assets/…`
+ */
+export function entryFiles() {
+  const dist = path.join(ROOT, 'dist');
+  const html = fsSync.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const out = new Set();
+  const add = (file) => {
+    if (out.has(file) || !existsSync(path.join(dist, file))) return;
+    out.add(file);
+    if (!file.endsWith('.js')) return;
+    const code = fsSync.readFileSync(path.join(dist, file), 'utf8');
+    for (const m of code.matchAll(/(?:^|[;}\n])\s*(?:import|export)(?:[\w*{}$,\s]+from)?\s*["']\.\/([^"']+)["']/g)) add(`/assets/${m[1]}`);
+  };
+  for (const m of html.matchAll(/(?:src|href)="\.?\/?(assets\/[^"]+)"/g)) add(`/${m[1]}`);
+  return [...out];
 }
 
 /**

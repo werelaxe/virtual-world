@@ -5,6 +5,7 @@
  * World space throughout: `x = east`, `z = -north`, metres. A *directed edge* is `de = edge * 2 + dir`
  * (dir 0 = a -> b). "Right" means to the right of the direction of travel.
  */
+import { theCity } from '../../cities/index.js';
 import { PARK, parkRows } from '../../world/roads/lanes.js';
 import { hash32 } from '../../core/rng.js';
 import { tidyPavements } from './pavement.js';
@@ -134,7 +135,9 @@ export function buildNav(json, opts = {}) {
   tidyPavements(streets, tram);
   const squares = buildSquares(json.squares || [], streets, scale, names);
   streets.walkComp = walkComponents(streets, squares);
-  const transit = buildRoutes(json.routes || [], streets, tram, scale, names);
+  // (a city may leave out a mode the map still knows: Moscow's trolleybuses)
+  const { modes } = theCity().transit;
+  const transit = buildRoutes((json.routes || []).filter((r) => !modes || !r || modes.includes(r.t)), streets, tram, scale, names);
   const stations = ((json.rail && json.rail.stations) || []).map((s) => ({
     name: names[s.n] || '',
     x: s.x / scale,

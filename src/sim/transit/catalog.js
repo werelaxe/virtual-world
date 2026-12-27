@@ -1,7 +1,7 @@
 /**
- * Public transport of Saint Petersburg: the vehicle models in service, their sections, doors, axles and bogies,
- * the liveries and the route boards (life.md §4.1-4.3, README rule 27). Pure data and small pure helpers; no
- * three.js, safe in workers.
+ * Public transport: the vehicle models, their sections, doors, axles and bogies, the liveries and the route boards
+ * (life.md §4.1-4.3, README rule 27). Pure data and small pure helpers; no three.js, safe in workers. Which of them a
+ * city runs, and in which colours, says its module (`transit`: src/cities/<id>/transit.js).
  *
  * A vehicle is a chain of rigid *sections* joined by bellows. Every section has two *reference points* that lie
  * on the path the front of the vehicle has driven (trail.js): for a rigid bus its two axles, for an articulated
@@ -19,6 +19,8 @@
  * const look = pickLivery(m, rng);             // { livery, c1, c2, roofWhite }
  * ```
  */
+
+import { theCity } from '../../cities/index.js';
 
 /** Material codes of the vertices (build.js) read by the shaders of render.js. */
 export const MAT = Object.freeze({
@@ -51,6 +53,9 @@ export const LIVERY = Object.freeze({
   TRAM_OLD: 5, // red up to the sills, cream window band and roof
   TRAM_OLD_B: 6, // white with a red skirt and a red stripe under the windows
   RETRO: 7, // deep green below the windows, beige band and roof, cream whisker on the front
+  RIBBON: 8, // Moscow bus: one blue all over, a white ribbon waving along the edge of the roof (docs/style-msk/life.md 4.1)
+  RIBBON_E: 9, // the same with the words of the electric bus over the windows
+  TRAM_SKIRT: 10, // Moscow tram: white, below the windows and along the foot of the front blue
 });
 
 /** Colours of life.md §4.1 (sRGB hex; the hex values there are estimates that may be tuned by eye). */
@@ -108,7 +113,6 @@ export const WIRE = Object.freeze({ height: 5.8, poleLength: 6.1, tipSpacing: 0.
  * @property {string} id
  * @property {'bus'|'trolleybus'|'tram'} mode
  * @property {string} name Russian
- * @property {number} weight fleet share within its mode (life.md §4.2 counts)
  * @property {number} hw half width
  * @property {number} H height of the body at the roof edge (without roof equipment)
  * @property {number} floor floor height at the doors
@@ -143,7 +147,6 @@ export const MODELS = Object.freeze([
   bus({
     id: 'liaz5292',
     name: 'ЛиАЗ-5292',
-    weight: 5,
     H: 2.9,
     winB: 1.02,
     winT: 2.36,
@@ -156,7 +159,6 @@ export const MODELS = Object.freeze([
   bus({
     id: 'maz203',
     name: 'МАЗ-203',
-    weight: 3,
     H: 2.95,
     winB: 1.0,
     winT: 2.4,
@@ -169,7 +171,6 @@ export const MODELS = Object.freeze([
   bus({
     id: 'liaz4292',
     name: 'ЛиАЗ-4292',
-    weight: 1.2,
     H: 2.88,
     winB: 1.02,
     winT: 2.34,
@@ -182,7 +183,6 @@ export const MODELS = Object.freeze([
   bus({
     id: 'liaz6213',
     name: 'ЛиАЗ-6213',
-    weight: 1.6,
     H: 2.9,
     winB: 1.02,
     winT: 2.36,
@@ -198,7 +198,6 @@ export const MODELS = Object.freeze([
   bus({
     id: 'ebus',
     name: 'электробус',
-    weight: 0.9,
     electric: true,
     H: 2.95,
     winB: 1.0,
@@ -212,7 +211,6 @@ export const MODELS = Object.freeze([
   trolley({
     id: 'vmz5298',
     name: 'ВМЗ-5298.01 «Авангард»',
-    weight: 2.5,
     H: 3.0,
     winB: 1.04,
     winT: 2.42,
@@ -225,7 +223,6 @@ export const MODELS = Object.freeze([
   trolley({
     id: 'trolza5265',
     name: 'Тролза-5265 «Мегаполис»',
-    weight: 1.9,
     H: 3.08,
     winB: 1.0,
     winT: 2.48,
@@ -238,7 +235,6 @@ export const MODELS = Object.freeze([
   trolley({
     id: 'bkm321',
     name: 'БКМ-321',
-    weight: 2.3,
     H: 3.02,
     winB: 1.0,
     winT: 2.44,
@@ -251,7 +247,6 @@ export const MODELS = Object.freeze([
   trolley({
     id: 'vmz6215',
     name: 'ВМЗ-6215 «Премьер»',
-    weight: 0.43,
     H: 3.0,
     winB: 1.04,
     winT: 2.42,
@@ -267,7 +262,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'vityaz',
     name: '71-931М «Витязь-М»',
-    weight: 1.15,
     H: 3.22,
     floor: 0.37,
     winB: 0.98,
@@ -286,7 +280,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'bogatyr',
     name: '71-923М «Богатырь-М»',
-    weight: 1.41,
     H: 3.3,
     floor: 0.37,
     winB: 1.0,
@@ -305,7 +298,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'nevsky',
     name: '71-932 «Невский»',
-    weight: 0.61,
     H: 3.3,
     floor: 0.37,
     winB: 1.0,
@@ -323,7 +315,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'lvs86',
     name: 'ЛВС-86',
-    weight: 1.11,
     H: 2.98,
     floor: 0.9,
     winB: 1.58,
@@ -342,7 +333,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'lm99',
     name: 'ЛМ-99',
-    weight: 0.58,
     H: 2.96,
     floor: 0.86,
     winB: 1.55,
@@ -358,7 +348,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'lm2008',
     name: 'ЛМ-2008',
-    weight: 2.15,
     H: 3.0,
     floor: 0.88,
     winB: 1.52,
@@ -374,7 +363,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'dostoevsky',
     name: '71-431Р «Достоевский»',
-    weight: 0.42,
     retro: true,
     H: 3.34,
     floor: 0.37,
@@ -395,7 +383,6 @@ export const MODELS = Object.freeze([
   tram({
     id: 'dovlatov',
     name: '71-421Р «Довлатов»',
-    weight: 0.34,
     retro: true,
     H: 3.34,
     floor: 0.37,
@@ -411,6 +398,21 @@ export const MODELS = Object.freeze([
       { L: 9.7, front: 'cab', rear: 'joint', doors: [[1.2, 2.5], [5.7, 7.0]], roof: [2.6, 6.8, 0.9, 0.34, 1], panto: true },
       { L: 9.7, front: 'joint', rear: 'rear', doors: [[2.4, 3.7], [6.4, 7.7]], roof: [1.4, 5.8, 0.9, 0.34, 1] },
     ],
+  }),
+  // one low-floor section, 16.5 x 2.5 x 3.5 (docs/style-msk/life.md 4.1; doors [E])
+  tram({
+    id: 'lvenok',
+    name: '71-911ЕМ «Львёнок»',
+    H: 3.22,
+    floor: 0.37,
+    winB: 1.0,
+    winT: 2.45,
+    led: 'amber',
+    frontRef: 4.1,
+    rearRef: 4.1,
+    nose: { r: 0.7, rake: 0.55, ws: 0.98, board: [2.62, 2.92, 0.78], lamp: [0.78, 0.08, 0.58, 1.02], round: 0 },
+    tailR: 0.65,
+    sections: [{ L: 16.5, front: 'cab', rear: 'rear', doors: [[1.2, 1.95], [4.7, 6.0], [10.2, 11.5], [14.3, 15.05]], roof: [2.4, 6.4, 0.9, 0.34, 0, 9.8, 14.0, 0.9, 0.34, 0], panto: true }],
   }),
 ]);
 
@@ -469,29 +471,21 @@ export function modelInfo(m) {
 }
 
 /**
- * Livery of a vehicle (life.md 4.1): layout and the two colours as sRGB hex.
+ * Livery of a vehicle: layout and the two colours as sRGB hex. The city's own (`transit.livery` of the city module), white
+ * where it has none.
  * @param {ModelDef} m
  * @param {() => number} rnd uniform [0, 1)
  * @returns {{livery: number, c1: number, c2: number}}
  */
 export function pickLivery(m, rnd) {
   const u = rnd();
-  if (m.mode === 'bus') {
-    if (m.electric) return { livery: LIVERY.EBUS, c1: u < 0.6 ? COLOURS.ebusBlue : COLOURS.ebusGreen, c2: COLOURS.white };
-    // turquoise, the roof turquoise or white
-    return { livery: LIVERY.BUS, c1: COLOURS.bus, c2: u < 0.7 ? COLOURS.bus : COLOURS.white };
-  }
-  if (m.mode === 'trolleybus') return { livery: u < 0.5 ? LIVERY.TROLLEY_A : LIVERY.TROLLEY_B, c1: COLOURS.trolley, c2: COLOURS.white };
-  if (m.retro) return { livery: LIVERY.RETRO, c1: COLOURS.retroGreen, c2: COLOURS.retroBeige };
-  if (m.floor < 0.5) return { livery: LIVERY.TRAM_MODERN, c1: COLOURS.tramWhite, c2: COLOURS.tramRed };
-  return u < 0.6 ? { livery: LIVERY.TRAM_OLD, c1: COLOURS.oldRed, c2: COLOURS.cream } : { livery: LIVERY.TRAM_OLD_B, c1: COLOURS.oldWhite, c2: COLOURS.oldRed };
+  const { livery } = theCity().transit;
+  if (livery) return livery(m, u);
+  return { livery: m.mode === 'tram' ? LIVERY.TRAM_MODERN : LIVERY.BUS, c1: COLOURS.white, c2: COLOURS.white };
 }
 
-/** Lines that run the retro trams (life.md 4.4: 3, 6, 16, 40) and the tourist tram. */
-export const RETRO_ROUTES = Object.freeze(['3', '6', '16', '40', 'Т1', 'T1']);
-
 /**
- * Choose a model for a vehicle of a route.
+ * Choose a model for a vehicle of a route, by the shares of the city's fleet (`transit.share(model, ref, busy)`).
  * @param {'bus'|'trolleybus'|'tram'} mode
  * @param {string} ref route number
  * @param {number} u uniform [0, 1)
@@ -499,14 +493,10 @@ export const RETRO_ROUTES = Object.freeze(['3', '6', '16', '40', 'Т1', 'T1']);
  * @returns {number} model index
  */
 export function pickModel(mode, ref, u, opts = {}) {
-  const retroRoute = mode === 'tram' && RETRO_ROUTES.includes(String(ref));
-  const tourist = retroRoute && /^[ТT]/.test(String(ref));
+  const { share } = theCity().transit;
   let total = 0;
   const w = MODELS.map((m) => {
-    if (m.mode !== mode) return 0;
-    let k = m.weight;
-    if (m.retro) k = retroRoute ? (tourist ? 10 : 2.2) : 0;
-    if (m.id === 'liaz6213' || m.id === 'vmz6215') k *= opts.busy ? 1.6 : 0.4;
+    const k = m.mode === mode ? share(m, String(ref), !!opts.busy) : 0;
     total += k;
     return k;
   });

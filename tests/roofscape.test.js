@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { MeshStandardMaterial, ShaderLib } from 'three';
+import { applyRoofMaterial } from '../src/world/roofMaterial.js';
+import { useCity } from '../src/cities/index.js';
 import { roofLook, intervals, ROOF_SURF, METAL_FLAG } from '../src/world/geom/roofscape.js';
 import { buildRoof } from '../src/world/geom/roofs.js';
 import { buildBuildings } from '../src/world/geom/buildings.js';
@@ -281,5 +284,24 @@ describe('drainpipes', () => {
   it('are the same on every build', () => {
     const again = streetPipes(reliefs(rowTile()).map((q) => q.shell));
     expect(again).toEqual(pipes);
+  });
+});
+
+describe('gilding under a blue sky', () => {
+  const shader = () => {
+    const m = applyRoofMaterial(new MeshStandardMaterial());
+    const sh = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
+    m.onBeforeCompile(sh, { capabilities: {} });
+    return sh.fragmentShader;
+  };
+  it('mirrors less of its colour in Moscow; the shader of Petersburg has not a word of it', async () => {
+    await useCity('msk');
+    const golden = shader();
+    await useCity('spb');
+    const plain = shader();
+    const line = golden.split('\n').filter((l) => /roofCode > 66\.5 .*radiance = mix/.test(l));
+    expect(line).toHaveLength(1);
+    expect(plain).not.toMatch(/roofCode > 66\.5 .*radiance/);
+    expect(golden.length).toBeGreaterThan(plain.length);
   });
 });

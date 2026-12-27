@@ -15,6 +15,9 @@
  * Uint8 x3 (linear), `uv` Float32 x2 (pattern coordinates, see `DECAL`), `aGround` Uint8 x4: x = `DECAL` type,
  * y = variant, z = wear 0..255, w = seed. Triangles are sorted by decal level (bed and kerbs, paint, things set
  * into the road, stains), so the single mesh draws in the right order without writing depth.
+ *
+ * In a city with hills (`tile.h`) the finished mesh is cut along the lattice of the relief, exactly as the ground is
+ * (geom/terrain.js): paint, kerb tops and rails lie in the planes of the ground under them.
  */
 import { closestOnPolyline, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { hashFloat, rng } from '../../core/rng.js';
@@ -24,6 +27,7 @@ import { pointInRings } from '../geom/poly.js';
 import { kerbLines } from '../geom/terrain.js';
 import { offsetPolyline } from '../geom/offset.js';
 import { deckProfile } from '../bridges.js';
+import { cut, fieldOf } from '../relief/field.js';
 import { isDrivable, wayTier, angleByte } from './surfaces.js';
 import { tileCrossings, tileRamps, rampHeight, rampBoxes, densifyNearRamps, segmentSteps, RAMP_STRIDE, RAMP_FLARE } from './ramps.js';
 
@@ -173,12 +177,17 @@ class Out {
     this.idx[level].push(a, b, c);
   }
 
-  finish() {
+  /**
+   * @param {import('../relief/field.js').Field|null} [field] the hill under the tile: everything is cut along its lattice,
+   *   as the ground below it is, so that it lies on it
+   */
+  finish(field = null) {
     const n = this.n;
     if (!n) return null;
     const position = Float32Array.from(this.pos);
     const normal = new Int8Array(n * 3);
     for (let k = 0; k < n; k++) normal[k * 3 + 1] = 127;
+    if (field) return this._onHill(field, position, normal);
     const total = this.idx.reduce((s, a) => s + a.length, 0);
     const index = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
     let o = 0;
@@ -200,6 +209,32 @@ class Out {
       triangles: total / 3,
       bounds: b,
     };
+  }
+
+  _onHill(field, position, normal) {
+    // level by level: the cut keeps the vertices there are and appends its own
+    let attributes = { position, normal, color: Uint8Array.from(this.col), uv: Float32Array.from(this.uv), aGround: Uint8Array.from(this.code) };
+    for (let k = 0; k < this.idx.length; k++) {
+      const m = cut({ attributes, index: Uint32Array.from(this.idx[k]) }, field);
+      attributes = m.attributes;
+      this.idx[k] = m.index;
+    }
+    const p = attributes.position;
+    const count = p.length / 3;
+    const total = this.idx.reduce((s, a) => s + a.length, 0);
+    const index = count > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+    let o = 0;
+    for (const part of this.idx) {
+      index.set(part, o);
+      o += part.length;
+    }
+    const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < p.length; k++) {
+      const a = k % 3;
+      if (p[k] < bounds[a]) bounds[a] = p[k];
+      if (p[k] > bounds[a + 3]) bounds[a + 3] = p[k];
+    }
+    return { attributes, index, count, triangles: total / 3, bounds };
   }
 }
 
@@ -1402,7 +1437,7 @@ export function buildStreet(tile, opts) {
     }
   }
 
-  const mesh = out.finish();
+  const mesh = out.finish(fieldOf(tile));
   stats.triangles = mesh ? mesh.triangles : 0;
   // where each level starts in the index, for anyone who wants to draw the levels apart
   stats.levels = out.idx.map((a) => a.length);

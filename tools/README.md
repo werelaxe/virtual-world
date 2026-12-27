@@ -38,8 +38,14 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 | `planting` | по желанию: `open` — номера парков OSM, на лужайках которых конвейер не сажает деревья (Марсово поле); `rows` — ряды деревьев вдоль дорожек, которых нет на карте (бульвар Фурштатской улицы): `ways` — номера дорожек, `off` — метры от оси, `step` — шаг, `h` — высоты |
 | `landmarks` | список достопримечательностей (`id`, `name`, `lat`, `lon`): к ним можно телепортироваться, и по `id` их находят `preview.py --landmark` и `dump_area.py --landmark` |
 | `sim` | маршрут карет, чайки, катера; можно оставить пустым объектом `{}` |
+| `chunkTiles`, `overviewSide`, `treeMedians`, `paint`, `card`, `tagline` | по желанию: размер файлов с плитками, размер обзорной картинки, газон под деревьями посреди широких улиц, что означают слова цвета на карте, строки для страницы выбора города. Описание — `docs/data-format.md`, «City tables»; пример — `cities/msk/city.json` |
 
 Обязательны только `id`, `source`, `origin` и `bbox`.
+
+Рядом с `city.json` могут лежать ещё файлы, все по желанию: `volumes.json` (высоты, купола и цвета отдельных зданий), `map.json`
+(ошибки карты и места без машин: площади, пешеходные улицы, бульвары), `enrich.json` (годы и стили домов, `tools/enrich/`),
+`landmarks-info.json` (тексты карточек). После правки `volumes.json` достаточно `--stages buildings,far,chunks,manifest`, после правки
+`map.json` нужна полная выпечка.
 
 **2. Выбрать `bbox`.** Это четыре числа: `minLat`, `minLon` (юго-западный угол), `maxLat`, `maxLon`
 (северо-восточный). Удобно взять их на openstreetmap.org: кнопка «Экспорт» → «Выделить другую область
@@ -199,6 +205,8 @@ tools/vw/store.py       build cache I/O (gzip JSON + hex WKB; never pickle)
 tools/vw/tiles.py       TileLayer: the per-tile output of one stage
 tools/vw/tags.py        parsing of OSM values (lengths, levels, years, directions)
 tools/vw/colors.py      colour names -> #rrggbb; wall colours of the tags mapped onto the facade palette (wall_paint)
+tools/vw/corrections.py cities/<id>/map.json: corrected tags, dropped objects, zones without cars (stage extract)
+tools/vw/medians.py     strips of lawn under rows of trees between two carriageways (stage ground, city.json treeMedians)
 tools/vw/roads.py       street classes, resolved lanes / width / surface, the Seg network
 tools/vw/widths.py      guessed carriageway widths fitted to the pavements mapped along them
 tools/vw/streets.py     stage streets (carriageways that grow out to their pavements, rows of parked cars: `pk`)

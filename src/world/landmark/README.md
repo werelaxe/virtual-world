@@ -38,6 +38,7 @@ export const meta = {
   ],
   basin: [[[-14, -2], [14, -2], [14, 12], [-14, 12]]],      // optional: water where the map has land (basin.js, §11.4)
   flood: { color: '#FFF1DC', strength: 1.15 },              // optional night floodlight (life.md §10.2)
+  vanes: [{ kind: 'star', x: 0, y: 69, z: 0, span: 3.75 }], // optional: what the wind turns (src/world/vanes.js): a ruby star (y = centre) or `{ kind: 'flag', x, y, z, w, h }` (y = foot)
   studio: { detail: [0, 42.6, 0, 9, 28, 4] },               // optional close-up: target x, y, z, distance, az, el
 };
 

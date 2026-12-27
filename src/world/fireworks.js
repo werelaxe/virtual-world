@@ -37,7 +37,6 @@ const SETTINGS = [
   {
     key: 'fireworks.on',
     label: 'Салюты',
-    description: 'Фейерверк над Невой: 1 января после полуночи, 27 января, 9 мая и в День ВМФ',
     category: 'Жизнь города',
     type: 'bool',
     default: true,
@@ -88,11 +87,12 @@ export default {
   deps: ['lighting'],
 
   async init(ctx) {
-    for (const s of SETTINGS) ctx.settings.define(s);
     this._off = [];
     const load = CITIES[`../cities/${ctx.city.id}/salute.js`];
-    if (!load) return;
+    if (!load) return; // no shows, no settings for them
+    for (const s of SETTINGS) ctx.settings.define(s);
     const city = (this.city = (await load()).default);
+    ctx.settings.define({ ...SETTINGS[0], description: city.about });
     const ground = ctx.world && ctx.world.ground;
     this.place = { x: city.place.e, y: 0.5, z: -city.place.n };
     const h = ground && ground.heightAt ? ground.heightAt(this.place.x, this.place.z) : NaN;

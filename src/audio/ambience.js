@@ -20,6 +20,7 @@ import { dayOfWeek } from './schedule.js';
 import { dbToGain } from './engine.js';
 import { Rng } from './dsp.js';
 import { seedFrom } from '../core/rng.js';
+import { theCity } from '../cities/index.js';
 
 /** Hourly activity factors, life.md §2.3: [cars wd, cars we, residents wd, residents we, tourists]. */
 const HOURS = [
@@ -65,9 +66,13 @@ export function activity(time, day) {
   const cars = col(we ? 1 : 0);
   const res = col(we ? 3 : 2);
   const tour = col(4);
-  const white = day >= 145 && day <= 198 && (h >= 22 || h < 2.5);
+  const nights = theCity().whiteNights;
+  const white = within(nights, day) && (h >= 22 || h < 2.5);
   return { cars, people: Math.max(res, tour * (white ? 1.6 : 1)) };
 }
+
+/** Is the day in `[first, last]`? `null`: never. */
+const within = (days, day) => !!days && day >= days[0] && day <= days[1];
 
 /** Energy sum of levels in dB. */
 function dbSum(...levels) {
@@ -461,25 +466,27 @@ export class Ambience {
     }
 
     // by the water: a quarrel of gulls now and then
-    if (P.water < 100 && sunUp && this._timer('flock', dt, 60, 170)) {
+    const { sounds, birds } = theCity();
+    const gulls = !birds.gulls.days || within(birds.gulls.days, day) ? birds.gulls.share : 0;
+    if (gulls > 0 && P.water < 100 && sunUp && this._timer('flock', dt, 60 / gulls, 170 / gulls)) {
       const w = P.waterPoint || ear;
       E.playAt('gull.flock', { x: w.x + 60 * (r.next() - 0.5), y: ear.y + 8, z: w.z + 60 * (r.next() - 0.5) }, { gain: 0.7 + 0.4 * r.next() });
     }
     // by the water: gulls (and in June from 03:00 to 05:00 one call every 5-10 s from the roofs everywhere)
-    const june = day >= 152 && day <= 181 && time >= 3 && time < 5;
+    const june = birds.gulls.roofs && day >= 152 && day <= 181 && time >= 3 && time < 5;
     if (june && this._timer('gullchorus', dt, 5, 10)) E.playAt('gull.call', at(30 + 60 * r.next(), 18 + 10 * r.next()), {});
-    else if (P.water < 100 && sunUp && this._timer('gull', dt, ready('birds') ? 14 : 10, ready('birds') ? 40 : 30)) {
+    else if (gulls > 0 && P.water < 100 && sunUp && this._timer('gull', dt, (ready('birds') ? 14 : 10) / gulls, (ready('birds') ? 40 : 30) / gulls)) {
       const w = P.waterPoint || ear;
       const a = r.next() * Math.PI * 2;
       const d = 8 + 50 * r.next();
       E.playAt(r.next() < 0.7 ? 'gull.call' : 'gull.cry', { x: w.x + Math.sin(a) * d, y: ear.y + 8 + 12 * r.next(), z: w.z - Math.cos(a) * d }, {});
     }
     // they nest on the roofs of the centre and cry over the whole city from April to August
-    else if (day >= 95 && day <= 235 && sunUp && this._timer('gullroof', dt, 30, 100)) {
+    else if (birds.gulls.roofs && day >= 95 && day <= 235 && sunUp && this._timer('gullroof', dt, 30, 100)) {
       E.playAt('gull.call', at(35 + 50 * r.next(), 20 + 10 * r.next()), { gain: 0.8 });
     }
     // a white night at the river: somebody plays a guitar by the wall, and motorcycles race along the embankment
-    const white = day >= 145 && day <= 200 && (time > 22.8 || time < 3.2) && P.neva && P.water < 90 && low && (env.rain || 0) < 0.1;
+    const white = within(sounds.guitar, day) && (time > 22.8 || time < 3.2) && P.neva && P.water < 90 && low && (env.rain || 0) < 0.1;
     if (white && !this._guitar && this._timer('guitar', dt, 6, 40) && E.has('busker.guitar')) {
       const w = P.waterPoint || ear;
       const p = at(24 + 12 * r.next(), -0.8);
@@ -518,14 +525,14 @@ export class Ambience {
     if (low && sunUp && (P.green > 0.15 || P.trees > 3) && this._timer('sparrow', dt, ready('birds') ? 25 : 10, ready('birds') ? 80 : 35)) {
       E.playAt(r.next() < 0.7 ? 'sparrows' : 'tits', at(6 + 14 * r.next(), 1 + 3 * r.next()), { gain: 0.6 + 0.4 * r.next() });
     }
-    // swifts screaming round the yards and along the streets, 15 May - 15 August, dawn and evening
-    if (low && day >= 135 && day <= 227 && ((time > 4 && time < 8) || (time > 18 && time < 22)) && P.space !== 'open' && this._timer('swift', dt, 25, 80)) {
+    // swifts screaming round the yards and along the streets, dawn and evening
+    if (low && within(birds.swifts, day) && ((time > 4 && time < 8) || (time > 18 && time < 22)) && P.space !== 'open' && this._timer('swift', dt, 25, 80)) {
       E.playAt('swifts', at(15 + 20 * r.next(), 12 + 10 * r.next()), {});
     }
     // a siren somewhere within earshot every 15-25 min by day
     if (time > 6 && time < 23.5 && this._timer('siren', dt, 900, 1500)) E.playAt('siren', at(300 + 400 * r.next(), 2), {});
     // boat horns on the Neva in the navigation season, 00:45-01:30 (bridge openings)
-    if (P.neva && P.water < 300 && day >= 100 && day <= 334 && time > 0.75 && time < 1.5 && this._timer('horn', dt, 60, 180)) {
+    if (P.neva && P.water < 300 && within(sounds.horns, day) && time > 0.75 && time < 1.5 && this._timer('horn', dt, 60, 180)) {
       const w = P.waterPoint || ear;
       E.playAt('boat.horn', { x: w.x + 200 * (r.next() - 0.5), y: 2, z: w.z + 200 * (r.next() - 0.5) }, {});
     }

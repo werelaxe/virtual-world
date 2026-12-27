@@ -43,8 +43,9 @@ import { Turnout } from './carriages/turnout.js';
 import { pickTurnout } from './carriages/catalog.js';
 import { drawCrew, horseBreath } from './carriages/crew.js';
 import { ABOARD_MID, aboardReady, airTemperature, crewsOf } from './people/aboard.js';
+import { currentRelief } from '../world/relief.js';
 import { CarriageSim, STATE, RIDE, NOSE, isWinter } from './carriages/sim.js';
-import { GRAND_ROUTE } from './carriages/routes.js';
+import { theCity } from '../cities/index.js';
 
 const CATEGORY = 'Движение';
 /** Instances per batch: horses near / far, vehicles near / far. */
@@ -141,6 +142,7 @@ function framePlanes(cam, out) {
   p(5, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
 }
 function inPlanes(pl, x, y, z, r) {
+  y += currentRelief().lift(x, z); // where a hill puts it (0 in a flat city)
   for (let i = 0; i < 24; i += 4) {
     if (i === 16) continue;
     if (pl[i] * x + pl[i + 1] * y + pl[i + 2] * z + pl[i + 3] < -r) return false;
@@ -242,6 +244,8 @@ export default {
   after: ['tiles', 'player', 'traffic', 'lamps'],
 
   async init(ctx) {
+    // (a city without carriages has no settings for them either)
+    if (!theCity().carriages) return;
     defineSettings(ctx.settings);
     const set = ctx.settings;
     const geo = await buildGeometry(ctx);
@@ -314,7 +318,7 @@ export default {
           const p = city.toWorld(st.lat, st.lon);
           return { name: st.name, x: p.x, z: p.z };
         });
-        const grand = (GRAND_ROUTE[city.id] || []).map(([lat, lon, name]) => {
+        const grand = theCity().carriages.grand.map(([lat, lon, name]) => {
           const p = city.toWorld(lat, lon);
           return { x: p.x, z: p.z, name };
         });

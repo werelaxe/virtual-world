@@ -10,7 +10,7 @@ import os
 from . import FORMAT
 from pathlib import Path
 
-from .config import CHUNK_TILES, ROOT, TILE_SIZE, City
+from .config import ROOT, TILE_SIZE, City
 from .store import Cache
 
 
@@ -52,7 +52,7 @@ def build(city: City, cache: Cache) -> dict:
         "bbox": dict(city.bbox),
         "bounds": city.bounds.as_dict(),
         "tileSize": TILE_SIZE,
-        "chunkTiles": CHUNK_TILES,
+        "chunkTiles": city.chunk_tiles,
         "tileRange": {"iMin": i0, "iMax": i1, "jMin": j0, "jMax": j1},
         "chunks": info["chunks"],
         "waterLevel": cfg.get("waterLevel", -2.6),
@@ -90,6 +90,11 @@ def build(city: City, cache: Cache) -> dict:
     m["style"] = cfg.get("style", {})
     if cfg.get("card"):
         m["card"] = cfg["card"]
+    if cfg.get("tagline"):
+        m["tagline"] = cfg["tagline"]
+    # the heights of a city with hills (tools/relief.py, made by hand); city.json `"relief": {"on": true}` switches them on
+    if (city.out_dir / "relief.vwz").exists():
+        m["relief"] = {"file": "relief.vwz", "step": 25, **cfg.get("relief", {})}
     m["landmarks"] = landmarks
     m["sim"] = sim
     m["stats"] = stats
@@ -131,7 +136,13 @@ def write_city_list(data_dir: Path) -> list[dict]:
     order: list[str] = []
     try:
         with open(data_dir / "cities.json", encoding="utf-8") as f:
-            order = [c.get("id") for c in json.load(f) if isinstance(c, dict)]
+            old = [c for c in json.load(f) if isinstance(c, dict)]
+        order = [c.get("id") for c in old]
+        # what no manifest says stays: the line of a city baked before the cards, the size that scripts/first-load.mjs measured
+        for c in old:
+            for key in ("line", "first"):
+                if c.get("id") in found and c.get(key):
+                    found[c["id"]].setdefault(key, c[key])
     except (OSError, ValueError, AttributeError):
         pass
     ids = [i for i in order if i in found] + [i for i in found if i not in order]

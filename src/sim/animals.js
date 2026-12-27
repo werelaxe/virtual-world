@@ -8,7 +8,7 @@
  *                       (contact shadows, basement vents, drain outlets, burrows).
  * - animals/sites.js    where they live on a tile: yards, walls, holes, bins, sills, arches, banks, hedges
  *                       (worker task `animals.sites`, src/workers/tasks/animals.js).
- * - animals/sim.js      who is out and what they do; animals/places.js the city's own cats.
+ * - animals/sim.js      who is out and what they do; the city's own cats stand in `animals` of its module.
  * - animals/lineup.js   a row of posed animals for looking at the models.
  *
  * ```js
@@ -30,7 +30,7 @@ import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { AnimalRenderer, DECAL } from './animals/render.js';
 import { Lineup } from './animals/lineup.js';
 import { AnimalSim, CST, RST, SEAT } from './animals/sim.js';
-import { PLACES } from './animals/places.js';
+import { theCity } from '../cities/index.js';
 import { COAT, CAT_COATS, RAT_LOOKS } from './animals/species.js';
 import { eyesWorld } from './animals/pose.js';
 import { animalModel } from './animals/models.js';
@@ -269,7 +269,7 @@ export default {
 
     sim = new AnimalSim(W, {
       caps: { rat: 12, cat: 10 },
-      places: PLACES[city.id] || null,
+      places: theCity().animals,
       toWorld: (lat, lon) => city.toWorld(lat, lon),
       waterLevel: city.waterLevel,
     });

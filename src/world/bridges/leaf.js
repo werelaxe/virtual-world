@@ -26,7 +26,8 @@ import { Stone, lin } from '../embankments/build.js';
 import { KIND } from '../embankments/patterns.js';
 import { POST, RAILINGS } from '../embankments/rules.js';
 import { bridgeStyle, ASPHALT, SLABS } from './types.js';
-import { DRAW_DECKS, drawLeaves, leafRest, leafDepth, BARRIER_AHEAD } from './draw.js';
+import { cityDraw } from './schedule.js';
+import { drawLeaves, leafRest, leafDepth, BARRIER_AHEAD } from './draw.js';
 
 const KERB_H = 0.12;
 const KERB_W = 0.3;
@@ -50,7 +51,7 @@ export const HEADS = { [POST.NEVALAMP]: [5.35, 155, 26], [POST.CANDELABRA]: [5.5
 /**
  * Stations along the baked axis where the lamp columns of a bridge stand (both sides): every `lampPitch` over the
  * water and a little beyond. The tile builder and the leaf builder share it, so the row runs on across the joint.
- * @param {{wet: number[], L: number}} deck entry of DRAW_DECKS (or any `{wet: [a, b], L}`)
+ * @param {{wet: number[], L: number}} deck entry of cityDraw().decks (or any `{wet: [a, b], L}`)
  * @param {number} pitch
  * @returns {number[]}
  */
@@ -72,10 +73,10 @@ export function lampStations(deck, pitch) {
  */
 export const FILL = Object.freeze({ lift: 3, gain: 0.95, minHalf: 9, reach: 30 });
 
-/** The style of a bridge of DRAW_DECKS, as the tile builder resolves it. */
+/** The style of a bridge of cityDraw().decks, as the tile builder resolves it. */
 export function drawStyle(name) {
-  const d = DRAW_DECKS[name];
-  return bridgeStyle({ n: name, k: 'road', L: d.L, wt: 1 }, 'Нева', d.wet[1] - d.wet[0], d.side[0] + d.side[1]);
+  const d = cityDraw().decks[name];
+  return bridgeStyle({ n: name, k: 'road', L: d.L, wt: 1 }, cityDraw().water, d.wet[1] - d.wet[0], d.side[0] + d.side[1]);
 }
 
 /**
@@ -120,7 +121,7 @@ export function buildLeaf(opts) {
   const curb = opts.curbHeight ?? 0.15;
   const leaf = drawLeaves(opts.name, curb, opts.waterLevel ?? -2.6)[opts.k | 0];
   if (!leaf) return null;
-  const deck = DRAW_DECKS[opts.name];
+  const deck = cityDraw().decks[opts.name];
   const st = drawStyle(opts.name);
   const stone = new Stone();
   const { dx, dz, hw, len, tail } = leaf;

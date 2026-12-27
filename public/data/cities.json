@@ -4,6 +4,102 @@
   "name": {
    "ru": "Санкт-Петербург",
    "en": "Saint Petersburg"
-  }
+  },
+  "bbox": {
+   "minLat": 59.9,
+   "minLon": 30.23,
+   "maxLat": 59.98,
+   "maxLon": 30.425
+  },
+  "places": [
+   "admiralty",
+   "alexander-column",
+   "anichkov-bridge",
+   "aurora",
+   "bronze-horseman",
+   "field-of-mars",
+   "general-staff",
+   "isaac",
+   "kazan",
+   "kunstkamera",
+   "mariinsky",
+   "mikhailovsky-castle",
+   "moskovsky-station",
+   "mosque",
+   "nevsky-lavra",
+   "new-holland",
+   "nikolsky",
+   "palace-bridge",
+   "peter-paul",
+   "rostral-columns",
+   "russian-museum",
+   "savior-on-blood",
+   "singer",
+   "smolny",
+   "summer-garden",
+   "trinity",
+   "winter-palace"
+  ],
+  "line": {
+   "ru": "Гранит набережных, золото шпилей и дворы-колодцы",
+   "en": "Granite embankments, golden spires and courtyard wells"
+  },
+  "first": 28400000
+ },
+ {
+  "id": "msk",
+  "name": {
+   "ru": "Москва",
+   "en": "Moscow"
+  },
+  "line": {
+   "ru": "Кремль, бульвары и переулки внутри Садового кольца",
+   "en": "The Kremlin, boulevards and lanes inside the Garden Ring"
+  },
+  "bbox": {
+   "minLat": 55.7263,
+   "minLon": 37.5775,
+   "maxLat": 55.7762,
+   "maxLon": 37.6627
+  },
+  "places": [
+   "arbat",
+   "bolshoi",
+   "cathedral-saviour",
+   "detsky-mir",
+   "dolgoruky",
+   "duma",
+   "embankment-house",
+   "gmii",
+   "grand-palace",
+   "gum",
+   "historical-museum",
+   "ivan-great",
+   "kotelnicheskaya",
+   "krasnye-vorota",
+   "kremlin",
+   "kudrinskaya",
+   "lenin-library",
+   "lubyanka",
+   "manege",
+   "mausoleum",
+   "metropol",
+   "mfa",
+   "moskva-hotel",
+   "new-arbat",
+   "pashkov",
+   "patriarch-bridge",
+   "peter-monument",
+   "polytech",
+   "pushkin-square",
+   "red-square",
+   "spasskaya",
+   "st-basil",
+   "tretyakov",
+   "tsar-cannon",
+   "tsum",
+   "zaryadye"
+  ],
+  "first": 14100000
  }
 ]

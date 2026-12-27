@@ -181,7 +181,7 @@ try {
     time,
     day: args.day,
     quality: args.quality || 'high',
-    city: args.city,
+    city,
     params: [`lmstudio=${id}`, `lmlod=${lods[0]}`],
   });
   const shoot = { lods, views, cams, time, cols: args.cols ? Number(args.cols) : 3, frames: args.frames ? Number(args.frames) : 3 };

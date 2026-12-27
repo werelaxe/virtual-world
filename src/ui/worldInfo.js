@@ -47,6 +47,9 @@ import { fmtDist, NBSP, placeGroup } from './text.js';
  * @property {number} minX @property {number} maxX @property {number} minZ @property {number} maxZ
  */
 
+/** Carriageways that take the name of the bridge they run over when they have none of their own. */
+const BRIDGE_ROADS = /^(?:motorway|trunk|primary|secondary|tertiary|unclassified|residential)$/;
+
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"()]/g, '').replace(/\s+/g, ' ').trim();
 
 /**
@@ -141,10 +144,13 @@ export function indexTileData(data, ox, oz, places = []) {
   }
 
   const ways = [];
+  const bridgeName = new Map((data.bridges || []).filter((b) => b.n).map((b) => [b.id, b.n]));
   for (const w of data.ways || []) {
-    if (!w.n || !w.pl || w.pl.length < 4) continue;
+    // the map often names the bridge only and not the road on it: whoever stands there stands on the bridge, not on the river
+    const name = w.n || (w.br !== undefined && BRIDGE_ROADS.test(w.k) && bridgeName.get(w.br));
+    if (!name || !w.pl || w.pl.length < 4) continue;
     const pts = toWorld(w.pl);
-    ways.push(bounds(pts, { name: w.n, k: w.k, w: w.w || 4, pts }));
+    ways.push(bounds(pts, { name, k: w.k, w: w.w || 4, pts }));
   }
 
   const water = [];

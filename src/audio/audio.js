@@ -23,7 +23,8 @@
  * What runs here besides the engine: the ambience of the place (ambience.js, from tile data), the people who speak
  * (voices.js: passers-by, guides, barkers, announcements; `audio.speech`), the listener's own
  * steps, landings, splashes and flight (body.js; events `player:step`, `player:land`, `player:splash`), and the
- * schedule (schedule.js: the noon gun, the Peter and Paul chimes, church bells; emits `audio:noon-gun`).
+ * schedule (schedule.js: the noon gun, the chimes of the tower clock, church bells; emits `audio:noon-gun`). What sounds in one
+ * city only stands in `sounds` of its module (src/cities/<id>/sounds.js).
  */
 import { AudioEngine } from './engine.js';
 import { SampleBank } from './samples.js';
@@ -32,7 +33,7 @@ import { Ambience } from './ambience.js';
 import { Body } from './body.js';
 import { Schedule } from './schedule.js';
 import { Voices } from './voices.js';
-import { CITY_SOUNDS } from './places.js';
+import { theCity } from '../cities/index.js';
 
 const GROUP_LABELS = {
   speech: 'Голоса прохожих',
@@ -40,7 +41,7 @@ const GROUP_LABELS = {
   traffic: 'Транспорт',
   nature: 'Птицы, вода и погода',
   steps: 'Шаги и полёт',
-  bells: 'Колокола и полуденная пушка',
+  bells: 'Колокола и куранты',
 };
 
 const GROUP_HINTS = {
@@ -97,15 +98,16 @@ function fail(part, err) {
 
 function defineSettings(settings) {
   const cat = 'Звук';
+  const { gun } = theCity().sounds;
   settings.define({ key: 'audio.enabled', label: 'Звук', category: cat, type: 'bool', default: true });
   settings.define({ key: 'audio.master', label: 'Общая громкость', category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 80 });
   for (const g of GROUPS) {
-    settings.define({ key: `audio.${g}`, label: GROUP_LABELS[g], description: GROUP_HINTS[g], category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 100 });
+    settings.define({ key: `audio.${g}`, label: g === 'bells' && gun ? 'Колокола и полуденная пушка' : GROUP_LABELS[g], description: GROUP_HINTS[g], category: cat, type: 'range', min: 0, max: 100, step: 5, unit: '%', default: 100 });
   }
   settings.define({
     key: 'audio.distance',
     label: 'Дальность слышимости',
-    description: 'Дальше этого расстояния машины, птицы и шаги не звучат (колокола и пушку слышно дальше)',
+    description: `Дальше этого расстояния машины, птицы и шаги не звучат (колокола${gun ? ' и пушку' : ''} слышно дальше)`,
     category: cat,
     type: 'range',
     min: 50,
@@ -153,14 +155,13 @@ function readConfig(settings) {
 
 /** World positions of the scheduled sources: the city table, with landmark positions where the manifest has them. */
 function schedulePlaces(city) {
-  const table = CITY_SOUNDS[city.id];
-  if (!table) return { towers: [] };
+  const table = theCity().sounds;
   const lm = new Map((city.landmarks || []).map((l) => [l.id, l]));
   const at = (p) => {
     if (!p) return null;
     const l = p.landmark && lm.get(p.landmark);
     const w = l ? { x: l.x, z: l.z } : city.toWorld(p.lat, p.lon);
-    return { x: w.x, y: p.y || 20, z: w.z };
+    return { x: w.x, y: p.y || 20, z: w.z, tune: p.tune, gain: p.gain, reach: p.reach };
   };
   return {
     gun: at(table.gun),
@@ -242,14 +243,14 @@ export default {
     });
     if (samples) {
       const city = ctx.city;
-      const touts = ((CITY_SOUNDS[city.id] || {}).touts || []).map((t) => ({ ...city.toWorld(t.lat, t.lon), near: t.near }));
+      const touts = theCity().sounds.touts.map((t) => ({ ...city.toWorld(t.lat, t.lon), near: t.near }));
       voices = new Voices({ engine, ctx, ambience, touts });
       const add = (index) => voices && voices.add(index);
       // the lines of every city, then those of this one
       samples.load(`${city.baseUrl}sounds/voices/index.json`, add);
       const own = ctx.events.on('tiles:ready', () => {
         own();
-        if (typeof city.dataUrl !== 'function' || !(CITY_SOUNDS[city.id] || {}).voices) return;
+        if (typeof city.dataUrl !== 'function' || !theCity().sounds.voices) return;
         samples.load(city.dataUrl('voices/index.json'), add);
         city.fetchJson('landmarks-info.json').then((info) => voices && voices.setLandmarks(info), () => {});
       });

@@ -29,6 +29,8 @@ export const LIT = Object.freeze({
   LANTERN: 4,
   /** a halo on the wall behind dark letters */
   HALO: 5,
+  /** the coloured face of a box lit from inside: deeper than its white letters (body only) */
+  FACE: 6,
 });
 /** Visibility classes (`aInfo.w`, `iInfo.w`). */
 export const VIS = Object.freeze({ ALWAYS: 0, AWNING_OPEN: 1, AWNING_SHUT: 2, HOLIDAY: 3 });

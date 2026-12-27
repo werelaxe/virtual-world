@@ -164,27 +164,55 @@ salute, opening, underpasses) keeps its own file and its present glob: it stays 
 ```js
 export default {
   id: 'msk',
-  streets: {                       // one table for facade, lamps, traffic, people (today four copies)
-    tierOf(name, cls, e, n) {},    // 'A'|'B'|'C'|'D'|'P'; neutral: by class alone
+  streets: {                       // one table for the facades, the signs, the lamps, the traffic and the people
+    tierOf(name, cls, e, n) {},    // 'W'|'R'|'A'|'V'|'P'|'B'|'C'|'D'|'E', or undefined: the class of the way decides
+    complete: false,               // true: every carriageway gets a tier, the shared code does not guess E from the houses
     isMain(name) {},               // the show street of the city; neutral: false
-    flow(name, cls, e, n) {},      // cars per 100 m of lane, or undefined for the tier's own
-    lit(name) {},                  // fronts under floodlight at night
+    flood(name, cls, e, n) {},     // fronts under floodlight: 0 not, 1 until about 01:00, 2 to sunrise
+    flows: [{ peak, mid, night, perHour }],   // cars per 100 m of lane at the peak, 13:00, 03:00; cars an hour a lane carries
+    flowOf(name, cls, e, n) {},    // the row of `flows`, -1: by class
+  },                               // builders that know A B C D P E only ask `ownTier` (src/world/facade/streets.js): W, R, V are B there
+  plates: { regions: [] },                       // number plates of cars, each code as often as it stands in the list; neutral: ['77']
+  signage: {                       // src/world/signage/place.js; the plates are drawn by src/world/signage/build.js
+    plate(r, h) {}, cornerPlate(r, h) {}, sidePlate(type) {},   // 'A'..'F' (Petersburg), 'MA', 'MB' (Moscow) or null; h: { tier, soviet, historic, yr, ar, e, n }
+    plateY: 0,                     // bottom of the set above the pavement, metres; 0: the height of the zones
+    parts(number) {},              // sets the parts of a house number apart («12с1» → «12 с1»); null: as in Petersburg
+    words: {}, chains: {}, oldTrades: null, lit: {}, litElse: 0.65,   // by Poi kind; RegExp of the trades with gilt boards; share of lit signs by tier
+    inscription: [], stair: 'Подъезд', metro: 'box'|'letter',
   },
-  plates: { regions: [], weights: [] },          // number plates of cars; neutral: ['77']
-  signage: { plates: 'spb'|'msk', chains: [], oldTrades: false },
-  lamps: { types: {}, pick(tier, way) {}, posts: [], squares: [] },
-  bridges: { named: {}, draw: null },            // draw: { times, spans }: null = no drawbridges
-  banks: { classify(name, e, n) {}, granite: 0x9a8f86 },
-  climate: { monthly: {}, precipDays: [], tempMean: [], tempSwing: [] },   // neutral: Petersburg's shape is NOT used, but N55 averages
-  ice: { forDay(day) {} },
+  lamps: {                         // null or absent: plain modern masts, low path lamps, a flood on a wall
+    pick(tier, { name, w, wire, median, r }) {},   // { type, wall: a bracket first, narrow: a cable or a bracket first below this width }
+    foot: null, park(garden, r) {}, wall: { type, height: [min, max] },   // types of src/world/lamps/catalog.js
+    colour(type, tier, r, e, n) {},                // LIGHT.*; null: the mix of Petersburg
+    posts: [], squares: [], roofCables: { C: 5 },  // places with a post of their own, light over squares, data cables on 100 m by tier
+  },
+  bridges: { named: {}, whole: {}, river(water) {}, rule(piece, water, wet, width) {},   // dress by name, else by rule (src/world/bridges/types.js)
+    draw: null },                  // { water, times, raised, spans, decks, season, holidayNights }: null = no drawbridges
+  banks: { classify(name, kind, e, n, walled) {}, beach(name, kind, e, n) {}, ownCorners: new Set(), stone: { canal: 0, river: 0, bridge: 0 } },
+  climate: { monthly: {}, precipDays: [], tempMean: [], tempSwing: [], wind: 1 },   // src/cities/<id>/climate.js; wind: against Petersburg's 2.75 m/s; `year` (optional): which of the possible years is played, chosen so that the walk starts in the sun. Neutral: src/cities/climate.js, N55 averages
+  whiteNights: null,                             // days [first, last]; the line in the time panel and more people at night
+  address: { long: false, self: null },          // «13 к2 с1» as «13, корп. 2, стр. 1»; RegExp for the city's own name before an address
+  ice: { first: 335, full: 355, breakUp: 74, gone: 90, most: 0.3 },   // days of the year; most: the largest cover. null: no ice
   nav: { closed: [], busLanes: [], moves: [] },  // by OSM id
-  parking: { coachStreets: null, terminus: null, never: [] },
-  transit: { models: [], liveries: {}, service: {}, headway: {} },
-  boats: null, carriages: null, scooterZones: null,
-  people: { stretches: [], night: [], sites: [] }, animals: {}, birds: {}, gardens: {}, ground: { ground: null, plazaGlsl: '' },
-  sounds: { gun: null, chimes: null, towers: [], touts: [], easterDay: 102, voices: false },
-  days: [{ label: '', text: '', month: 5, day: 21 }],        // quick dates of the time panel
-  outer: null,                                   // async (ctx) => the world beyond the data; loaded lazily: () => import('./outer.js')
+  parking: { terminus: /вокзал/i, coach(name) {}, police: [], never(name) {}, share: {} },   // share of the kerb by tier where it differs
+  transit: { modes: ['bus', 'tram'], share(model, ref, busy) {}, livery(model, u) {}, routeLamps: false, whiteBoards: 0, electricWhine: false,   // modes null: all of the map
+    plate: [7, 9, 7], slogan: '', service: [], isNight(route) {}, nightService: [], headway(route) {}, cap: { road: 60, tram: 14 } },
+  boats: null, carriages: null,                  // boats: () => import('./boats.js'), carriages: { stands, grand, banned }; null: the system stays off
+  scooter: { season: [91, 334], limit: 25, zones: null, texts: { season: '', place: '', slow: '' } },   // zones: () => import(...); texts of the menu
+  people: {
+    zoneOf(name, cls, x, z) {},    // a key of ZONE (src/sim/people/demand.js), '' by class; world z = -north
+    table: { N1: [] }, months: { tourists: [], residents: [] }, weeknight: 0.35, sunny: null,   // rows of people per hour that differ
+    squares: {}, squareLandmarks: {}, sites: {},   // people per 1 000 m²; where the scenes stand (src/cities/spb/sites.js)
+    walkBikesOver(name) {}, cycleStreet(name) {}, cadets: false,
+  },
+  gardens: { gardens: [], boulevards: [], clippedRows: [], denseConifers: false }, ground: { ground: null, plazaGlsl: '' },
+  animals: { hermitage: {}, bronze: [] },         // cats with a place of their own; null: none
+  birds: { gun: null, feeding: [], roosts: [], mandarin: null, gulls: { share: 1, days: null, roofs: false }, crows: 1, swifts: [138, 222] },   // also for the ear (audio/ambience.js)
+  sounds: { voices: false, gun: null, touts: [], chimes: null, towers: [], easterDay: 102,   // chimes: { lat, lon, y, landmark, tune?, gain?, reach? }; tune: { bells, runs, note, rest, hour, stroke }
+    river: null, horns: null, guitar: null, main: null },    // RegExp of the big river; days of ship horns, of guitars at night; { name: RegExp, level: dB(A) } of the loudest streets
+  days: [{ label: '', text: '', month: 6, day: 21, hour: 13 }],   // quick dates of the time panel; month 1..12, hour optional
+  roofs: { gildSky: 1 },   // share of the sky's own colour in the mirror of gilded domes (world/roofMaterial.js); below 1 they stay gold under a blue sky
+  outer: { label: 'земля', sea: null, lands: [], rivers: [], districts: [], rise: null, needle: null },   // the world beyond the data (header of world/far/outer.js)
 };
 ```
 
@@ -194,8 +222,10 @@ How it is reached:
   the module merged over `NEUTRAL` (one frozen object in the same file). A missing module gives `NEUTRAL`, so a freshly baked city runs.
 - `core/engine.js` gets it before the systems start: `ctx.city.mod` (set in `main.js` after `loadCity`). Systems read `ctx.city.mod.x`
   in `init`; nothing reads it per frame.
-- Workers: the setup tasks that exist (`signage.setup`, `lamps.setup`, `props.setup`, `vegetation.setup`, `tiles.groundSetup`) get
-  `cityId` and call `cityModule(cityId)` themselves: functions do not survive `postMessage`.
+- Pure functions, on the main thread and in the workers alike, ask `theCity().x` when they are called, never while a module loads.
+  `main.js` sets it once with `useCity(id)` and broadcasts `city.use` (src/workers/tasks/city.js) before the first task: functions do
+  not survive `postMessage`, so every worker loads the module itself. (Built so in wave 1; the first plan gave `cityId` to every setup
+  task.) The unit tests start in Petersburg (tests/setup.js); a test of another city calls `await useCity('msk')`.
 - `src/cities/spb/index.js` re-exports the moved tables. **Proof that Petersburg stays: the pictures of `npm run check` and the unit
   tests before and after are the same**; move one table per commit.
 - A test `tests/city-modules.test.js`: every module has only known keys; no file under `src/` outside `src/cities/` matches
@@ -340,9 +370,9 @@ stored tile by tile; shader patterns that take `sin` or `fract` of world metres 
 
 ## 6. The choice of city
 
-Ready: `patches/10-city-choice.patch` (new `src/ui/choose.js` 150 lines, `tests/choose.test.js`, edits in seven files). Checked here: it
-applies to today's tree; its tests and those of release, walks, city, params pass; the screen was looked at at 1280 x 720, 390 x 700 and
-760 x 360 on a page of its own. **Not checked: the whole game started through it.**
+Built in wave 1 (`src/ui/choose.js`, `src/main.js`, `src/core/overlay.js`; tests `tests/choose.test.js`), started through it with the whole game, in the dev
+server and as a built site: `npm run check` (pose `choice`) goes the way of a visitor. The picture of the chosen card opens over the page (`createCurtain`) and
+stays behind the words of the loading until the city can be seen; one bar runs from the click to the last tile (`BOOT_SHARE`).
 
 ### 6.1 What happens
 
@@ -350,13 +380,13 @@ applies to today's tree; its tests and those of release, walks, city, params pas
 |---|---|
 | plain address | cards; nothing of a city requested. Until then: page + entry script (0.17 MB gz), `data/cities.json` (1–3 kB), one picture a card |
 | `#city=msk` | Moscow at its spawn, no cards |
-| `#pos=55.75,37.62` without a city | the city whose `bbox` holds the place; none: the first (old links go on working) |
+| `#pos=55.75,37.62` without a city | the city whose `bbox` holds the place or ends less than 55 km from it; none: the first (old links go on working) |
 | `#kremlin`, `#at=isaac` | the city that has the landmark (`places` in `cities.json`); none: the first |
 | `shot=1`, or one city only | the first city (scripts and one-city bundles as today) |
 | after a choice | address becomes `#city=<id>` (`quality`, `time`, `set.*` kept): reload stays, browser "back" returns to the cards |
 | last visit | not skipped, since the owner wants the choice at the opening: the card is marked «Вы здесь уже гуляли» and has the focus, Enter opens it (`localStorage vw.city`; storage refused: no mark) |
 | menu, tab «Сменить город» (also on phones; only with 2+ cities) | the page starts anew at the cards |
-| `hashchange` to another city | reload. A page holds one city: nothing is torn down in place |
+| `hashchange` to another city, its landmark or a place in it; any change before the city runs | reload. A page holds one city: nothing is torn down in place |
 
 Before: `main.js:77` loaded the first city at once; `ui/start.js:80-111` offered a switch inside the loaded city. That row goes.
 
@@ -375,16 +405,21 @@ Before: `main.js:77` loaded the first city at once; `ui/start.js:80-111` offered
 [{ "id": "spb", "name": {"ru": "Санкт-Петербург", "en": "Saint Petersburg"}, "line": {"ru": "…"}, "bbox": {…}, "places": ["isaac", …], "first": 27300000 }, …]
 ```
 
-### 6.3 Still to do by the builder
+### 6.3 Pictures, sizes, checks
 
-- `card` in both `city.json`; `public/cards/spb.webp`, `msk.webp`: 1 000 x 750 px, at most 120 kB, **our own shots** (`npm run shot`,
-  golden hour; Petersburg: the Neva with the fortress from 60 m; Moscow: the Kremlin from the Bolshoy Moskvoretsky bridge). Without a file
-  the card is navy.
-- `first`: `scripts/first-load.mjs` (from `work-scale/net.mjs`): serves `dist/`, opens the city, sums bytes until `ready`, writes
-  `cities.json`; fails when Moscow is above 27.3 MB. Run at a release, not at every build.
-- `scripts/check.mjs`: one pose per city, one start without `city` (cards appear, no request to `data/<id>/`, a click starts the city).
-- After the cards are painted, `requestIdleCallback(() => import('./systems.js'))` may warm up shared code. Not on phones
-  (`navigator.connection.saveData`).
+- `public/cards/<id>.webp`: 4:3, 1 280 px wide, at most 150 kB, **our own shots** at a golden hour, cut from a larger frame. The subject
+  stands in the middle third: a card is nearly square on a wide screen and 3:2 on a phone; the lower third lies under the words. Without a file the card is navy.
+  Both are golden autumn from the water, so that the low sun lights the front. Taken at 1600x1200, `post.dof` off, people and traffic off:
+  Petersburg `--pos=59.94674,30.30981,10 --look=36,5.5 --time=18.35 --day=265`, fov 40, `weather.mode=clear`, cut to 5–88 % x 17–100 %; Moscow
+  `--pos=55.7469,37.61281,12 --look=32,5 --time=16.9 --day=285`, fov 42, cut to 2–92 % x 10–100 % (the Vodovzvodnaya tower and Ivan the Great; take it again
+  when the cathedrals and the palace of wave 2 stand).
+- The line under the name is `card` of `city.json`. Petersburg is not baked again, so its line stands in `cities.json` itself, and `write_city_list` keeps `line` and `first` of a
+  city whose manifest has none.
+- `first`: `node scripts/first-load.mjs --write` after `npm run build`: goes through the cards, counts the files until everything in range is on screen, writes `cities.json`; fails
+  above 28.5 MB, at a request of the other city, or at one before the click; `--list` names the files. At a release, not at every build. Measured on 27 December 2026: Petersburg
+  28.3 MB (27.1 until the first frame, then 1.2 of landmark models along the opening flight), Moscow 12.9.
+- `scripts/check.mjs`: pose `choice` and two poses for every city of the list.
+- Left out: warming up the shared code while the cards are shown (`requestIdleCallback(() => import('./systems.js'))`); the owner wants nothing loaded before the choice.
 
 ### 6.4 Texts
 

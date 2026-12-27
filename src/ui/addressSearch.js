@@ -15,7 +15,7 @@
 /** Words that say what kind of street it is: matching them is worth little, missing them costs nothing. */
 const TYPES = new Set([
   'проспект', 'улица', 'переулок', 'набережная', 'площадь', 'бульвар', 'линия', 'шоссе', 'проезд', 'мост', 'аллея', 'тупик',
-  'дорога', 'канала', 'канал', 'реки', 'остров', 'во',
+  'дорога', 'канала', 'канал', 'реки', 'остров', 'во', 'просек', 'просека',
 ]);
 /** Short forms that are not the beginning of the word they stand for. */
 const SHORT = { прт: 'проспект', пркт: 'проспект', бр: 'бульвар', блв: 'бульвар', блвд: 'бульвар', лн: 'линия', плщ: 'площадь', нб: 'набережная', прк: 'проспект', спб: '', санкт: '', петербург: '', дом: '', город: '', линии: 'линия' };
@@ -50,11 +50,11 @@ export const streetKey = (name) => words(name).join(' ');
 
 /**
  * A house number in one spelling: `16/21`, `9 К2 лит. Б` -> `9к2лб`, `12 стр. 1` -> `12с1`.
- * `л` before a letter marks the litera, so that `9а` and `9 лит. А` stay apart.
+ * `л` before a letter marks the litera, so that `9а` and `9 лит. А` stay apart. `вл. 14`, a plot of land, is found as 14.
  */
 export function houseKey(num) {
   let s = fold(num).replace(/[a-z]/g, (c) => LATIN[c] || c);
-  s = s.replace(/\s+/g, ' ').replace(/^(?:д\.?|дом)\s*(?=\d)/, '');
+  s = s.replace(/\s+/g, ' ').replace(/^(?:д\.?|дом|вл\.?|владение)\s*(?=\d)/, '');
   s = s.replace(/(?:литера|литер|лит)\.?\s*/g, 'л').replace(/(?:корпус|корп|к)\.?\s*(?=\d)/g, 'к').replace(/(?:строение|стр|с)\.?\s*(?=\d)/g, 'с');
   return s.replace(/(\d)\s+([а-я])$/, '$1$2').replace(/[\s."'«»]/g, '');
 }
@@ -150,12 +150,14 @@ export function nameScore(q, name) {
 /**
  * The ways to read a query as a name and a house number: the number may stand anywhere (`Мойки 12 наб.`), and a
  * number may belong to the name (`7 линия 34`).
- * @param {string} query @returns {Array<{name: string[], house: string}>}
+ * @param {string} query @param {RegExp|null} [self] the city's own name in front (`Москва, Тверская 13`), which says nothing
+ * @returns {Array<{name: string[], house: string}>}
  */
-export function readings(query) {
-  const raw = fold(query)
+export function readings(query, self = null) {
+  const text = fold(query);
+  const raw = (self ? text.replace(self, '') : text)
     .replace(/(\d)\s*([/-])\s*(?=\d)/g, '$1$2')
-    .replace(/(^|[^а-я])(?:д\.?|дом)\s*(?=\d)/g, '$1 ')
+    .replace(/(^|[^а-я])(?:д\.?|дом|вл\.?|владение)\s*(?=\d)/g, '$1 ')
     .replace(/[«»"',;()№]/g, ' ')
     .replace(/^\s*(?:на|у|возле)\s+(?=[а-я\d])/, '')
     .split(/\s+/)
@@ -179,8 +181,10 @@ export class AddressIndex {
   /**
    * @param {{streets: Array<[string, number, number, string?, number[]?]>}|null} data decoded addresses.vwz
    * @param {Array<{id: string, name: string, label?: string, year?: any, style?: string, x: number, z: number}>} [places]
+   * @param {{self?: RegExp|null}} [address] `address` of the city module
    */
-  constructor(data, places = []) {
+  constructor(data, places = [], address = {}) {
+    this.self = address.self || null;
     this.streets = ((data && data.streets) || []).map((s) => ({ name: s[0], words: words(s[0]), x: s[1], z: -s[2], raw: s[3] || '', pts: s[4] || null, houses: null }));
     this.setPlaces(places);
   }
@@ -215,7 +219,7 @@ export class AddressIndex {
     /** @type {SearchHit[]} */
     const hits = [];
     const near = (x, z) => (Number.isFinite(opts.x) ? Math.min(1, Math.hypot(x - opts.x, z - opts.z) / 12000) : 0);
-    const reads = readings(query);
+    const reads = readings(query, this.self);
     if (!reads[0].name.length) return hits;
     for (const { place, names } of this.places) {
       let s = 0;

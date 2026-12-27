@@ -23,6 +23,7 @@ import { ROLE, roleKind, applyRole } from './roles.js';
 import { ACT, BIKE, SCOOTER, PUSH_X } from './rig.js';
 import { GEAR, VARIANT } from './gear.js';
 import { ZONE, streetZone, monthOf, whiteNights } from './demand.js';
+import { theCity } from '../../cities/index.js';
 import { drawOpening } from '../../world/bridges/schedule.js';
 
 /** Kinds of rider. */
@@ -51,8 +52,8 @@ const PATIENCE = 20;
 /** Walking the bicycle, m/s, and how long it takes to get off or on, seconds. */
 const V_FOOT = 1.35;
 const MOUNT_S = 0.7;
-/** The carriageway of Nevsky, its bridges among it. */
-const NEVSKY = /невский проспект|(казанский|аничков|зел[её]ный|народный) мост/i;
+/** The carriageways nobody rides a bicycle over (key `people` of the city module). */
+const walkOver = (name) => theCity().people.walkBikesOver(name || '');
 /** A link between the two carriageways, or from a crossing to them, is part of the way across up to this length. */
 const CROSS_LINK = 40;
 const BIKE_TINTS = [0xb3262b, 0x2e6c54, 0x1e1f22, 0x4f6d93, 0xd8d3c8, 0xc77a1e, 0x2b4a7a, 0x6e6a64, 0x8a1e2b, 0x2f7f86];
@@ -316,19 +317,19 @@ export class Riders {
       g.sample(2 * e, g.length(2 * e) / 2, 0, _sm, 0);
       const name = g.nameOf(e) || '';
       z = streetZone(g.className(e), name, g.lanes(2 * e) + g.lanes(2 * e + 1), _sm.x, _sm.z);
-      if (name.toLowerCase().includes('набережная реки фонтанки')) z += 100;
+      if (theCity().people.cycleStreet(name)) z += 100;
       this._zone.set(e, z);
     }
     return z;
   }
 
   /** Is this junction on Nevsky? */
-  _onNevsky(node) {
+  _onWalkOver(node) {
     if (!this._nevNodes) {
       const g = this.g;
       this._nevNodes = new Uint8Array(g.nodeAdj0.length);
       for (let e = 0; e < g.edgeCount; e++) {
-        if (!(g.lanes(2 * e) > 0 || g.lanes(2 * e + 1) > 0) || !NEVSKY.test(g.nameOf(e) || '')) continue;
+        if (!(g.lanes(2 * e) > 0 || g.lanes(2 * e + 1) > 0) || !walkOver(g.nameOf(e))) continue;
         this._nevNodes[g.endNode(2 * e)] = 1;
         this._nevNodes[g.endNode(2 * e + 1)] = 1;
       }
@@ -343,11 +344,11 @@ export class Riders {
       const g = this.g;
       o = -1;
       const node = g.endNode(de);
-      if (this._onNevsky(node) && !NEVSKY.test(g.nameOf(de >> 1) || '')) {
+      if (this._onWalkOver(node) && !walkOver(g.nameOf(de >> 1))) {
         let best = 0.8;
         for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
           const q = g.adj[p];
-          if (q === (de ^ 1) || !(g.lanes(q) > 0) || !(g.deFlags[q] & DE.DRIVE) || NEVSKY.test(g.nameOf(q >> 1) || '')) continue;
+          if (q === (de ^ 1) || !(g.lanes(q) > 0) || !(g.deFlags[q] & DE.DRIVE) || walkOver(g.nameOf(q >> 1))) continue;
           const t = Math.abs(g.turn(de, q));
           if (t < best) {
             best = t;
@@ -376,7 +377,7 @@ export class Riders {
     if (cur.onConn) return (over >= 0 && nx === over) || link ? 2 : 0;
     if (over >= 0) return g.length(de) <= CROSS_LINK ? 2 : 1;
     // across: a few steps more, to the kerb
-    if (r.afoot && this._onNevsky(g.endNode(de ^ 1)) && !NEVSKY.test(g.nameOf(de >> 1) || '') && cur.s < Math.min(g.length(de) - 1, g.laneStart(de) + 7)) return 2;
+    if (r.afoot && this._onWalkOver(g.endNode(de ^ 1)) && !walkOver(g.nameOf(de >> 1)) && cur.s < Math.min(g.length(de) - 1, g.laneStart(de) + 7)) return 2;
     return link ? 1 : 0;
   }
 
@@ -392,7 +393,7 @@ export class Riders {
     const g = this.g;
     for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
       const q = g.adj[p];
-      if (!NEVSKY.test(g.nameOf(q >> 1) || '') || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
+      if (!walkOver(g.nameOf(q >> 1)) || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
       if (enter) this.occ.crossEnter(q ^ 1);
       else this.occ.crossLeave(q ^ 1);
     }
@@ -403,7 +404,7 @@ export class Riders {
     const g = this.g;
     for (let p = g.nodeAdj0[node]; p < g.nodeAdj0[node + 1]; p++) {
       const q = g.adj[p];
-      if (!NEVSKY.test(g.nameOf(q >> 1) || '') || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
+      if (!walkOver(g.nameOf(q >> 1)) || !((g.deFlags[q] | g.deFlags[q ^ 1]) & DE.DRIVE)) continue;
       if (!this.occ.crossingClear(q ^ 1, horizon)) return false;
     }
     return true;

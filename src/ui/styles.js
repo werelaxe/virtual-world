@@ -150,6 +150,8 @@ export const CSS = /* css */ `
 }
 .vw-keys > div { display: flex; align-items: center; gap: 0.5em; white-space: nowrap; }
 .vw-start-foot { margin-top: 1.4em; font-size: 0.74em; color: var(--vw-ink-3); }
+.vw-start-other { position: absolute; top: 1.1em; left: 1.2em; display: flex; gap: 0.5em; padding: 0.4em 0.7em; border: 0; background: none; color: var(--vw-ink-2); font-size: 0.9em; }
+.vw-start-other:hover { color: var(--vw-gold-2); }
 
 /* ----------------------------------------------------------------------------------------------- hud */
 .vw-hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.25s; }

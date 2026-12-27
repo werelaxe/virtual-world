@@ -1,29 +1,28 @@
 /**
  * The rules of the scooter rental: the season, the days without service, the speed that is allowed where one is.
- * The numbers of a city are in `src/cities/<id>/scooterZones.js`; without them only the city limit holds.
+ * The season, the limit and the zones are the city's (`scooter` of the city module; Petersburg: src/cities/spb/scooterZones.js);
+ * without zones only the limit of the city holds.
  *
  * ```js
- * const Z = new ScooterRules({ cityId, nav, ground });
+ * const Z = new ScooterRules({ zones, nav, ground });
  * Z.update(dt, x, z);        // about 4 looks a second; a new zone holds once it has lasted SETTLE seconds
  * Z.limit                    // km/h, 0: closed (the motor is off)
  * Z.name                     // of the slow or closed place, '' in the open city
  * ```
  */
-import { SCOOTER_ZONES } from '../../cities/spb/scooterZones.js';
+import { theCity } from '../../cities/index.js';
 
-const CITY_ZONES = { spb: SCOOTER_ZONES };
-
-/** Days of the year on which scooters stand in the streets: May to October (street.md §10.12). */
-export const SCOOTER_SEASON = Object.freeze([121, 304]);
-/** The limit where nothing else is known, km/h. */
-export const CITY_LIMIT = 20;
 /** Seconds a new zone must last before it counts (one crosses a corner without a change). */
 const SETTLE = 0.7;
 const LOOK = 0.25;
 /** A street's rule holds this far from its middle line, metres. */
 const STREET_REACH = 24;
 
-export const inSeason = (day) => day >= SCOOTER_SEASON[0] && day <= SCOOTER_SEASON[1];
+/** Whether scooters stand in the streets on a day of the year. */
+export const inSeason = (day) => {
+  const s = theCity().scooter.season;
+  return day >= s[0] && day <= s[1];
+};
 
 /** Even-odd test; `ring` is a flat list of planar (e, n). */
 export function inRing(ring, e, n) {
@@ -35,12 +34,12 @@ export function inRing(ring, e, n) {
 }
 
 export class ScooterRules {
-  /** @param {{cityId?: string, zones?: Object, nav?: Object|null, ground?: Object|null}} o */
+  /** @param {{zones?: Object|null, nav?: Object|null, ground?: Object|null}} o */
   constructor(o = {}) {
-    this.zones = o.zones || CITY_ZONES[o.cityId] || null;
+    this.zones = o.zones || null;
     this.streets = o.nav && !o.nav.empty && o.nav.streets && typeof o.nav.streets.nearest === 'function' ? o.nav.streets : null;
     this.ground = o.ground || null;
-    this.base = this.zones ? this.zones.city : CITY_LIMIT;
+    this.base = this.zones ? this.zones.city : theCity().scooter.limit;
     this.limit = this.base;
     this.name = '';
     this._hit = { edge: -1, dist: Infinity, x: 0, z: 0, s: 0, hx: 0, hz: 1, side: 0 };

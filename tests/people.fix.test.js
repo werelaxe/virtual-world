@@ -14,7 +14,7 @@ import { DRIVE_MOVES, createNav } from '../src/sim/nav.js';
 import { DE, EDGE } from '../src/sim/nav/const.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, BLOCK } from '../src/sim/people/places.js';
-import { SITES } from '../src/sim/people/sites.js';
+import SITES from '../src/cities/spb/sites.js';
 import { Riders, RIDER } from '../src/sim/people/riders.js';
 import { weddingSeason } from '../src/sim/people/demand.js';
 import { DOVE_EVERY, DOVE_FLY, DOVE_GO, DOVE_TAKE, doveAt, doveFlight, doveHands } from '../src/sim/people/doves.js';
@@ -324,7 +324,7 @@ describe.skipIf(!have)('on the real city', () => {
     // 8.5-10 x 1.9 x 1.5
     expect(limo.L).toBeGreaterThanOrEqual(8.5);
     expect(limo.L).toBeLessThanOrEqual(10);
-    const rows = SITES.spb.weddings.flatMap((w) => (w.cars || []).map((c) => ({ ...c, of: w.id })));
+    const rows = SITES.weddings.flatMap((w) => (w.cars || []).map((c) => ({ ...c, of: w.id })));
     expect(new Set(rows.map((r) => r.of)).size).toBeGreaterThanOrEqual(3);
     let limos = 0;
     let cars = 0;
@@ -359,7 +359,7 @@ describe.skipIf(!have)('on the real city', () => {
     expect(weddingSeason(226, 18)).toBe(-1);
     expect(weddingSeason(226, 13, { rain: 0.6 })).toBe(-1);
     expect(weddingSeason(16, 13)).toBe(-1); // a January Friday or Saturday
-    const cars = SITES.spb.weddings.flatMap((w) => w.cars || []);
+    const cars = SITES.weddings.flatMap((w) => w.cars || []);
     const occ = nav.occupancy;
     const n0 = occ.count;
     const pk = new ParkedRows(nav, cars);
@@ -378,7 +378,7 @@ describe.skipIf(!have)('on the real city', () => {
   }, 60000);
 
   it('brings the cars too when the rain stops while the player stands by: not before his eyes', () => {
-    const cars = SITES.spb.weddings.flatMap((w) => w.cars || []);
+    const cars = SITES.weddings.flatMap((w) => w.cars || []);
     const occ = nav.occupancy;
     const n0 = occ.count;
     const pk = new ParkedRows(nav, cars);
@@ -412,7 +412,7 @@ describe.skipIf(!have)('on the real city', () => {
   }, 60000);
 
   it('leaves the other lane to the traffic: nobody moves over behind the parked limousine and stands half across', () => {
-    const cars = SITES.spb.weddings.flatMap((w) => w.cars || []);
+    const cars = SITES.weddings.flatMap((w) => w.cars || []);
     const site = cars.find((w) => w.id === 'summer-garden');
     const [x, n] = site.at;
     const z = -n;

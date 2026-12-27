@@ -9,9 +9,9 @@
  *
  * `limit` in km/h, 0: closed, the motor is off. `street`: names of the nav graph. `ring`: planar metres (e, n).
  */
-import { cityGardens } from '../../world/vegetation/gardens.js';
+import gardens from './gardens.js';
 
-const garden = (id) => cityGardens('spb').gardens.filter((g) => g.id === id);
+const garden = (id) => gardens.gardens.filter((g) => g.id === id);
 const disc = (e, n, r) => {
   const out = [];
   for (let k = 0; k < 16; k++) out.push(e + Math.cos((k * Math.PI) / 8) * r, n + Math.sin((k * Math.PI) / 8) * r);

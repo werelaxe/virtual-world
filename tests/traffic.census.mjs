@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
 import { createProjection } from '../src/core/geo.js';
-import { STREETS, HOURS, measureStreet, formatCensus } from '../src/sim/traffic/census.js';
+import { HOURS, measureStreet, formatCensus } from '../src/sim/traffic/census.js';
+import { STREETS } from '../src/cities/spb/census.js';
+import { useCity } from '../src/cities/index.js';
+
+await useCity('spb');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 

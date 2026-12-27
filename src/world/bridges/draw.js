@@ -2,16 +2,16 @@
  * Geometry of the draw spans (pure: no three.js; used by the tile builder and the leaf builder in workers, by the
  * runtime and by the tests).
  *
- * `DRAW_SPANS` of schedule.js says where the lifting part of each bridge is in the world. This module adds what
+ * `cityDraw().spans` of schedule.js says where the lifting part of each bridge is in the world. This module adds what
  * the builders need to cut that part out of the fixed deck and to rebuild it as leaves that agree with the fixed
  * deck to the centimetre when they are down:
  *
- * - `DRAW_DECKS`: per bridge, the baked deck the span lies on: its profile (`L`, `rise`, `ramp` of the BridgePiece
+ * - `cityDraw().decks`: per bridge, the baked deck the span lies on: its profile (`L`, `rise`, `ramp` of the BridgePiece
  *   and its thickness `th`), the stations of the two ends of the span along the baked axis (`at`, in the order of
- *   `DRAW_SPANS`: x0/z0 first), the half-widths of the deck left and right of the baked axis (`side`), the stretch
+ *   the spans: x0/z0 first), the half-widths of the deck left and right of the baked axis (`side`), the stretch
  *   of the axis over water (`wet`) and the piers standing in it (`piers`, station ranges). With these every tile of
  *   a long bridge lays out the same spans and piers (the shore field alone gave different answers per tile).
- *   Like `DRAW_SPANS` they belong to the bake: tests/drawbridges.test.js checks them against the tiles.
+ *   Like the spans they belong to the bake: tests/drawbridges.test.js checks them against the tiles.
  * - `drawLeaves(name)`: the leaves of a bridge as frames: pivot point, direction, length, the deck surface along
  *   the leaf. A leaf turns about a horizontal axis across the bridge through its pivot point, which lies ON THE
  *   DECK SURFACE at the river face of the pier [E: real trunnions sit lower and further back, with a curved joint;
@@ -25,7 +25,7 @@
  * pivot axis, `c` metres to the right of the direction of the leaf as seen on the map. World = P + u a + Y h + k c with
  * u = (dx, 0, dz) and k = (-dz, 0, dx); raising by `t` radians maps (a, h) to (a cos t - h sin t, a sin t + h cos t).
  */
-import { DRAW_SPANS, drawSpan, raisedAngle } from './schedule.js';
+import { cityDraw, drawSpan, raisedAngle } from './schedule.js';
 import { deckProfile } from '../bridges.js';
 
 /** Roadway behind the pivot axis that belongs to the leaf and goes down into the pit, metres [E]. */
@@ -39,59 +39,13 @@ export const TOE_DEPTH = 1.05;
 export const BARRIER_AHEAD = 14;
 
 /**
- * The baked decks of the draw spans. Stations are metres along the baked way axis (`BridgePiece.ax`).
- * `piers`: `[from, to]` of every pier in the wet stretch; the two around `at` are the piers of the draw span.
- * Sources of the span schemes: docs/style/street.md 8.3 (Trinity: 10 spans from the left bank), landmarks.md 3.13
- * and 4.2; pier positions of the draw spans are the pier platforms of the mapped deck outlines; the other piers
- * are spaced evenly between them [E].
- */
-export const DRAW_DECKS = Object.freeze({
-  'Дворцовый мост': {
-    L: 254.05, rise: 4.66, ramp: 0.5, th: 1.91, at: [100.45, 157.05], side: [19.76, 8.43], wet: [6, 254.05],
-    piers: [[40.9, 46.9], [89.25, 100.45], [157.05, 168.25], [213.1, 219.1]],
-  },
-  'Благовещенский мост': {
-    L: 332.26, rise: 6.09, ramp: 0.5, th: 2.2, at: [131.1, 172.4], side: [26.8, 10.75], wet: [0, 332.26],
-    piers: [[35.2, 41.2], [77.7, 83.7], [121.4, 131.1], [172.4, 182], [218.8, 224.8], [259.2, 265.2], [297, 303]],
-  },
-  // from the Petrograd side (station 0) to the left bank: three stone arches, five steel arches, the draw span
-  // with its axis in the big granite pier, and the shore span (street.md 8.3)
-  'Троицкий мост': {
-    L: 553.64, rise: 6.5, ramp: 0.32, th: 2.2, at: [520.5, 477.5], side: [17.25, 7.26], wet: [0, 553.64],
-    piers: [[21.5, 25.5], [49.4, 53.4], [79.7, 86.7], [140, 147], [223.4, 230.4], [326.8, 333.8], [410.2, 417.2], [470.5, 477.5], [520.5, 532.1]],
-  },
-  // from the Vyborg side (station 0): five arch spans [E: sized to the mapped water], the draw span at the left
-  // bank with its axis in the wide pier, the shore span over the embankment road
-  'Литейный мост': {
-    L: 488.81, rise: 5.3, ramp: 0.136, th: 2.2, at: [330.3, 274.9], side: [24.5, 11.3], wet: [8, 378],
-    piers: [[54.4, 61.4], [107.8, 114.8], [161.1, 168.1], [214.5, 221.5], [267.9, 274.9], [330.3, 348]],
-  },
-  'Большеохтинский мост': {
-    L: 488.69, rise: 5.3, ramp: 0.232, th: 2.2, at: [293.8, 336], side: [15.1, 7.35], wet: [154, 480],
-    piers: [[283, 293.8], [336, 346.8]],
-  },
-  'мост Александра Невского': {
-    L: 807.38, rise: 5.3, ramp: 0.082, th: 2.2, at: [350.1, 400.6], side: [26.95, 8.9], wet: [134, 626],
-    piers: [[201.2, 205.2], [272.3, 276.3], [343.5, 350.1], [400.6, 406.4], [476.9, 480.9], [551.5, 555.5]],
-  },
-  'Биржевой мост': {
-    L: 238.49, rise: 4.37, ramp: 0.5, th: 1.82, at: [92.1, 145], side: [19.7, 7.43], wet: [0, 238.49],
-    piers: [[39.5, 43.5], [83, 92.1], [145, 154.2], [194.3, 198.3]],
-  },
-  'Тучков мост': {
-    L: 220.06, rise: 4.03, ramp: 0.5, th: 1.72, at: [85, 137.5], side: [27.1, 9.06], wet: [0, 220.06],
-    piers: [[77, 85], [137.5, 145]],
-  },
-});
-
-/**
- * The entry of `DRAW_DECKS` a BridgePiece is, or null: the piece must carry the name and be the main deck (the
+ * The entry of `cityDraw().decks` a BridgePiece is, or null: the piece must carry the name and be the main deck (the
  * side ramps of Liteyny and Bolsheokhtinsky bridges share the name but not the length).
  * @param {{n?: string, L?: number, of?: number}} piece
  */
 export function drawDeck(piece) {
   if (!piece || !piece.n) return null;
-  const d = DRAW_DECKS[piece.n];
+  const d = cityDraw().decks[piece.n];
   if (!d || piece.of !== undefined) return null;
   if (piece.L > 0 && Math.abs(piece.L - d.L) > 3) return null;
   return d;
@@ -113,6 +67,7 @@ export function drawDeck(piece) {
  */
 
 const cache = new Map();
+let cached = null; // the tables the cache was filled from
 
 /**
  * The leaves of a bridge (frozen, cached).
@@ -121,12 +76,17 @@ const cache = new Map();
  * @returns {Leaf[]} empty for a bridge that does not open
  */
 export function drawLeaves(name, curb = 0.15, waterLevel = -2.6) {
+  const city = cityDraw();
+  if (cached !== city) {
+    cache.clear();
+    cached = city;
+  }
   const key = `${name}|${curb}|${waterLevel}`;
   let out = cache.get(key);
   if (out) return out;
   out = [];
   const sp = drawSpan(name);
-  const d = DRAW_DECKS[name];
+  const d = cityDraw().decks[name];
   if (sp && d) {
     const len = Math.hypot(sp.x1 - sp.x0, sp.z1 - sp.z0);
     const ux = (sp.x1 - sp.x0) / len;
@@ -169,10 +129,10 @@ export function drawLeaves(name, curb = 0.15, waterLevel = -2.6) {
   return out;
 }
 
-/** Every leaf of the city, in the order of `DRAW_SPANS`. @returns {Leaf[]} */
+/** Every leaf of the city, in the order of `cityDraw().spans`. @returns {Leaf[]} */
 export function allLeaves(curb = 0.15, waterLevel = -2.6) {
   const out = [];
-  for (const sp of DRAW_SPANS) for (const l of drawLeaves(sp.name, curb, waterLevel)) out.push(l);
+  for (const sp of cityDraw().spans) for (const l of drawLeaves(sp.name, curb, waterLevel)) out.push(l);
   return out;
 }
 

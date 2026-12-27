@@ -12,7 +12,7 @@ from .geo import Projection
 ROOT = Path(__file__).resolve().parents[2]
 
 TILE_SIZE = 250       # metres, manifest.tileSize
-CHUNK_TILES = 4       # tiles per chunk side, manifest.chunkTiles
+CHUNK_TILES = 4       # tiles per chunk side unless city.json says otherwise (`chunkTiles`), manifest.chunkTiles
 #: Features are extracted this far beyond the baked tiles, so that wall flags, bridges and
 #: buffers near the edge see their neighbours.
 EXTRACT_MARGIN = 400.0
@@ -58,6 +58,17 @@ class City:
     @property
     def style(self) -> dict:
         return self.cfg.get("style", {})
+
+    @property
+    def chunk_tiles(self) -> int:
+        """Tiles per chunk side: `chunkTiles` of city.json (Moscow 2: 500 m files), else CHUNK_TILES."""
+        return int(self.cfg.get("chunkTiles", CHUNK_TILES))
+
+    @property
+    def paint(self):
+        """The colours that the words of the map stand for in this city (`paint` of city.json, colors.CityPaint)."""
+        from .colors import CityPaint
+        return CityPaint(self.cfg.get("paint"))
 
     @property
     def tile_bounds(self) -> Bounds:

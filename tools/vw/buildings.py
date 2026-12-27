@@ -30,7 +30,7 @@ import shapely
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
-from .colors import normalize_color, wall_paint
+from .colors import CityPaint, normalize_color
 from .config import TILE_SIZE, City
 from .geom import GRID, MIN_AREA, decode_ring, encode_polygon, inset, pairs, polygonal, polygons, thinner_than
 from .heights import (POINTED, RELIGIOUS, STYLE_SOURCES, YEAR_SOURCES, canonical_style, era_from, guess_era,
@@ -165,22 +165,26 @@ def _too_thin_for_windows(poly: Polygon, vol: dict) -> bool:
     return max(math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), math.hypot(c[2][0] - c[1][0], c[2][1] - c[1][1])) < 2.4
 
 
-def _common(tags: dict, part: bool = False, stats: dict | None = None) -> dict:
+def _common(tags: dict, part: bool = False, stats: dict | None = None, paint: CityPaint = CityPaint(),
+            repaint: dict | None = None) -> dict:
     """Optional descriptive attributes shared by buildings and parts.
 
     The wall colour of the tags becomes a facade paint (`colors.wall_paint`: a CSS keyword is the palette paint of
-    its hue, a hex value is clamped to the plaster range); on a part a gilded colour is kept. `stats` counts the
+    its hue, a hex value is clamped to the plaster range; `paint` holds the city's own table); on a part a gilded
+    colour is kept. `repaint` ({colour of the map: colour}, volumes.json) goes before both. `stats` counts the
     walls whose colour that changed."""
+    again = {normalize_color(k): normalize_color(v) for k, v in (repaint or {}).items()}
     a: dict = {}
     raw = tags.get("building:colour") or tags.get("building:color") or tags.get("colour")
-    c = wall_paint(raw, gilt_ok=part)
+    c = again.get(normalize_color(raw)) or paint.wall(raw, gilt_ok=part, brick="brick" in str(tags.get("building:material", "")))
     if c:
         a["c"] = c
         if stats is not None:
             stats["tagged"] += 1
             if c != normalize_color(raw):
                 stats["changed"] += 1
-    rc = normalize_color(tags.get("roof:colour") or tags.get("roof:color"))
+    raw = tags.get("roof:colour") or tags.get("roof:color")
+    rc = again.get(normalize_color(raw)) or paint.roof(raw)
     if rc:
         a["rc"] = rc
     m = tags.get("building:material") or tags.get("building:cladding")
@@ -478,6 +482,8 @@ def load_volume_overrides(city: City, log=print) -> dict:
 _VOLUME_KEYS = ("h", "mh", "rs", "rh", "lv")
 #: an entry of volumes.json with one of these says what stands on the outline: the rules of domes.py keep off
 _RULE_KEYS = _VOLUME_KEYS + ("add", "drop")
+#: keys of an entry for a building that leave its resolved volume alone
+_LOOK_KEYS = ("split", "k", "church", "c", "rc", "repaint", "domeRc", "parts")
 
 
 def _override_volume(vol: dict, ov: dict) -> dict:
@@ -574,8 +580,8 @@ def _apply_volume_overrides(city: City, B: list[dict], P: list[dict], children: 
         if not ov:
             continue
         seen.add(b["id"])
-        if not b.get("split") and all(k in ("split", "k", "church") or k.startswith("_") for k in ov):
-            continue                       # an entry that only splits the outline or names its kind keeps the volume
+        if not b.get("split") and all(k in _LOOK_KEYS or k.startswith("_") for k in ov):
+            continue                       # an entry that only splits the outline, names its kind or paints it keeps the volume
         b["vol"] = _override_volume(b["vol"], ov)
         b["vol_override"] = True
         if "nw" in ov:
@@ -750,7 +756,9 @@ def run(city: City, cache: Cache, log=print) -> None:
     paint_p: dict[str, int] = defaultdict(int)
     n_enriched = 0
     unknown_src: dict[str, int] = defaultdict(int)
-    kinds = {i: str(ov["k"]) for i, ov in load_volume_overrides(city, lambda *_: None).items() if ov.get("k")}
+    overrides = load_volume_overrides(city, lambda *_: None)
+    kinds = {i: str(ov["k"]) for i, ov in overrides.items() if ov.get("k")}
+    paint = city.paint
     n_kind = 0
     modelled = domes.modelled_ids(city)
     for b in B:
@@ -761,7 +769,8 @@ def run(city: City, cache: Cache, log=print) -> None:
         if is_cabinet(t, b["g"].area):
             b["tag"] = _cabinet_tags(b["tag"])
             b["cabinet"] = True
-        b["common"] = _common(t, stats=paint_b)
+        ov = {} if b.get("split") else overrides.get(b["id"]) or {}
+        b["common"] = _common(t, stats=paint_b, paint=paint, repaint=ov.get("repaint"))
         en = enrich.get(str(b["id"]))
         if en and not b.get("split"):
             n_enriched += 1
@@ -770,6 +779,10 @@ def run(city: City, cache: Cache, log=print) -> None:
             # the piece's facts; its `lv` and `h` are volume keys, applied after the volumes are resolved, so that
             # they do not count as tagged storeys for the default storeys of its neighbours
             _apply_facts(b, {k: v for k, v in b["split"].items() if k not in ("lv", "h")}, unknown_src, True)
+        for key in ("c", "rc"):                     # a colour set by hand goes before every other source
+            col = normalize_color(ov.get(key))
+            if col:
+                b["common"][key] = col
         if not b.get("split") and b["id"] not in modelled:
             # what the building is: volumes.json `k`, else its tag, corrected for churches (domes.sacred_kind)
             k = kinds.get(b["id"]) or domes.sacred_kind(b)
@@ -818,6 +831,10 @@ def run(city: City, cache: Cache, log=print) -> None:
                                   religious=b["k"] in RELIGIOUS or b["tags"].get("amenity") == "place_of_worship")
         b["solid"] = _solid_by_tags(b["tags"], b["k"], False)
         b["nw"] = b["solid"] or _too_thin_for_windows(b["g"], b["vol"])
+        if "rc" not in b["common"] and b["k"] not in RELIGIOUS and not b["solid"]:
+            rc = paint.guess_roof(b["id"], b["vol"]["rs"] == "flat")
+            if rc:
+                b["common"]["rc"] = rc
 
     # ------------------------------------------------------------------ 5. parts: parents, inheritance, remainder
     btree = shapely.STRtree([b["g"] for b in B])
@@ -842,9 +859,14 @@ def run(city: City, cache: Cache, log=print) -> None:
         tg = read_tags(t)
         if par and par.get("cabinet") and "height" not in t:
             p["drop"] = True                # storeys counted on a cabinet
-        common = _common(t, part=True, stats=paint_p)
+        pov = overrides.get(par["id"]) or {} if par and not par.get("split") else {}
+        common = _common(t, part=True, stats=paint_p, paint=paint, repaint=pov.get("repaint"))
         common.pop("ad", None)
+        if pov.get("parts") is False or (pov.get("parts") == "measured" and "height" not in t):
+            p["drop"] = True                # the mapped parts do not describe the building (volumes.json `parts`)
         if par:
+            if pov.get("domeRc") and "rc" not in common and normalize_roof_shape(tg.get("rs")) in POINTED:
+                common["rc"] = normalize_color(pov["domeRc"])
             for key in ("c", "rc", "m", "rm"):
                 if key not in common and key in par["common"]:
                     common[key] = par["common"][key]

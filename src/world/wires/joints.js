@@ -15,8 +15,8 @@
  * reaches from a leaf to something else, so the bridging pieces are gone while a leaf is up and nothing hangs in the
  * air: no state, no rebuild.
  */
-import { DRAW_SPANS } from '../bridges/schedule.js';
-import { DRAW_DECKS, drawLeaves, leafRest } from '../bridges/draw.js';
+import { cityDraw } from '../bridges/schedule.js';
+import { drawLeaves, leafRest } from '../bridges/draw.js';
 import { drawStyle, lampStations } from '../bridges/leaf.js';
 import { SPAN_ABOVE } from './kinds.js';
 
@@ -53,9 +53,9 @@ const LAMP_CLEAR = 1.3;
  */
 export function leafJoints(curb = 0.15, waterLevel = -2.6) {
   const out = [];
-  for (const sp of DRAW_SPANS) {
+  for (const sp of cityDraw().spans) {
     const leaves = drawLeaves(sp.name, curb, waterLevel);
-    const deck = DRAW_DECKS[sp.name];
+    const deck = cityDraw().decks[sp.name];
     if (!leaves.length || !deck) continue;
     const l = leaves[0];
     const total = l.len + (leaves[1] ? leaves[1].len : 0);

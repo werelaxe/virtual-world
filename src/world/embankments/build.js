@@ -20,8 +20,10 @@ import { buildPolyGrid, classify, buildItemGrid } from '../geom/grid.js';
 import { hashFloat } from '../../core/rng.js';
 import { shoreSegments, chainRuns, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength, pointAt } from './shore.js';
 import { closeNotches, deckPlans, cutAtDecks, onDeck, DROP } from '../bridges/edges.js';
-import { classifyBank, isBeach, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, OWN_CORNERS } from './rules.js';
+import { classifyBank, isBeach, WALL, RAIL, POST, RAILINGS, WALLS, SLOPE_RUN, SLOPE_MAX_WIDTH, IRON_COLOR, IRON_GRI_COLOR, ownCorners } from './rules.js';
 import { KIND } from './patterns.js';
+import { theCity } from '../../cities/index.js';
+import { cut as cutOnLattice, fieldOf, STEP } from '../relief/field.js';
 
 /** Depth of the river bed below the water (the same as terrain.js). */
 const BED_DEPTH = 1.4;
@@ -47,8 +49,9 @@ export function lin(hex) {
   ];
 }
 
-const C_CANAL = lin(0x9d9187);
-const C_NEVA = lin(0xa98d83);
+// the stone of small waters and of the great river: the city's (`banks.stone`), set when a tile is begun
+let C_CANAL = null;
+let C_NEVA = null;
 const C_GRASS = lin(0x5d7240);
 const C_SAND = lin(0xb9a783);
 const q8 = (v) => Math.max(-127, Math.min(127, Math.round(v * 127)));
@@ -313,7 +316,7 @@ export function bankStretches(tile, opts) {
 
   for (const run of runs) {
     if (lineLength(run.pts) < 1.5) continue;
-    const simp = simplifyLine(run.pts, 0.05);
+    const simp = simplifyLine(run.pts, 0.05, tile.h ? STEP : 0);
     // remember which original segment each simplified vertex starts
     const segOf = simp.index;
     let pts = simp.pts;
@@ -425,11 +428,14 @@ export function buildEmbankments(tile, opts) {
   const T = opts.tileSize || 250;
   const waterLevel = opts.waterLevel !== undefined ? opts.waterLevel : -2.6;
   const bed = waterLevel - BED_DEPTH;
+  const { stone } = theCity().banks;
+  C_CANAL = lin(stone.canal);
+  C_NEVA = lin(stone.river);
   const seed = ((opts.i + 512) * 4099 + (opts.j + 512)) | 0;
   const { stretches, grid, polyKind, S, decks } = bankStretches(tile, opts);
   // corners of the bridges whose landmark model builds them in stone: the iron runs into that stone, without a pedestal
   const own = [];
-  for (const b of tile.bridges || []) if (b && OWN_CORNERS.has(b.n) && Array.isArray(b.p) && b.p[0]) own.push(b.p[0]);
+  for (const b of tile.bridges || []) if (b && ownCorners(b.n) && Array.isArray(b.p) && b.p[0]) own.push(b.p[0]);
   const ownCorner = (x, y) => {
     for (const r of own) for (let q = 0; q < r.length; q += 2) if (Math.hypot(r[q] / 100 - x, r[q + 1] / 100 - y) < 1.2) return true;
     return false;
@@ -651,7 +657,7 @@ export function buildEmbankments(tile, opts) {
     }
   }
 
-  const mesh = st.finish();
+  const mesh = cutOnLattice(st.finish(), fieldOf(tile)); // (a flat city: as it is)
   const segArr = new Float32Array(segs);
   const triArr = new Float32Array(tris);
   stats.bays = bays.length / BAY_STRIDE;

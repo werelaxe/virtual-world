@@ -1,6 +1,10 @@
 {
   "id": "spb",
   "name": { "ru": "Санкт-Петербург", "en": "Saint Petersburg" },
+  "card": {
+    "ru": "Гранит набережных, золото шпилей и дворы-колодцы",
+    "en": "Granite embankments, golden spires and courtyard wells"
+  },
   "source": {
     "pbfUrl": "https://download.openstreetmap.fr/extracts/russia/northwestern_federal_district/saint_petersburg-latest.osm.pbf",
     "pbfCache": ".cache/osm/saint_petersburg.osm.pbf"

@@ -4,7 +4,7 @@
  * "Night", 10.4).
  *
  * The timetable and the place of every lifting part come from `src/world/bridges/schedule.js` (a pure module):
- * `DRAW_SPANS` = `[{ name, x0, z0, x1, z1, hw, leaves }]`, the axis of the lifting part pivot to pivot (one
+ * `cityDraw().spans` = `[{ name, x0, z0, x1, z1, hw, leaves }]`, the axis of the lifting part pivot to pivot (one
  * leaf: pivot to free end) in world metres with its half-width, and `drawClosed(name, hours, dayOfYear)`: true
  * from five minutes before the leaves start to rise until they are down again. The barriers stand
  * `GATE_AHEAD` metres before each end of that axis (the same 14 m as `BARRIER_AHEAD` of the bridge models), so
@@ -58,15 +58,15 @@ export class DrawGates {
   /**
    * @param {{streets?: Object, tram?: Object}} graphs `NavGraph`s (either may be missing or empty)
    * @param {Object} [opts]
-   * @param {Array} [opts.spans] the lifting parts (default: `DRAW_SPANS` of the schedule module)
+   * @param {Array} [opts.spans] the lifting parts (default: `cityDraw().spans`)
    * @param {(name: string, hours: number, day: number) => boolean} [opts.closedAt] default: `drawClosed`
-   * @param {Object} [opts.times] opening windows by name (default: `DRAW_TIMES`), for the length of the queue
+   * @param {Object} [opts.times] opening windows by name (default: `cityDraw().times`), for the length of the queue
    */
   constructor(graphs = {}, opts = {}) {
     /** The lifting parts, as in the schedule module. */
-    this.spans = (opts.spans || schedule.DRAW_SPANS || []).filter((s) => s && typeof s.name === 'string' && Number.isFinite(s.x0 + s.z0 + s.x1 + s.z1 + s.hw));
+    this.spans = (opts.spans || schedule.cityDraw().spans).filter((s) => s && typeof s.name === 'string' && Number.isFinite(s.x0 + s.z0 + s.x1 + s.z1 + s.hw));
     this.closedAt = opts.closedAt || (typeof schedule.drawClosed === 'function' ? schedule.drawClosed : () => false);
-    this.times = opts.times || schedule.DRAW_TIMES || {};
+    this.times = opts.times || schedule.cityDraw().times;
     this.ahead = typeof schedule.CLOSE_AHEAD === 'number' ? schedule.CLOSE_AHEAD : 5 / 60;
     const n = this.spans.length;
     /** Per span: 1 while nobody may enter it. */

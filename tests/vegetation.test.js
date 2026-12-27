@@ -100,6 +100,18 @@ describe('species', () => {
 });
 
 describe('tree models', () => {
+  it('dense conifers are full from the side, within the budget; the plain ones stay as they were', () => {
+    for (const lod of [0, 1]) {
+      const plain = buildTreeGeometry(3, lod, 3), full = buildTreeGeometry(3, lod, 3, true);
+      expect(full.triangles).toBeGreaterThan(plain.triangles);
+      expect(full.triangles).toBeLessThan(lod ? 260 : 2200);
+      expect(full.bounds[1]).toBeGreaterThan(-0.08);
+      for (const k of [0, 2, 3, 5]) expect(Math.abs(full.bounds[k])).toBeLessThan(FAMILY_SHAPE[3].radius * 1.6);
+      const p = plain.attributes.position, q = full.attributes.position;
+      for (let i = 0; i < p.length - 24; i++) expect(q[i]).toBe(p[i]); // all but the tuft at the top, which comes last
+    }
+  });
+
   for (let f = 0; f < 5; f++) {
     for (const lod of [0, 1]) {
       it(`family ${f} LOD ${lod}: sane mesh`, () => {

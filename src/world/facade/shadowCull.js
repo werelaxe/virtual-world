@@ -19,6 +19,7 @@
  * reserves for the cascades) and changes nothing of theirs except `shadow.needsUpdate`.
  */
 import { Box3, Matrix4 } from 'three';
+import { RELIEF_FIX, currentRelief } from '../relief.js';
 
 /** Where a cascade stops deciding alone, as a share of its half-size (patches.js `FADE_START`). */
 const FADE_START = 0.84;
@@ -33,6 +34,8 @@ const drawnAgainst = new WeakMap();
 const _box = new Box3();
 const _m = new Matrix4();
 const _b = new Float64Array(6);
+const _hill = new Float64Array(6);
+const _span = [0, 0];
 /** Counters for the debug overlay and the tests: casters and batch instances left out since the start. */
 export const cullStats = { casters: 0, instances: 0, redraws: 0 };
 let frame = 0;
@@ -139,6 +142,16 @@ export function needlessIn(box, shadowCamera, o = 0) {
   if (Math.abs(p[12] - q[12]) > 1e-3 || Math.abs(p[13] - q[13]) > 1e-3 || Math.abs(p[14] - q[14]) > 1e-3) return false;
   const rec = drawnAgainst.get(outer.light);
   if (rec && rec.frame !== frame) drawnAgainst.delete(outer.light); // the map is drawn again: the old record is void
+  const relief = currentRelief();
+  if (relief.on) {
+    // the maps lie in a frame fixed to the city: from the lowest to the highest ground under the box
+    relief.boxRange(box[o], box[o + 2], box[o + 3], box[o + 5], _span);
+    for (let c = 0; c < 6; c++) _hill[c] = box[o + c];
+    _hill[1] += _span[0] - RELIEF_FIX;
+    _hill[4] += _span[1] - RELIEF_FIX;
+    box = _hill;
+    o = 0;
+  }
   if (!insideCascade(box, inner.cam, reach(outer) + reach(inner) + 0.5, o)) return false;
   if (!drawnAgainst.has(outer.light)) drawnAgainst.set(outer.light, { light: inner.light, x: p[12], y: p[13], z: p[14], r: inner.cam.right, frame });
   cullStats.casters++;

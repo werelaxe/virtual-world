@@ -15,7 +15,11 @@ globalThis.__robotGlob = (from, pattern) => {
   const walk = (dir, rel, k) => {
     const part = parts[k];
     if (part === undefined) {
-      if (!statSync(dir).isFile()) return;
+      try {
+        if (!statSync(dir).isFile()) return;
+      } catch {
+        return; // `*/index.js` below a file, or a folder without one
+      }
       out[rel.join('/')] = rel[rel.length - 1].endsWith('.json') ? async () => ({ default: JSON.parse(readFileSync(dir, 'utf8')) }) : () => import(pathToFileURL(dir).href);
       return;
     }

@@ -19,6 +19,8 @@
  * ```
  */
 
+import { currentRelief } from './relief.js';
+
 const decoder = new TextDecoder();
 
 /** First wait before a failed chunk is requested again; doubles with every failure up to RETRY_MAX_MS. */
@@ -80,7 +82,7 @@ export class ChunkStore {
       const bad = this._failed.get(key);
       if (bad && this._now() < bad.retryAt) return Promise.reject(bad.error);
       p = this.workers
-        .call('tiles.loadChunk', { url: this.city.chunkUrl(key) }, { priority: ((opts && opts.priority) || 0) + 1e6, timeout: LOAD_TIMEOUT_MS })
+        .call('tiles.loadChunk', { url: this.city.chunkUrl(key), relief: currentRelief().chunkPatch(key, this.city) }, { priority: ((opts && opts.priority) || 0) + 1e6, timeout: LOAD_TIMEOUT_MS })
         .then(
           (res) => {
             const tiles = new Map();

@@ -11,6 +11,7 @@ import { MeshStandardMaterial, Vector2 } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { DecalLevel, makeDecalMaterial } from '../../core/decal.js';
+import { reliefMode } from '../relief.js';
 import { DECAL, DASH } from './street.js';
 import { glslColor, SHADE } from './groundShader.js';
 
@@ -431,5 +432,6 @@ export function createStreetMaterial(opts) {
       lights_fragment_end: { after: SKY },
     },
   });
-  return makeDecalMaterial(m, DecalLevel.PATCH);
+  // (on a hill the paint takes the slope of the ground it lies on; nothing changes in a flat city)
+  return reliefMode(makeDecalMaterial(m, DecalLevel.PATCH), 'normal');
 }

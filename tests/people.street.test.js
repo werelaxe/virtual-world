@@ -23,7 +23,8 @@ import { Riders, RIDER, KERB_STRIP, WHEEL_MONTH, SCOOTER_FLEETS, riderDensity, r
 import { dogShare, dogScale, WHY_DOG } from '../src/sim/people/dogs.js';
 import { DOG } from '../src/sim/people/gear.js';
 import { FarDots, FAR_CELL, FAR_CAP, farExpect, farColor } from '../src/sim/people/fardots.js';
-import { DRAW_SPANS, drawClosed } from '../src/world/bridges/schedule.js';
+import { drawClosed } from '../src/world/bridges/schedule.js';
+import { DRAW_SPANS } from '../src/cities/spb/bridges.js';
 
 const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');

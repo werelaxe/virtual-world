@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <meta name="description" content="Виртуальная прогулка по реальному городу в масштабе 1:1" />
+    <meta name="description" content="Виртуальная прогулка по реальным городам в масштабе 1:1: Санкт-Петербург и Москва" />
     <title>Виртуальный город</title>
-    <meta name="claude:search" content="Виртуальный Петербург: трёхмерный симулятор реального города в масштабе 1:1, построенный по данным OpenStreetMap. Можно ходить, бегать, прыгать и летать по улицам, набережным и крышам, смотреть достопримечательности, менять время суток и дальность прорисовки. Open-world walking and flying simulator of Saint Petersburg in the browser." />
+    <meta name="claude:search" content="Виртуальные Петербург и Москва: трёхмерные города в масштабе 1:1 по данным OpenStreetMap. Можно ходить, бегать, прыгать и летать по улицам, набережным и крышам, смотреть достопримечательности, менять время суток и дальность прорисовки. Open-world walking and flying simulator of Saint Petersburg and Moscow in the browser." />
     <link rel="icon" href="data:," />
     <style>
       html,
@@ -48,6 +48,11 @@
         background: radial-gradient(ellipse at center, rgba(22, 28, 40, 0.55) 0%, rgba(12, 16, 24, 0.86) 100%);
         user-select: none;
       }
+      /* over the picture of the city (src/ui/choose.js, createCurtain): dark behind the words only */
+      #overlay.picture {
+        background: radial-gradient(ellipse 60% 50% at 50% 50%, rgba(12, 15, 28, 0.66) 0%, rgba(12, 15, 28, 0.36) 60%, rgba(12, 15, 28, 0.22) 100%);
+        text-shadow: 0 1px 10px rgba(8, 10, 20, 0.9);
+      }
       #overlay[hidden] {
         display: none;
       }
@@ -74,6 +79,33 @@
         color: #ffb4a8;
         max-width: 720px;
       }
+      /* how far the loading is: the same thin line the start screen of the city goes on with */
+      #overlay .bar {
+        width: min(330px, 78vw);
+        height: 2px;
+        overflow: hidden;
+        background: rgba(242, 239, 230, 0.16);
+      }
+      #overlay .bar[hidden] {
+        display: none;
+      }
+      #overlay .bar i {
+        display: block;
+        width: 0;
+        height: 100%;
+        background: #dcbd74;
+        transition: width 0.4s;
+      }
+      #overlay .hints button {
+        padding: 10px 24px;
+        border: 1px solid rgba(220, 189, 116, 0.7);
+        border-radius: 3px;
+        background: none;
+        color: #f1dba0;
+        font: inherit;
+        font-size: 15px;
+        cursor: pointer;
+      }
       #overlay .hints {
         font-size: 13px;
         opacity: 0.7;
@@ -88,6 +120,7 @@
     <div id="overlay">
       <div class="title" data-role="title">Виртуальный город</div>
       <div class="status" data-role="status">Загрузка…</div>
+      <div class="bar" data-role="bar" hidden><i></i></div>
       <div class="hints" data-role="hints"></div>
     </div>
     <noscript>Для работы нужен JavaScript.</noscript>

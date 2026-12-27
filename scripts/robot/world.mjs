@@ -29,6 +29,7 @@ import * as vegetationTask from '../../src/workers/tasks/vegetation.js';
 import * as waterfront from '../../src/workers/tasks/waterfront.js';
 import { buildNav } from '../../src/sim/nav/build.js';
 import { createNav, DRIVE_MOVES, CLOSED_WAYS } from '../../src/sim/nav.js';
+import { useCity } from '../../src/cities/index.js';
 
 const unzip = (file) => {
   const b = readFileSync(file);
@@ -64,6 +65,7 @@ export class RobotWorld {
 
   /** Landmarks and the rules of the city; once, before the first tile. */
   async init() {
+    await useCity(this.id);
     const T = this.T;
     const constants = { origin: this.manifest.origin, curbHeight: this.curb, waterLevel: this.waterLevel };
     const replaced = new Set();

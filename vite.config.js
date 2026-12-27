@@ -32,5 +32,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.js'],
     environment: 'node',
+    // the tests stand in Petersburg unless they choose another city
+    setupFiles: ['tests/setup.js'],
   },
 });

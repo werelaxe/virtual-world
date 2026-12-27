@@ -14,9 +14,11 @@ import { NODE, MOVER } from '../src/sim/nav/const.js';
 import { createProjection } from '../src/core/geo.js';
 import { BODY, BODY_INDEX, LIVERY, pickUrgentVehicle, pickRankTaxi } from '../src/sim/vehicles/catalog.js';
 import { rng as makeRng } from '../src/core/rng.js';
-import { densityShare, laneDensityAt, laneDensity, laneFlow, carFactor } from '../src/sim/traffic/clock.js';
+import { theCity } from '../src/cities/index.js';
+import { CITY_KIND, densityShare, laneDensityAt, laneDensity, laneFlow, carFactor } from '../src/sim/traffic/clock.js';
 import { parkedOnEdge, taxiRanks, policePosts, stopGrid, REC, P } from '../src/sim/traffic/parked.js';
-import { STREETS, HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
+import { STREETS } from '../src/cities/spb/census.js';
+import { HOURS, measureStreet, streetStretch, stretchTarget, walkerSpot, formatCensus } from '../src/sim/traffic/census.js';
 import { TrafficSim, WHY, carsOverlap } from '../src/sim/traffic/sim.js';
 import { TransitSim, WHY as TRANSIT_WHY } from '../src/sim/transit/sim.js';
 
@@ -71,7 +73,8 @@ function zebraCity() {
 
 describe('the columns of life.md 3.4', () => {
   it('joins peak, 13:00 and 03:00 by straight lines', () => {
-    for (let kind = 0; kind <= 4; kind++) {
+    // main and ordinary streets, then the rows of the city
+    for (let kind = 0; kind < CITY_KIND + theCity().streets.flows.length; kind++) {
       expect(densityShare(kind, 1)).toBeCloseTo(1, 6);
       expect(densityShare(kind, 0)).toBeCloseTo(0, 6);
       // monotone
@@ -83,8 +86,8 @@ describe('the columns of life.md 3.4', () => {
       }
     }
     // Nevsky: 3.7 / 2.3 / 0.1 per 100 m of lane; an embankment: 2.8 / 1.4 / 0.2
-    expect(densityShare(0, 0.85)).toBeCloseTo(2.3 / 3.7, 2);
-    expect(densityShare(0, 0.05)).toBeCloseTo(0.1 / 3.7, 2);
+    expect(densityShare(CITY_KIND, 0.85)).toBeCloseTo(2.3 / 3.7, 2);
+    expect(densityShare(CITY_KIND, 0.05)).toBeCloseTo(0.1 / 3.7, 2);
   });
 
   it('gives every drivable edge a density and a flow that follow the car factor', () => {

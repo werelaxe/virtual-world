@@ -5,7 +5,8 @@ import { Motion } from '../src/player/motion.js';
 import { Player } from '../src/core/player.js';
 import { Events } from '../src/core/events.js';
 import { ScooterRide, STAND, EYE_UP, PUSH, KERB_MAX } from '../src/sim/scooter/ride.js';
-import { ScooterRules, inSeason, CITY_LIMIT } from '../src/sim/scooter/rules.js';
+import { ScooterRules, inSeason } from '../src/sim/scooter/rules.js';
+import { SCOOTER_ZONES } from '../src/cities/spb/scooterZones.js';
 import { buildScooterModel } from '../src/sim/scooter/model.js';
 import { SCOOTER } from '../src/sim/people/rig.js';
 import { Scenes } from '../src/sim/people/scenes.js';
@@ -237,7 +238,7 @@ describe('scooter: rules', () => {
   it('slow, closed and open places of Saint Petersburg', () => {
     let street = 'Казанская улица';
     const nav = { streets: { nearest: (x, z, r, hit) => ((hit.dist = 5), 1), nameOf: () => street } };
-    const Z = new ScooterRules({ cityId: 'spb', nav });
+    const Z = new ScooterRules({ zones: SCOOTER_ZONES, nav });
     Z.reset(0, 0);
     expect(Z.limit).toBe(0);
     expect(Z.name).toBe('Дворцовая площадь');
@@ -263,7 +264,7 @@ describe('scooter: rules', () => {
     expect(Z.closed(129, 500, 500)).toBe(true);
     expect(Z.closed(129, 0, -2500)).toBe(false);
     expect(Z.closed(172, 500, 500)).toBe(false);
-    expect(new ScooterRules({ cityId: 'nowhere' }).at(0, 0).limit).toBe(CITY_LIMIT);
+    expect(new ScooterRules().at(0, 0).limit).toBe(20);
   });
 });
 

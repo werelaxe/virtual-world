@@ -43,6 +43,7 @@ import {
   DynamicDrawUsage,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
+import { theCity } from '../../cities/index.js';
 import { PARAM_TEXELS } from './build.js';
 import { MAT, PART } from './catalog.js';
 import { PLACE_GLSL, SEAT_PITCH, STAND_PITCH } from './crew.js';
@@ -350,6 +351,7 @@ float ttDigit(vec2 q, float h) { return ttSeg(q, TT_DIGITS[int(floor(fract(h) * 
 float ttLetter(vec2 q, float h) { return ttSeg(q, TT_LETTERS[int(floor(fract(h) * 7.99))]); }
 /* A Russian public-transport plate (life.md 3.6: yellow, "АВ 123 78"), uv in [0,1]^2 across the plate.
    Returns 0 for the field, 1 for black print. */
+uniform vec3 uTPlate; // first digit of the region, the other first digit, the second digit (the city's)
 float ttPlate(vec2 uv, float seed) {
   if (uv.x < 0.012 || uv.x > 0.988 || uv.y < 0.05 || uv.y > 0.95) return 1.0; // frame
   if (abs(uv.x - 0.76) < 0.006) return 1.0; // the region divider
@@ -363,11 +365,11 @@ float ttPlate(vec2 uv, float seed) {
     float h = fract(seed * (3.1 + float(k) * 1.7));
     ch = max(ch, k < 2 ? ttLetter(q, h) : ttDigit(q, h));
   }
-  // region: 78 or 98 in the upper part of the box, the flag strip below
+  // region (78 or 98 in Petersburg) in the upper part of the box, the flag strip below
   vec2 cr = vec2(0.075, 0.42);
-  float reg = fract(seed * 5.3) < 0.7 ? 7.0 : 9.0;
-  ch = max(ch, ttSeg((uv - vec2(0.795, 0.44)) / cr, TT_DIGITS[int(reg)]));
-  ch = max(ch, ttSeg((uv - vec2(0.885, 0.44)) / cr, TT_DIGITS[8]));
+  float reg = fract(seed * 5.3) < 0.7 ? uTPlate.x : uTPlate.y;
+  ch = max(ch, ttSeg((uv - vec2(0.795, 0.44)) / cr, TT_DIGITS[int(reg + 0.5)]));
+  ch = max(ch, ttSeg((uv - vec2(0.885, 0.44)) / cr, TT_DIGITS[int(uTPlate.z + 0.5)]));
   if (uv.y > 0.14 && uv.y < 0.3 && uv.x > 0.79 && uv.x < 0.97) ch = max(ch, step(uv.x, 0.9) * 0.6);
   return ch;
 }
@@ -382,6 +384,7 @@ const SECTION_FRAGMENT = /* glsl */ `
 uniform highp sampler2D uTParam;
 uniform sampler2D uTAtlas;
 uniform float uTHasAtlas;
+uniform float uTSlogan; // cell of the atlas with the words on the side of an electric bus, -1 none
 #ifdef TT_DEPTH
 uniform mat4 projectionMatrix;
 #endif
@@ -403,6 +406,13 @@ float ttLed(vec2 uv, float cell, vec2 span, vec2 grid, float pitch, float dist) 
   float dotm = smoothstep(0.5, 0.3, length(fract(g) - 0.5));
   float far = clamp(dist * uTPix / pitch - 0.4, 0.0, 1.0);
   return m * mix(dotm, 0.62, far);
+}
+
+// words printed on the paint: the text part of an atlas cell (the right three quarters), uv 0..1 (v down)
+float ttPrint(vec2 uv, float cell) {
+  float col = mod(cell, ${ATLAS_COLS}.0);
+  float row = floor(cell / ${ATLAS_COLS}.0);
+  return uTHasAtlas < 0.5 ? 0.0 : smoothstep(0.3, 0.65, texture2D(uTAtlas, vec2((col + 0.25 + 0.75 * uv.x) / ${ATLAS_COLS}.0, 1.0 - (row + uv.y) / ${ATLAS_ROWS}.0)).r);
 }
 
 vec3 ttLedColour(float bits) {
@@ -705,6 +715,25 @@ void ttSurface() {
       if (P.y < T5.z + 0.08) col = vec3(0.04);
     } else if (livery < 6.5) {
       if (P.y < fl + 0.25 || abs(P.y - (winB - 0.12)) < 0.06) col = c2;
+    } else if (livery > 9.5) {
+      // white, blue below the windows on the sides and the rear and along the foot of the front
+      if (P.y < (front ? fl + 0.12 : winB - 0.06)) col = c2;
+      if (P.y < T5.z + 0.08) col = vec3(0.03);
+    } else if (livery > 7.5) {
+      // one blue; a white ribbon and a thin line wave along the edge of the roof; the top of the tail is black
+      if (P.y < T5.z + 0.07) col = vec3(0.02);
+      if (rear && P.y > winT) col = vec3(0.02);
+      float z0 = rearEnd ? L2 - 3.6 : 99.0;
+      bool words = livery > 8.5 && uTSlogan > -0.5 && side && P.z > z0 && P.z < z0 + 2.76;
+      if (words) {
+        vec2 uv = vec2((P.z - z0) / 2.76, (winT + 0.49 - P.y) / 0.46);
+        if (P.x > 0.0) uv.x = 1.0 - uv.x;
+        if (uv.y > 0.0 && uv.y < 1.0) col = mix(col, c2, ttPrint(uv, uTSlogan));
+      } else if (side) {
+        float e = P.y - (0.5 * (winT + H) + 0.05);
+        float ph = P.z * 1.7 + seed * 6.0;
+        if (abs(e - 0.07 * sin(ph)) < 0.045 || abs(e - 0.07 * sin(ph + 1.9)) < 0.014) col = c2;
+      }
     } else {
       // retro: green below the windows, beige above; a chrome line sweeping down at the front
       col = upper ? c2 : c1;
@@ -714,7 +743,7 @@ void ttSurface() {
     }
     if (abs(mat - ${MAT.DOOR}.0) < 0.5) {
       // door leaves: red on modern trams; glass in a frame above the lower panel
-      if (livery > 3.5 && livery < 4.5) col = c2;
+      if (livery > 3.5 && livery < 4.5 || livery > 9.5) col = c2;
       float gy0 = fl + 0.78;
       float gy1 = T1.w - 0.12;
       float zf = fract(P.z * 4.0);
@@ -724,7 +753,7 @@ void ttSurface() {
       }
       if (side && abs(P.y - gy0) < 0.03) col = vec3(0.02);
     }
-    if (abs(mat - ${MAT.ROOFBOX}.0) < 0.5) col = mode > 1.5 ? vec3(0.25) : c2;
+    if (abs(mat - ${MAT.ROOFBOX}.0) < 0.5) col = mode > 1.5 ? vec3(0.25) : livery > 7.5 ? c1 : c2;
     ttAlbedo = col;
     ttRough = 0.28;
     // old trams: worn paint, rust under the sills
@@ -957,7 +986,7 @@ void ttSurface() {
           float ink = 0.0;
           for (int k = 0; k < 4; k++) ink = max(ink, ttDigit((uv - vec2(0.03 + float(k) * 0.25, 0.0)) / vec2(0.19, 1.0), fract(seed * (2.3 + float(k) * 1.9))));
           if (ink > 0.5) {
-            ttAlbedo = livery > 6.5 || (livery > 4.5 && livery < 5.5) ? vec3(0.85, 0.8, 0.6) : vec3(0.02);
+            ttAlbedo = (livery > 6.5 && livery < 7.5) || (livery > 4.5 && livery < 5.5) ? vec3(0.85, 0.8, 0.6) : vec3(0.02);
             return;
           }
         }
@@ -1180,6 +1209,7 @@ class BaseBatch {
     this.kind = kind;
     const u = ctx.env.uniforms;
     this._shared = {
+      uTPlate: { value: new Vector3(...theCity().transit.plate) },
       uTime: u.uTime,
       uNight: u.uNight,
       uWetness: u.uWetness,
@@ -1201,6 +1231,8 @@ class BaseBatch {
       this._shared.uTParam = { value: pt };
       this._shared.uTAtlas = { value: this.atlas && this.atlas.texture };
       this._shared.uTHasAtlas = { value: this.atlas && this.atlas.texture ? 1 : 0 };
+      const words = theCity().transit.slogan;
+      this._shared.uTSlogan = { value: words && this.atlas ? this.atlas.acquire('slogan', '', words) : -1 };
     }
     const cap = opts.capacity || [];
     this.levels = packed.map((p, i) => new Level(this, p, cap[i] || 64, opts.shadows !== false && i === 0 && kind === 'sections', kind !== 'sections' ? null : i === packed.length - 1 ? { TT_FAR: 1 } : i === 0 ? { TT_DEPTH: 1 } : null));

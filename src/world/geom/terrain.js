@@ -21,11 +21,16 @@
  * (src/world/roads/clipping.js), so nothing has to be drawn as a decal and a tile is one draw call.
  * Pavements are split further by rule: granite slabs within reach of a parade street, stone flags along the
  * canals (docs/style/street.md 9.5), the city's plaza pattern (9.6).
+ *
+ * In a city with hills (`tile.h`, src/world/relief/field.js) heights stay those over the local ground and the shader adds
+ * the hill; the polygons are cut along its lattice before they are triangulated (`cutPolygon`), upright faces after, the
+ * water lies at `-drop` and the bed under it. Without `tile.h` nothing of this runs.
  */
 import { MeshBuf } from './meshbuf.js';
 import { triangulate, polygonArea, centroid, pointInRings } from './poly.js';
 import { buildPolyGrid, classify, buildItemGrid } from './grid.js';
-import { clipTrianglesByLevels } from './clip.js';
+import { clipTrianglesByLevels, cutPolygon, latticeCrossings } from './clip.js';
+import { cut, fieldOf, STEP } from '../relief/field.js';
 import { gravelAreas } from './gravel.js';
 import { closestOnPolyline, polylineLength, distSqToSegment, pointInRing } from '../../core/geo.js';
 import { deckProfile } from '../bridges.js';
@@ -172,11 +177,30 @@ export function groundTriangles(rings) {
 }
 
 /**
- * A flat polygon (rings in centimetres) at height `y`, facing up; with `hOf(x, y)` (plan metres) the height of
- * every vertex comes from that function instead (the gentle slopes of dropped kerbs).
+ * The triangles of a piece of the ground on a hill: as `groundTriangles`, and none crosses a line of the lattice of the
+ * relief. (Where even the opened piece has an outline that crosses itself it comes back whole, for the cut of the
+ * finished mesh.)
+ * @param {ArrayLike<number>[]} rings centimetres @param {number} step of the lattice, centimetres
  */
-function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0, hOf = null) {
-  for (const { verts, tris } of groundTriangles(rings)) {
+export function hillTriangles(rings, step) {
+  const whole = cutPolygon(rings, step);
+  if (whole && covers(rings, whole)) return [whole];
+  const out = [];
+  for (const p of bufferPolygons(bufferPolygons([rings], -2), 2)) {
+    const t = cutPolygon(p, step);
+    if (t && covers(p, t)) out.push(t);
+    else for (const q of groundTriangles(p)) out.push(q);
+  }
+  return out;
+}
+
+/**
+ * A flat polygon (rings in centimetres) at height `y`, facing up; with `hOf(x, y)` (plan metres) the height of
+ * every vertex comes from that function instead (the gentle slopes of dropped kerbs). `lattice`: step of the relief
+ * lattice in centimetres, 0 in a flat city.
+ */
+function flatPolygon(mb, rings, y, color, kind, sub, mat = 0, ang = 0, hOf = null, lattice = 0) {
+  for (const { verts, tris } of lattice ? hillTriangles(rings, lattice) : groundTriangles(rings)) {
     const n = verts.length >> 1;
     const v0 = mb.vertices(n);
     for (let k = 0; k < n; k++) {
@@ -487,6 +511,12 @@ export function buildTerrain(tile, opts) {
   const e0 = opts.i * T;
   const n0 = opts.j * T;
   const special = opts.special || null;
+  // the hill under the tile: null in a flat city
+  const field = fieldOf(tile);
+  const lattice = field ? STEP * 100 : 0;
+  /** Level of the water at a plan point (metres), and of the bed under it. */
+  const waterAt = field ? (x, y) => field.waterY(x, -y) : () => waterLevel;
+  const bedAt = field ? (x, y) => waterAt(x, y) - WATER_BED_DEPTH : () => bed;
   closeNotches(tile, T);
   const wells = tileWells(tile, T);
   if (wells.length) wellIslands(tile, wells);
@@ -734,19 +764,36 @@ export function buildTerrain(tile, opts) {
     // One quad under everything at the level of the river bed: the bed itself, and a dark backing behind the
     // hairline gaps that coordinate rounding leaves between ground polygons.
     const c = linear('#3b3a35');
-    const v = land.vertices(4);
-    put(land, v, 0, bed, 0, 0, 1, 0, c, GROUND_KIND.BED, 0);
-    put(land, v + 1, T, bed, 0, 0, 1, 0, c, GROUND_KIND.BED, 0);
-    put(land, v + 2, T, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
-    put(land, v + 3, 0, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
-    land.quad(v, v + 1, v + 2, v + 3);
+    const m = field ? Math.round(T / STEP) : 1; // (on a hill it follows the ground, post by post)
+    const v = land.vertices(field ? (m + 1) * (m + 1) : 4);
+    if (field) {
+      for (let j = 0; j <= m; j++) {
+        for (let i = 0; i <= m; i++) put(land, v + j * (m + 1) + i, i * STEP, bedAt(i * STEP, j * STEP), -j * STEP, 0, 1, 0, c, GROUND_KIND.BED, 0);
+      }
+      for (let j = 0; j < m; j++) for (let i = 0, q = v + j * (m + 1); i < m; i++, q++) land.quad(q, q + 1, q + m + 2, q + m + 1);
+    } else {
+      put(land, v, 0, bed, 0, 0, 1, 0, c, GROUND_KIND.BED, 0);
+      put(land, v + 1, T, bed, 0, 0, 1, 0, c, GROUND_KIND.BED, 0);
+      put(land, v + 2, T, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
+      put(land, v + 3, 0, bed, -T, 0, 1, 0, c, GROUND_KIND.BED, 0);
+      land.quad(v, v + 1, v + 2, v + 3);
+    }
   }
-  for (const q of pieces) flatPolygon(land, q.p, curb, q.c, q.ramp ? GROUND_KIND.RAMP : q.kind, q.sub, q.mat, q.ang, q.ramp ? rampAt : null);
+  /** The wall under an edge at the water, from its top down to the bed. */
+  const bankWall = (ax, ay, bx, by, top) => {
+    const at = [ax, ay];
+    if (field) latticeCrossings(ax, ay, bx, by, STEP, at);
+    at.push(bx, by);
+    for (let k = 0; k + 3 < at.length; k += 2) {
+      wallQuad(land, at[k], at[k + 1], at[k + 2], at[k + 3], bedAt(at[k], at[k + 1]), top, bedAt(at[k + 2], at[k + 3]), top, cEmb, GROUND_KIND.EMBANKMENT);
+    }
+  };
+  for (const q of pieces) flatPolygon(land, q.p, curb, q.c, q.ramp ? GROUND_KIND.RAMP : q.kind, q.sub, q.mat, q.ang, q.ramp ? rampAt : null, lattice);
   let kerbLength = 0;
   const cApron = linearRgb(matColor(MAT.PAVEMENT));
   for (const p of lands) {
     outsideOfEdges(p, S, grid, polyKind, (ax, ay, bx, by, kind) => {
-      if (kind === 2) wallQuad(land, ax, ay, bx, by, bed, curb, bed, curb, cEmb, GROUND_KIND.EMBANKMENT);
+      if (kind === 2) bankWall(ax, ay, bx, by, curb);
       else if (near) {
         const mx = (ax + bx) * 50;
         const my = (ay + by) * 50;
@@ -860,12 +907,12 @@ export function buildTerrain(tile, opts) {
     if (lanes && m === MAT.ASPHALT) {
       const yard = intersection([r.p], lanes);
       if (yard.length) {
-        for (const p of difference([r.p], lanes)) flatPolygon(land, p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
-        for (const p of yard) flatPolygon(land, p, 0, linearRgb(matColor(MAT.YARD)), GROUND_KIND.ROAD, si, MAT.YARD, angleByte(dominantAngle(p, S)));
-      } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
-    } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang);
+        for (const p of difference([r.p], lanes)) flatPolygon(land, p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang, null, lattice);
+        for (const p of yard) flatPolygon(land, p, 0, linearRgb(matColor(MAT.YARD)), GROUND_KIND.ROAD, si, MAT.YARD, angleByte(dominantAngle(p, S)), null, lattice);
+      } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang, null, lattice);
+    } else flatPolygon(land, r.p, 0, linearRgb(matColor(m)), GROUND_KIND.ROAD, si, m, ang, null, lattice);
     outsideOfEdges(r.p, S, grid, polyKind, (ax, ay, bx, by, kind) => {
-      if (kind === 2) wallQuad(land, ax, ay, bx, by, bed, 0, bed, 0, cEmb, GROUND_KIND.EMBANKMENT);
+      if (kind === 2) bankWall(ax, ay, bx, by, 0);
     });
   }
 
@@ -878,7 +925,7 @@ export function buildTerrain(tile, opts) {
 
   /* ---- water surface */
   const water = new MeshBuf(LAYOUT, 256);
-  for (const w of waters) flatPolygon(water, w.p, waterLevel, cWater, GROUND_KIND.WATER, Math.max(0, WATER_KINDS.indexOf(w.k)));
+  for (const w of waters) flatPolygon(water, w.p, waterLevel, cWater, GROUND_KIND.WATER, Math.max(0, WATER_KINDS.indexOf(w.k)), 0, 0, field ? waterAt : null, lattice);
 
   /* ---- bridge decks */
   const bridges = new MeshBuf(LAYOUT, 512);
@@ -979,8 +1026,8 @@ export function buildTerrain(tile, opts) {
           let below = curb;
           if (mx >= 0 && my >= 0 && mx <= S && my <= S) {
             const p = classify(grid, mx, my);
-            below = p < 0 ? curb : polyKind[p] === 2 ? waterLevel : 0;
-          } else if (b.wt) below = waterLevel;
+            below = p < 0 ? curb : polyKind[p] === 2 ? waterAt(mx / 100, my / 100) : 0;
+          } else if (b.wt) below = waterAt(mx / 100, my / 100);
           if (mh - below > 0.6) {
             const w = PARAPET_WIDTH * 100;
             const ix0 = (px - ox * w) / 100;
@@ -1042,9 +1089,10 @@ export function buildTerrain(tile, opts) {
   }
 
   const segArr = new Float32Array(segs);
-  const landMesh = land.finish();
-  const waterMesh = water.finish();
-  const bridgeMesh = bridges.finish();
+  // (on a hill: kerb faces, aprons and decks along its lattice; the polygons are cut already)
+  const landMesh = cut(land.finish(), field);
+  const waterMesh = cut(water.finish(), field);
+  const bridgeMesh = cut(bridges.finish(), field);
   return {
     land: landMesh,
     road: null,

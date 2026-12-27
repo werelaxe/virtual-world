@@ -11,7 +11,7 @@ import { buildLinks } from './links.js';
  * Worker task: read the water, the bridges and the banks along the routes out of the chunk files, lay the lanes
  * (fairway.js) and the ways to the stations and piers beside them (links.js).
  * @param {Object} a
- * @param {Object} a.input lanes.js fairwayInput result @param {Object} a.places PLACES[cityId]
+ * @param {Object} a.input lanes.js fairwayInput result @param {Object} a.places where boats go in this city (`boats` of the city module)
  * @param {Object<string, string>} a.urls absolute URL per chunk key @param {number} a.chunkTiles tiles per chunk side
  * @param {number} a.tileSize @param {number} [a.curb] @param {number} [a.waterLevel]
  * @param {Object} [a.field] the shore field of the water system: `{data, width, height, minE, maxN, pixel}`

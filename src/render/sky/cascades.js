@@ -27,9 +27,14 @@
  * horizon before the moon takes over, about -1.5 to -4 degrees) no map is drawn at all; they are all drawn again
  * in the first frame the light is back. Small things (street furniture, railings, pedestals) mark their meshes
  * with `nearShadowsOnly(mesh)`: they cast into cascade 0 only, where their shadow is more than a few pixels.
+ *
+ * In a city with hills (src/world/relief.js) the maps are drawn and read in a frame fixed to the city (`RELIEF_FIX` metres above
+ * sea), not to the camera, so a far map stays right while the player climbs and the texel grid stands still: the centres are lifted
+ * by the ground under the player, the depth range grows by the difference of the ground inside the box.
  */
 import { DirectionalLight, Object3D, Vector3 } from 'three';
 import { clamp } from '../../core/geo.js';
+import { RELIEF_FIX, currentRelief } from '../../world/relief.js';
 
 const UP = new Vector3(0, 1, 0);
 const _x = new Vector3();
@@ -37,6 +42,7 @@ const _y = new Vector3();
 const _z = new Vector3();
 const _c = new Vector3();
 const _f = new Vector3();
+const _span = [0, 0];
 
 /** Tallest thing that must still cast a shadow, metres above the receiver. */
 const CASTER_HEIGHT = 140;
@@ -266,6 +272,10 @@ export class Cascades {
 
     // Height above the ground decides the scale, with hysteresis so that it does not flip at a boundary.
     const h = Math.max(0, camera.position.y - groundY);
+    // the maps' frame: height of the ground under the camera above the fixed level (0 in a flat city)
+    const relief = currentRelief();
+    const hill = relief.on ? relief.h(camera.position.x, camera.position.z) : 0;
+    if (relief.on) groundY += hill - RELIEF_FIX;
     let s = this.scale;
     if (h > 100 * s * 1.08 && s < 16) s *= 2;
     else if (h < 50 * s * 0.92 && s > 1) s /= 2;
@@ -355,8 +365,15 @@ export class Cascades {
         // Depth range: receivers in the box lie up to radius * cot(altitude) before and behind the centre,
         // casters up to CASTER_HEIGHT / sin(altitude) nearer the light.
         const cam = sh.camera;
-        const back = radius * slope + towards + 60;
-        const far = back + radius * slope + radius + 60;
+        let back = radius * slope + towards + 60;
+        let far = back + radius * slope + radius + 60;
+        if (relief.on) {
+          // a hill `d` metres higher than the centre lies `d / sin(altitude)` nearer the light; in steps, so that the range stays
+          relief.range(_c.x, _c.z, Math.min(radius / sinAlt, 3000), _span);
+          const up = (Math.ceil(Math.max(0, _span[1] - hill) / 10) * 10) / sinAlt;
+          back += up;
+          far += up + (Math.ceil(Math.max(0, hill - _span[0]) / 10) * 10) / sinAlt;
+        }
         if (cam.right !== radius || Math.abs(cam.far - far) > 0.5) {
           cam.left = -radius;
           cam.right = radius;

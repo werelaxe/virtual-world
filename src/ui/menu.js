@@ -3,6 +3,10 @@
  * Panels are created on first use and may be added at any time (`ctx.ui.addPanel`).
  */
 import { h, clear, icon, ICONS } from './dom.js';
+import { leaveCity } from './choose.js';
+
+/** Houses and a spire, drawn like the other icons (dom.js). */
+const CITY_ICON = 'M3 20h18|M5 20v-8.500h5V20|M10 20V8.500l2.250-5.500 2.250 5.500V20|M14.500 20v-6H19v6|M7.500 14.500h.01|M7.500 17.200h.01';
 
 /**
  * @typedef {Object} PanelDef
@@ -50,16 +54,6 @@ export function createMenu(app) {
     if (e.target === el) app.api.closeMenu();
   });
 
-  /** Back to the choice of the city: the page starts anew without a place in its address. */
-  function changeCity() {
-    try {
-      history.replaceState(null, '', location.pathname);
-      location.reload();
-    } catch (err) {
-      console.warn('[ui] cannot leave the city:', err && err.message);
-    }
-  }
-
   function renderTabs() {
     clear(tabs);
     panels.sort((a, b) => (a.order || 100) - (b.order || 100));
@@ -82,7 +76,7 @@ export function createMenu(app) {
     });
     // (a tab, not a line of the head: the head is hidden on phones)
     if ((ctx.city.list || []).length > 1) {
-      tabs.appendChild(h('button', { class: 'vw-tab', type: 'button', onclick: changeCity }, icon(ICONS.map || ICONS.info, 19), h('span', null, 'Сменить город')));
+      tabs.appendChild(h('button', { class: 'vw-tab', type: 'button', onclick: leaveCity }, icon(CITY_ICON, 19), h('span', null, 'Сменить город')));
     }
   }
 

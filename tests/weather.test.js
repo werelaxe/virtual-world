@@ -3,12 +3,8 @@ import { NoToneMapping, PerspectiveCamera, Scene, Vector3 } from 'three';
 import {
   ALLOWED_NEIGHBOURS,
   LOOKS,
-  MONTHLY,
   MONTH_START,
-  PRECIP_DAYS,
-  SEASONAL,
   STATES,
-  SUNSHINE_SHARE,
   WeatherCalendar,
   YEAR_HOURS,
   calendarStats,
@@ -16,6 +12,8 @@ import {
   monthOf,
   timeOf,
 } from '../src/render/weather/calendar.js';
+import spbClimate from '../src/cities/spb/climate.js';
+import mskClimate from '../src/cities/msk/climate.js';
 import { MODES, WeatherModel, dampFloor, dryingHours, gustAt, lookSample, populationFactors, snowCoverOf, stepGround } from '../src/render/weather/model.js';
 import { LAYERS, WeatherParticles, layerBox, layerShares, rainLook } from '../src/render/weather/particles.js';
 import { BEND_SCALE, CoverMap, decodeHeight, encodeHeight } from '../src/render/weather/cover.js';
@@ -24,6 +22,8 @@ import { Env } from '../src/core/env.js';
 import { Events } from '../src/core/events.js';
 import { Settings } from '../src/core/settings.js';
 import { DEG2RAD } from '../src/core/geo.js';
+
+const { monthly: MONTHLY, precipDays: PRECIP_DAYS, seasonal: SEASONAL, sunshineShare: SUNSHINE_SHARE } = spbClimate;
 
 /** One calendar for the whole file: building it and its statistics takes a fraction of a second. */
 let cal;
@@ -39,6 +39,42 @@ const SEASON_MONTHS = [
   [5, 6, 7],
   [8, 9, 10],
 ];
+
+describe('the year of Moscow (docs/style-msk/life.md §9.5)', () => {
+  const m = mskClimate;
+  let year;
+  beforeAll(() => {
+    year = calendarStats(new WeatherCalendar({ seed: `msk#${m.year}`, lat: 55.7525, lon: 37.6231, climate: m }));
+  });
+
+  it('every state has its share, precipitation its days, the sun its hours', () => {
+    for (let i = 0; i < 12; i++) {
+      expect(STATES.reduce((a, s) => a + m.monthly[s][i], 0)).toBe(100);
+      for (const s of STATES) expect(Math.abs(year.months[i].share[s] - m.monthly[s][i]), `month ${i + 1} ${s}`).toBeLessThanOrEqual(1.3);
+      expect(Math.abs(year.months[i].precipDays - m.precipDays[i]), `month ${i + 1}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(year.months[i].sunshine - m.sunshineShare[i]), `month ${i + 1}`).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('the walk starts in the sun: 21 June and the golden autumn are dry', () => {
+    const y = new WeatherCalendar({ seed: `msk#${m.year}`, lat: 55.7525, lon: 37.6231, climate: m });
+    for (const [day, hours] of [[172, [12, 13, 14, 15, 17, 19, 21]], [278, [11, 13, 15]]]) {
+      for (const h of hours) {
+        const s = y.sample(timeOf(day, h));
+        expect(s.rain + s.snow, `day ${day}, ${h}:00`).toBe(0);
+        expect(s.cloud, `day ${day}, ${h}:00`).toBeLessThan(0.65);
+      }
+    }
+  });
+
+  it('is sunnier in summer than Petersburg, colder in January, and calm', () => {
+    for (const i of [4, 5, 6, 7]) expect(year.months[i].sunshine).toBeGreaterThan(stats.months[i].sunshine);
+    expect(m.tempMean[0]).toBeLessThan(spbClimate.tempMean[0]);
+    expect(m.tempMean[6]).toBeGreaterThan(spbClimate.tempMean[6]);
+    expect(year.wind.mean).toBeGreaterThan(2);
+    expect(year.wind.mean).toBeLessThan(2.6);
+  });
+});
 
 describe('weather calendar (life.md §9.4-§9.6)', () => {
   it('the monthly table averages to the seasonal table of §9.4', () => {

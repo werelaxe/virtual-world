@@ -1,0 +1,104 @@
+{
+  "id": "msk",
+  "name": { "ru": "Москва", "en": "Moscow" },
+  "card": {
+    "ru": "Кремль, бульвары и переулки внутри Садового кольца",
+    "en": "The Kremlin, boulevards and lanes inside the Garden Ring"
+  },
+  "tagline": {
+    "ru": "Кремлёвские звёзды, жёлтые особняки и бульвары под липами",
+    "en": "Kremlin stars, yellow mansions and boulevards under the limes"
+  },
+  "source": {
+    "pbfUrl": "https://download.openstreetmap.fr/extracts/russia/central_federal_district/moscow-latest.osm.pbf",
+    "pbfCache": ".cache/osm/moscow.osm.pbf",
+    "comment": "Frozen extract of 23 December 2026 (docs/design/scale.md 9)."
+  },
+  "origin": { "lat": 55.7539, "lon": 37.6208, "comment": "Red Square, before the Mausoleum" },
+  "bbox": { "minLat": 55.7263, "minLon": 37.5775, "maxLat": 55.7762, "maxLon": 37.6627, "comment": "The Garden Ring with 300 m of margin (wave 1)" },
+  "chunkTiles": 2,
+  "overviewSide": 2900,
+  "treeMedians": true,
+  "spawn": { "lat": 55.74905, "lon": 37.62425, "yaw": 325, "comment": "Bolshoi Moskvoretsky bridge, the upstream pavement, looking at the Kremlin and St Basil's (docs/style-msk/landmarks-kremlin.md 12, pose 4)" },
+  "timezoneOffsetHours": 3,
+  "waterLevel": -2.6,
+  "curbHeight": 0.15,
+  "style": {
+    "comment": "Hints for the pipeline heuristics and the runtime look (docs/style-msk/architecture.md 1, 6). corniceMax null: the pre-1917 cap of Petersburg does not hold here.",
+    "corniceMax": null,
+    "levelHeight": { "historic": 3.7, "modern": 3.0, "default": 3.2 },
+    "defaultLevels": { "yes": 2, "apartments": 5, "residential": 4, "office": 4, "commercial": 3, "retail": 2, "industrial": 2, "warehouse": 1, "garage": 1, "garages": 1, "service": 1, "kiosk": 1, "roof": 1, "school": 4, "kindergarten": 2, "university": 4, "hospital": 4, "hotel": 6, "church": 3, "cathedral": 4 },
+    "defaultRoof": { "historic": "hipped", "modern": "flat" },
+    "historicMaxLevels": 7,
+    "facadePalette": ["#ecd9a3", "#e6c479", "#dfb060", "#e2b48a", "#d9c8a6", "#eadfc4", "#efece2", "#efece2", "#d8c39a", "#e6c3b2", "#d9a48a", "#c9d8c2", "#b9ccd9", "#d3d1c9", "#b5564a", "#9b4a38"],
+    "roofPalette": ["#b3b8ba", "#b3b8ba", "#b3b8ba", "#8f9599", "#8f9599", "#8f9599", "#a7adb0", "#4d7460", "#6e4b3b", "#5a5e61"],
+    "embankments": { "granite": ["Москва", "Москва-река", "Яуза", "Водоотводный канал"], "default": "granite" }
+  },
+  "paint": {
+    "comment": "What the colour words of the map stand for here (docs/style-msk/architecture.md 6.1, 6.2; landmarks-kremlin.md 0.1 and 13; landmarks-centre.md 0.1 and 17). A word that is not listed takes the paint of Petersburg. Hex keys correct single values that whole groups of buildings carry.",
+    "walls": {
+      "yellow": "#e6c479", "lightyellow": "#ecd9a3", "lemonchiffon": "#ecd9a3", "wheat": "#ecd9a3", "moccasin": "#ecd9a3", "navajowhite": "#ecd9a3",
+      "khaki": "#e3d3a0", "gold": "#dfb060", "goldenrod": "#dcbb8f", "darkgoldenrod": "#c9a878", "ochre": "#dfb060", "tan": "#d8c4a0", "burlywood": "#d8c4a0", "sand": "#d8c4a0",
+      "beige": "#d9c8a6", "cornsilk": "#e9ddc2", "cream": "#e9ddc2", "white": "#efece2",
+      "orange": "#e2b48a", "darkorange": "#d9a076", "coral": "#e2b48a", "peachpuff": "#e8c9a8", "sandybrown": "#dcaa84", "salmon": "#dda58f", "darksalmon": "#dda58f",
+      "red": "#b5564a", "crimson": "#a3413c", "firebrick": "#9b4a38", "brick": "#9b4a38", "darkred": "#8e3b32", "maroon": "#8e3b32", "tomato": "#c0503a", "brown": "#a07c66", "sienna": "#a8674c", "chocolate": "#a8674c",
+      "green": "#a9bfa2", "lightgreen": "#c9d8c2", "palegreen": "#c9d8c2", "lime": "#c9d8c2", "darkgreen": "#93a48f", "turquoise": "#a5c4bb",
+      "aqua": "#b9cfd4", "cyan": "#b9cfd4", "lightcyan": "#c9dade", "violet": "#bcb2ba", "purple": "#a99aa8", "orchid": "#bcb2ba", "plum": "#bcb2ba",
+      "#ec8859": "#a85c49", "#ba5744": "#a85c49", "#e9ffff": "#e4e2dc", "#ffd700": "#e0b24e"
+    },
+    "wallsBrick": { "red": "#9b4a38", "orange": "#b06a4c", "yellow": "#cdbd98", "beige": "#cdbd98", "brown": "#86523f" },
+    "wallSatMax": 0.42,
+    "roofs": {
+      "green": "#5e7f6b", "darkgreen": "#4d7460", "forestgreen": "#4d7460", "seagreen": "#5f9478", "mediumseagreen": "#5f9478", "lightgreen": "#8dbda6", "palegreen": "#8dbda6",
+      "lime": "#5e7f6b", "limegreen": "#5e7f6b", "yellowgreen": "#6f8a70", "olive": "#6f7561", "olivedrab": "#6f7561", "darkolivegreen": "#5b6656", "teal": "#4f7f7a", "turquoise": "#6f9c8c",
+      "red": "#8a4a3a", "darkred": "#6f3a30", "maroon": "#6f3a30", "firebrick": "#7e4a3b", "brown": "#7e4a3b", "saddlebrown": "#6e4b3b", "sienna": "#7e4a3b", "chocolate": "#7e4a3b", "orange": "#a9694c",
+      "blue": "#4c6480", "royalblue": "#46648a", "navy": "#33455f", "darkblue": "#33455f", "purple": "#6a5f6b", "violet": "#7d7480", "aqua": "#8fa9ae", "cyan": "#8fa9ae", "white": "#c9cbca", "yellow": "#c7b284", "beige": "#bdb39c", "gold": "#e0b24e", "#ffd700": "#e0b24e", "black": "#3a3d40", "#000000": "#3a3d40", "#101010": "#3a3d40", "#202020": "#3a3d40", "#ec8859": "#a85c49",
+      "#1a5947": "#2f5a48", "#2e8b57": "#5e7f6b"
+    },
+    "roofGreen": [0.26, 0.56],
+    "roofShares": {
+      "pitched": { "#b3b8ba": 0.42, "#8f9599": 0.36, "#a7adb0": 0.08, "#4d7460": 0.05, "#6e4b3b": 0.03, "#8a4636": 0.03, "#5a5e61": 0.03 },
+      "flat": { "#4b4d4f": 0.5, "#9a9c9b": 0.5 }
+    }
+  },
+  "planting": { "open": {}, "rows": [] },
+  "landmarks": [
+    { "id": "kremlin", "name": "Московский Кремль", "lat": 55.75175, "lon": 37.61675, "view": {"lat": 55.7474, "lon": 37.617, "yaw": 358, "pitch": 4} },
+    { "id": "red-square", "name": "Красная площадь", "lat": 55.75375, "lon": 37.6208, "view": {"lat": 55.75375, "lon": 37.6208, "yaw": 135, "pitch": 3} },
+    { "id": "st-basil", "name": "Собор Василия Блаженного", "lat": 55.75252, "lon": 37.62308, "view": {"lat": 55.75345, "lon": 37.62165, "yaw": 139, "pitch": 8} },
+    { "id": "spasskaya", "name": "Спасская башня", "lat": 55.75254, "lon": 37.6214, "view": {"lat": 55.75335, "lon": 37.62205, "yaw": 205, "pitch": 14} },
+    { "id": "mausoleum", "name": "Мавзолей В. И. Ленина", "lat": 55.75373, "lon": 37.61991, "view": {"lat": 55.75405, "lon": 37.62085, "yaw": 236, "pitch": 3} },
+    { "id": "gum", "name": "ГУМ", "lat": 55.75467, "lon": 37.62143, "view": {"lat": 55.75362, "lon": 37.6201, "yaw": 41, "pitch": 6} },
+    { "id": "historical-museum", "name": "Исторический музей", "lat": 55.75533, "lon": 37.61773, "view": {"lat": 55.75435, "lon": 37.61975, "yaw": 312, "pitch": 8} },
+    { "id": "ivan-great", "name": "Колокольня Ивана Великого", "lat": 55.75072, "lon": 37.61821 },
+    { "id": "grand-palace", "name": "Большой Кремлёвский дворец", "lat": 55.7503, "lon": 37.61566, "view": {"lat": 55.7472, "lon": 37.6158, "yaw": 358, "pitch": 5} },
+    { "id": "tsar-cannon", "name": "Царь-пушка", "lat": 55.7513, "lon": 37.61802 },
+    { "id": "manege", "name": "Манеж", "lat": 55.75346, "lon": 37.61233, "view": {"lat": 55.7551, "lon": 37.61385, "yaw": 215, "pitch": 3} },
+    { "id": "bolshoi", "name": "Большой театр", "lat": 55.76024, "lon": 37.61855, "view": {"lat": 55.7589, "lon": 37.6194, "yaw": 343, "pitch": 6} },
+    { "id": "tsum", "name": "ЦУМ", "lat": 55.7608, "lon": 37.61978 },
+    { "id": "metropol", "name": "Гостиница «Метрополь»", "lat": 55.7585, "lon": 37.62161, "view": {"lat": 55.75915, "lon": 37.62015, "yaw": 130, "pitch": 8} },
+    { "id": "moskva-hotel", "name": "Гостиница «Москва»", "lat": 55.75731, "lon": 37.61736 },
+    { "id": "duma", "name": "Государственная дума", "lat": 55.75788, "lon": 37.61572, "view": {"lat": 55.7565, "lon": 37.6158, "yaw": 2, "pitch": 12} },
+    { "id": "lubyanka", "name": "Лубянская площадь", "lat": 55.75975, "lon": 37.6272, "view": {"lat": 55.75915, "lon": 37.6264, "yaw": 40, "pitch": 6} },
+    { "id": "detsky-mir", "name": "Центральный детский магазин", "lat": 55.76016, "lon": 37.62489, "view": {"lat": 55.7599, "lon": 37.6262, "yaw": 270, "pitch": 8} },
+    { "id": "polytech", "name": "Политехнический музей", "lat": 55.75775, "lon": 37.62955 },
+    { "id": "lenin-library", "name": "Российская государственная библиотека", "lat": 55.75157, "lon": 37.6087, "view": {"lat": 55.751, "lon": 37.6107, "yaw": 290, "pitch": 8} },
+    { "id": "pashkov", "name": "Дом Пашкова", "lat": 55.74995, "lon": 37.6084, "view": {"lat": 55.7492, "lon": 37.6104, "yaw": 302, "pitch": 10} },
+    { "id": "gmii", "name": "Музей изобразительных искусств имени Пушкина", "lat": 55.74725, "lon": 37.60523, "view": {"lat": 55.7466, "lon": 37.6066, "yaw": 310, "pitch": 5} },
+    { "id": "cathedral-saviour", "name": "Храм Христа Спасителя", "lat": 55.74449, "lon": 37.60554, "view": {"lat": 55.7432, "lon": 37.6085, "yaw": 308, "pitch": 10} },
+    { "id": "patriarch-bridge", "name": "Патриарший мост", "lat": 55.7432, "lon": 37.6085 },
+    { "id": "peter-monument", "name": "Памятник Петру I", "lat": 55.73862, "lon": 37.60831, "view": {"lat": 55.7412, "lon": 37.6068, "yaw": 163, "pitch": 12} },
+    { "id": "embankment-house", "name": "Дом на набережной", "lat": 55.7442, "lon": 37.61252 },
+    { "id": "tretyakov", "name": "Третьяковская галерея", "lat": 55.74137, "lon": 37.62016, "view": {"lat": 55.74155, "lon": 37.62105, "yaw": 248, "pitch": 6} },
+    { "id": "zaryadye", "name": "Парк «Зарядье»", "lat": 55.7511, "lon": 37.6285, "view": {"lat": 55.7494, "lon": 37.6294, "yaw": 282, "pitch": 3} },
+    { "id": "dolgoruky", "name": "Памятник Юрию Долгорукому", "lat": 55.76181, "lon": 37.61016, "view": {"lat": 55.7615, "lon": 37.6093, "yaw": 58, "pitch": 8} },
+    { "id": "pushkin-square", "name": "Пушкинская площадь", "lat": 55.76534, "lon": 37.60549 },
+    { "id": "arbat", "name": "Старый Арбат", "lat": 55.7505, "lon": 37.5925, "view": {"lat": 55.7499, "lon": 37.592, "yaw": 250, "pitch": 2} },
+    { "id": "new-arbat", "name": "Новый Арбат", "lat": 55.7526, "lon": 37.5925, "view": {"lat": 55.7527, "lon": 37.5985, "yaw": 268, "pitch": 8} },
+    { "id": "kotelnicheskaya", "name": "Высотка на Котельнической набережной", "lat": 55.7471, "lon": 37.64282, "view": {"lat": 55.7463, "lon": 37.6385, "yaw": 80, "pitch": 14} },
+    { "id": "kudrinskaya", "name": "Высотка на Кудринской площади", "lat": 55.75913, "lon": 37.58085 },
+    { "id": "mfa", "name": "Министерство иностранных дел", "lat": 55.74604, "lon": 37.58452, "view": {"lat": 55.7466, "lon": 37.5875, "yaw": 250, "pitch": 22} },
+    { "id": "krasnye-vorota", "name": "Высотка у Красных Ворот", "lat": 55.76977, "lon": 37.64945 }
+  ],
+  "sim": { "gulls": false, "boats": false }
+}

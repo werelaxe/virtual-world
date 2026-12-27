@@ -6,7 +6,8 @@ import { defaultMetrics, CHARSET, FACES, ICONS, cellUv } from '../src/world/sign
 import { layout, fitLine, wrap, translit, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, charIndex, SIGN_POI } from '../src/world/signage/text.js';
 import { Frame, BodyWriter, GlyphWriter, MAT, VIS, LIT, MODE } from '../src/world/signage/writer.js';
 import { plateOutline, plateSize, drawPlateA, drawLanternB, drawPlateC, drawFlag, drawAwning, drawSign, COLORS } from '../src/world/signage/build.js';
-import { wayTier, plateType, onPetrogradSide, placeTile, plaqueFacts, plaqueDateLine } from '../src/world/signage/place.js';
+import { plateType, onPetrogradSide } from '../src/cities/spb/signs.js';
+import { wayTier, placeTile, plaqueFacts, plaqueDateLine } from '../src/world/signage/place.js';
 import { rng } from '../src/core/rng.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;

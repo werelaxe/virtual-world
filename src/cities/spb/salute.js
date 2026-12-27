@@ -7,6 +7,8 @@
  * each volley; without it the show runs as fireworks do, in passages (src/world/fireworks/show.js).
  */
 export default {
+  /** What the setting says of them. */
+  about: 'Фейерверк над Невой: 1 января после полуночи, 27 января, 9 мая и в День ВМФ',
   /** The beach under the wall of the Peter and Paul Fortress: sand in the baked ground. Planar metres. */
   place: { e: -62, n: 1010 },
   /** The mortars stand in a line along the water, so many metres to each side. */

@@ -1,6 +1,6 @@
 /**
  * Where a carriage may drive, and its routes (life.md §5): any street of the historic centre that ordinary
- * traffic uses, **never Nevsky Prospekt**, no bus-only, private or gated ways, no motorways, no tunnels. A small
+ * traffic uses, never those the city bans by name (`carriages.banned`: Nevsky Prospekt), no bus-only, private or gated ways, no motorways, no tunnels. A small
  * A* of its own on the street graph (`nav.streets`), because the shared router has no way to ban edges.
  *
  * ```js
@@ -11,11 +11,10 @@
  * ```
  * Pure (no three.js), allocation-free per query except when a path grows.
  */
+import { theCity } from '../../cities/index.js';
 import { EDGE, DE, CLASS_RANK } from '../nav/const.js';
 import { MinHeap, createPath, reservePath } from '../nav/route.js';
 
-/** Streets a carriage never takes, by name (life.md §5: "anywhere in the historic centre except Nevsky"). */
-export const BANNED_NAMES = Object.freeze(['Невский проспект']);
 /** Cruising speed used for the travel time, m/s (a trot of 3.3 and a walk at the junctions). */
 const V_ROUTE = 2.8;
 
@@ -30,7 +29,7 @@ export class CarriageRouter {
     const E = graph.edgeCount;
     /** 1 for every edge a carriage may use (in a drivable direction). */
     this.allowed = new Uint8Array(E);
-    const names = new Set(BANNED_NAMES);
+    const names = new Set((theCity().carriages || {}).banned);
     for (let e = 0; e < E; e++) {
       const f = graph.edgeFlags[e];
       if (f & (EDGE.PSV | EDGE.PRIVATE | EDGE.GATED | EDGE.TUNNEL)) continue;

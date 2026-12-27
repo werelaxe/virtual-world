@@ -9,12 +9,12 @@ import { parseParams } from './core/params.js';
 import { Events } from './core/events.js';
 import { Settings } from './core/settings.js';
 import { loadCity, loadCityList } from './core/city.js';
-import { cityModule } from './cities/index.js';
+import { useCity } from './cities/index.js';
 import { Engine } from './core/engine.js';
 import { StartOverlay } from './core/overlay.js';
 import { entryOf, watchRelease } from './core/release.js';
 import { loadSystems } from './systems.js';
-import { LAST_CITY, chooseCity, pickCity } from './ui/choose.js';
+import { LAST_CITY, chooseCity, createCurtain, leadsAway, leaveCity, pickCity, plainAddress } from './ui/choose.js';
 import { storage } from './ui/dom.js';
 
 const params = parseParams(location.search, location.hash);
@@ -58,6 +58,25 @@ function initialPose(ctx) {
   return pose;
 }
 
+/** Take the picture away as soon as the city can be seen: from above behind the start screen, else the near streets; the walk does not wait for it. */
+function liftCurtain(curtain, ctx) {
+  const t0 = performance.now();
+  const seen = () => {
+    const flight = ctx.world.opening, tiles = ctx.world.tiles;
+    if (flight && flight.state === 'sky') return flight.cityReady;
+    return !tiles || !tiles.stats || tiles.stats.nearReadyMs !== null;
+  };
+  const off = ctx.events.on('ui:start', () => lift());
+  const timer = setInterval(() => {
+    if (seen() || ctx.city.error || performance.now() - t0 > 15000) lift();
+  }, 200);
+  function lift() {
+    clearInterval(timer);
+    off();
+    curtain.lift();
+  }
+}
+
 async function boot() {
   const overlayEl = document.getElementById('overlay');
   if (params.shot) overlayEl.hidden = true;
@@ -75,19 +94,44 @@ async function boot() {
   // Which city: the link says so, or the visitor chooses; nothing of a city is asked for before that.
   const list = await loadCityList(baseUrl);
   let id = pickCity(params, list);
+  // Until there is a city to move in, another address (back, forward, a link typed over the cards) opens the page anew.
+  const anew = () => location.reload();
+  window.addEventListener('hashchange', anew);
+  const picture = (city) => `${new URL('cards/', document.baseURI).href}${encodeURIComponent(city)}.webp`;
+  /** The picture of the city behind the words of the loading, for people only. @type {{lift: () => void}|null} */
+  let curtain = null;
   if (!id) {
     overlayEl.hidden = true;
-    const cards = new URL('cards/', document.baseURI).href;
-    id = await chooseCity({ list, last: storage.get(LAST_CITY, null), cards });
+    const choice = await chooseCity({ list, last: storage.get(LAST_CITY, null), cards: picture('').replace(/\.webp$/, '') });
+    id = choice.id;
+    curtain = createCurtain({ src: picture(id), from: choice.rect });
+    choice.leave();
     overlayEl.hidden = false;
+    if (overlayEl.animate) overlayEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: 650, fill: 'backwards' }); // the words after the picture
     // a reload stays in this city, «назад» brings the choice back; what else the address says (`quality`, `time`) is kept
-    const rest = location.hash.replace(/^#/, '').split('&').filter((s) => s.includes('=') && !s.startsWith('city='));
-    history.pushState(null, '', `#${[`city=${encodeURIComponent(id)}`, ...rest].join('&')}`);
+    try {
+      const rest = plainAddress('', location.hash).slice(1);
+      history.replaceState({ vwChoice: true }, '');
+      history.pushState({ vwChosen: true }, '', `#city=${encodeURIComponent(id)}${rest ? `&${rest}` : ''}`);
+    } catch (err) {
+      console.warn('[main] the address does not keep the city:', err && err.message); // (a frame without an address of its own)
+    }
+  } else if (!params.shot && list.some((c) => c.id === id)) {
+    storage.set(LAST_CITY, id);
+    curtain = createCurtain({ src: picture(id) });
+  }
+  overlayEl.classList.toggle('picture', !!curtain);
+  const said = list.find((c) => c.id === id);
+  const overlay = new StartOverlay({ element: overlayEl });
+  if (!params.shot) {
+    if (said && said.name && said.name.ru) overlay.setTitle(said.name.ru);
+    overlay.setStatus('Открываем карту города…');
+    overlay.setProgress(0.04);
   }
   const city = await loadCity({ id, baseUrl, list });
   if (city.error) console.error(`[main] cannot load city "${city.id}": ${city.error.message}`);
   // what the shared code asks about this city (streets, plates, climate, …), there before any system starts
-  city.mod = await cityModule(city.id);
+  city.mod = await useCity(city.id);
 
   let engine;
   try {
@@ -100,20 +144,22 @@ async function boot() {
       uiRoot: document.getElementById('ui'),
     });
   } catch (err) {
-    const overlay = new StartOverlay({ element: overlayEl });
     overlay.showError('Не удалось запустить графику: браузер или видеокарта не поддерживают WebGL 2.');
     throw err;
   }
   const ctx = engine.ctx;
   vw.engine = engine;
   vw.ctx = ctx;
+  // the workers get the same tables before their first task (functions cannot be posted)
+  await ctx.workers.broadcast('city.use', { id: city.id });
 
-  const overlay = new StartOverlay({ element: overlayEl, input: ctx.input, events });
+  overlay.connect({ input: ctx.input, events });
   ctx.ui.overlay = overlay;
   overlay.setTitle(city.name.ru || city.id);
   document.title = city.error ? 'Виртуальный город' : `${city.name.ru || city.id} — виртуальный город`;
   if (params.shot) overlay.disable();
-  else overlay.setStatus('Загрузка…');
+  else overlay.setStatus('Загружаем город…');
+  overlay.setProgress(0.1);
 
   ctx.player.teleport(initialPose(ctx));
 
@@ -123,7 +169,16 @@ async function boot() {
     optional: !params.systems && city.manifest.devScene ? ['devscene'] : [],
   });
   for (const entry of entries) engine.systems.add(entry);
-  await engine.initSystems();
+  // the start of the systems is most of the wait before the first picture: the bar goes with them
+  const all = engine.systems.order;
+  const step = setInterval(() => overlay.setProgress(0.35 + (0.6 * all.filter((r) => r.state !== 'pending').length) / Math.max(1, all.length)), 120);
+  overlay.setProgress(0.35);
+  overlay.setStatus('Строим город…');
+  try {
+    await engine.initSystems();
+  } finally {
+    clearInterval(step);
+  }
   // Systems may have provided the ground by now: stand on it.
   if (ctx.player.mode === 'walk') ctx.player.position.y = ctx.player.groundHeight(ctx.player.position.x, ctx.player.position.z);
   ctx.player.syncCamera();
@@ -132,16 +187,20 @@ async function boot() {
   watchRelease({ events, url: document.baseURI.replace(/#.*$/, ''), entry: entryOf(import.meta.url) });
   engine.start();
   await engine.ready;
+  if (curtain) liftCurtain(curtain, ctx);
 
   if (!params.shot) {
-    if (city.error) overlay.showError(`Не удалось загрузить данные города «${city.id}».`);
+    const back = list.length > 1 ? { label: 'Выбрать город', go: () => leaveCity() } : null;
+    if (city.error) overlay.showError(`Не удалось загрузить данные города «${city.name.ru || city.id}».`, back);
     else overlay.showStart();
   }
 
+  window.removeEventListener('hashchange', anew);
   window.addEventListener('hashchange', () => {
     const p = parseParams('', location.hash);
     // another city, or the way back to the choice: a page holds one city, so it starts anew
-    if (p.city ? p.city !== city.id : !p.pos && !p.landmark && p.time === undefined && !params.shot && list.length > 1) {
+    const choice = !p.city && !parseParams(location.search).city && !params.shot && list.length > 1 && ((history.state && history.state.vwChoice) || (!p.pos && !p.landmark && p.time === undefined));
+    if (choice || leadsAway(p, list, city.id)) {
       location.reload();
       return;
     }

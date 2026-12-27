@@ -2,6 +2,8 @@
  * Sounds on a schedule (life.md §11.5), driven by the city clock `ctx.env.time` (hours, UTC+3) and
  * `ctx.env.dayOfYear`:
  *
+ * What a city has of it stands in its `sounds` (src/cities/<id>/sounds.js); Petersburg has all of it:
+ *
  * - **the noon gun**: 12:00:00 from the Naryshkin Bastion, heard after distance / 340 s; inside streets as a
  *   muffled thump (`cannon.street`), in the open with its crack (`cannon`). Emits `audio:noon-gun`
  *   `{ x, z, delay }` when it fires (delay = seconds until the listener hears it);
@@ -80,7 +82,7 @@ export class Schedule {
   /**
    * @param {Object} o
    * @param {import('./engine.js').AudioEngine} o.engine
-   * @param {{gun?: {x,y,z}, chimes?: {x,y,z}, towers: Array<{id: string, x, y, z, pitch: number, feasts?: boolean}>, easterDay?: number}} o.places
+   * @param {{gun?: {x,y,z}, chimes?: {x,y,z,tune?,gain?,reach?}, towers: Array<{id: string, x, y, z, pitch: number, feasts?: boolean}>, easterDay?: number}} o.places
    *   world positions
    * @param {import('../core/events.js').Events} [o.events]
    * @param {() => string} [o.space] reverberation preset of the listener's place (to choose the muffled gun)
@@ -150,13 +152,22 @@ export class Schedule {
       this.log.push({ kind: 'gun', delay: d / 340, muffled });
       if (this.events) this.events.emit('audio:noon-gun', { x: P.gun.x, z: P.gun.z, delay: d / 340 });
     } else if (m.kind === 'quarter' && P.chimes) {
-      E.playAt('chime.quarter', P.chimes, { count: m.count, travel: true });
+      E.playAt('chime.quarter', P.chimes, this._chime({ count: m.count, travel: true }));
       this.log.push({ kind: 'quarter', count: m.count });
     } else if (m.kind === 'hour' && P.chimes) {
-      E.playAt('chime.hour', P.chimes, { hours: m.hours, travel: true, delay: m.t % 24 === 12 ? 2.5 : 0 });
+      E.playAt('chime.hour', P.chimes, this._chime({ hours: m.hours, travel: true, delay: m.t % 24 === 12 && P.gun ? 2.5 : 0 }));
       this.log.push({ kind: 'hour', hours: m.hours });
     }
     if (this.log.length > 50) this.log.shift();
+  }
+
+  /** The options of a chime, with what the clock of this city has of its own. */
+  _chime(o) {
+    const { tune, gain, reach } = this.places.chimes;
+    if (tune) o.tune = tune;
+    if (gain) o.gain = gain;
+    if (reach) o.maxDistance = reach;
+    return o;
   }
 
   /** Start the ringings whose (staggered) start lies in (a, b] of day d. */

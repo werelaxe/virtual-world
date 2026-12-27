@@ -654,7 +654,7 @@ export function buildPlan(city, names = {}) {
   };
   if (city.spans) {
     for (const q of city.spans.list) {
-      const { c0, yaw, balls } = span(q, city.spans.y, (W) => F.nevskySpan(S, W, city.spans.sag));
+      const { c0, yaw, balls } = span(q, city.spans.y, (W) => F.SPANS[city.spans.figure || 'palms'](S, W, city.spans.sag));
       P.light(c0[0], c0[1], city.spans.y - 2.5, [1, 0.7, 0.38], 70, 18);
       const cs = Math.cos(yaw);
       const sn = Math.sin(yaw);

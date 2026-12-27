@@ -29,6 +29,7 @@ import numpy as np
 import osmium
 import shapely
 
+from . import corrections
 from .config import City
 from .store import Cache
 
@@ -100,6 +101,7 @@ def needs_extract(city: City, pbf_path) -> bool:
     return (meta.get("version") != EXTRACT_VERSION
             or meta.get("pbf", {}).get("size") != st.st_size
             or meta.get("pbf", {}).get("mtime") != int(st.st_mtime)
+            or meta.get("corrections") != corrections.signature(city)
             or any(abs(a - b) > 1e-6 for a, b in zip(meta.get("window", [0, 0, 0, 0]), win.as_tuple())))
 
 
@@ -264,6 +266,7 @@ def run(city: City, pbf_path, log=print) -> dict:
             # buildings that are also something else (a museum, a shop, a fountain) stay visible to the POI / area logic
             areas.append(rec)
 
+    corrections.apply(city, nodes=nodes, ways=ways, buildings=buildings, parts=parts, areas=areas, relations=relations, log=log)
     cache = Cache(city.cache_dir)
     cache.save("nodes", nodes)
     cache.save("ways", ways)
@@ -278,6 +281,7 @@ def run(city: City, pbf_path, log=print) -> dict:
         "window": list(win.as_tuple()),
         "origin": {"lat": proj.lat0, "lon": proj.lon0},
         "pbf": {"path": str(pbf_path), "size": st.st_size, "mtime": int(st.st_mtime)},
+        "corrections": corrections.signature(city),
         "counts": {"nodes": len(nodes), "ways": len(ways), "buildings": len(buildings), "parts": len(parts),
                    "areas": len(areas), "relations": len(relations), "brokenMultipolygons": len(broken), "invalidAreasFixed": n_fixed,
                    "unassemblableAreas": n_bad_area},

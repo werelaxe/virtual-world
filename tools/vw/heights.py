@@ -63,7 +63,8 @@ YEAR_SOURCES = {"landmark": 1, "heritage": 2, "osm": 3, "wikidata": 4, "gkh": 5,
                 "wikidata~": 8}
 #: `as` codes: where the style `ar` comes from. Keys are the `arSrc` labels of enrich.json.
 STYLE_SOURCES = {"tag": 1, "source": 2, "year": 3, "estimate": 4}
-HISTORIC_CORNICE_MAX = 23.5      # m: the pre-1917 building code capped the cornice; a 7th level is a mansard
+HISTORIC_CORNICE_MAX = 23.5      # m: Petersburg's pre-1917 building code capped the cornice; a 7th level is a mansard.
+                                 # city.json `style.corniceMax` sets another cap, null none (Moscow had no such code)
 #: middle floor-to-floor height of each style class, min .. max (docs/style/architecture.md section 3.0, [E]); the
 #: era values are for a building without a style class. Bounds the cornice step of `cornice_step`.
 STOREY_RANGE = {
@@ -381,9 +382,11 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
     rs = a.get("rs") or default_roof_shape(k, era, ar, lv_guess, area, compact, style, is_part, oid)
     if k == "roof" and not a.get("rs"):
         rs = "flat"
+    cap = style.get("corniceMax", HISTORIC_CORNICE_MAX)
+    cap = math.inf if cap is None else float(cap)
     ordinary = k not in RELIGIOUS and k not in INDUSTRIAL and k not in UTILITY and ar not in ("industrial", "utility")
     capped = (h is None and lv_total is not None and era == "historic" and ordinary and not is_part
-              and lv_total * lh + pl > HISTORIC_CORNICE_MAX)
+              and lv_total * lh + pl > cap)
     if capped and lv_total >= 7 and not a.get("rs"):
         rs = "mansard"                     # the 7th level of a pre-1917 house sits in the roof
 
@@ -404,7 +407,7 @@ def resolve_volume(a: dict, k: str, era: str, style: dict, *, depth: float, area
         if lv_total is not None:
             walls = lv_total * part_lh + (pl if lv_total > 0 else 0.0)
             if capped:
-                walls = HISTORIC_CORNICE_MAX
+                walls = cap
             if lv_total >= 1 and ordinary and not is_part and not religious and k != "roof":
                 # counted, not measured: give each house its own cornice (README section 3, rule 2)
                 step = cornice_step(oid if row is None else row, lv_total, part_lh, ar, era, capped)

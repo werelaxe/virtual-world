@@ -3,11 +3,10 @@
  * the `lamps.tile` worker task and in the tests.
  *
  * - Every `lamp` prop gets the type of the catalogue the table of street.md 6.3 gives for its street tier and
- *   place (first match wins): the torchères of the Field of Mars, garden lanterns (one type per garden), wall
- *   brackets, pedestrian-street lanterns, the Nevsky twin post, crook posts on the squares and the Neva
- *   embankments, wire poles with a lamp on the trolleybus and tram streets, modern masts, cable-hung pendants
- *   across the narrow streets (anchored on the facades of both sides through src/world/facade/zones.js), Soviet
- *   concrete masts in the Soviet districts. Lamps on bridge decks are left to the bridges layer; the lanterns it
+ *   place (first match wins). Which post stands where is the city's own (key `lamps` of its module, src/cities/index.js):
+ *   the lanterns of the gardens and of the pedestrian streets, the posts of the parade streets, brackets on the facades and
+ *   pendants on cables across the narrow streets (anchored on the facades of both sides through src/world/facade/zones.js).
+ *   A city that says nothing gets `PLAIN`: modern masts, wire poles on the tram streets, low path lamps. Lamps on bridge decks are left to the bridges layer; the lanterns it
  *   draws on the bridge railings (bridges/types.js `lamp`, `lampPitch`) only get their light from here.
  *   Tier A stations also carry a festive light string (`WIRE.GARLAND`), shown in its season by the wires.
  * - Courtyards get one bare flood over the stair doors (tier D).
@@ -37,6 +36,9 @@ import {
   CABLE_ANCHOR,
   CABLE_SAG,
 } from './catalog.js';
+import { theCity } from '../../cities/index.js';
+import { normName as norm } from '../../cities/names.js';
+import { ownTier } from '../facade/streets.js';
 import { WIRE, PAIR_SPACING, SPAN_ABOVE } from '../wires/kinds.js';
 import { hashFloat } from '../../core/rng.js';
 import { tileWells } from '../roads/wells.js';
@@ -56,71 +58,14 @@ const TAU = Math.PI * 2;
 
 /* ------------------------------------------------------------------------------------------------ tiers */
 
-const norm = (s) =>
-  String(s || '')
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/** Tier A names (street.md 2.1; the same list as the signage). */
-export const TIER_A_NAMES = new Set(
-  [
-    'Невский проспект', 'Дворцовая площадь', 'Дворцовый проезд', 'Дворцовая набережная', 'Адмиралтейская набережная',
-    'Английская набережная', 'Университетская набережная', 'Адмиралтейский проспект', 'Большая Морская улица',
-    'Малая Морская улица', 'Большая Конюшенная улица', 'Малая Конюшенная улица', 'Малая Садовая улица', 'Михайловская улица',
-    'Итальянская улица', 'площадь Искусств', 'Инженерная улица', 'Исаакиевская площадь', 'Сенатская площадь',
-    'площадь Островского', 'улица Зодчего Росси', 'Казанская площадь', 'Миллионная улица', 'Биржевая площадь',
-    'Соляной переулок', 'набережная канала Грибоедова', 'Конногвардейский бульвар',
-  ].map(norm),
-);
-/** Tier A places that get crook posts (street.md 6.3: squares, Neva embankments, two named streets). */
-const CROOK_NAMES = new Set(
-  [
-    'Дворцовая набережная', 'Адмиралтейская набережная', 'Английская набережная', 'Университетская набережная',
-    'Адмиралтейский проспект', 'Дворцовый проезд',
-  ].map(norm),
-);
 /**
- * Places where photographs show historic black posts though the tier of the street gives masts: planar centre and
- * radius, the type, `street` (only the lamps of that street), `d` a bearing for all of them (degrees; default: the
- * prop's own). Street lamps only: a garden inside the circle keeps its lanterns.
+ * The place with posts of its own (`posts` of the city) a street lamp at planar `(e, n)` stands in, that belongs to the street
+ * `name`: `{ e, n, r, type, street?, d? }`, or null.
  */
-export const HISTORIC_POSTS = [
-  // the forecourt of the Mariinsky Palace: twin posts, their arms along the front (photographs of 2012-2024)
-  { e: -374, n: -869, r: 40, type: TYPE.NEVSKY, d: 65.4 },
-  // before the Nakhimov School and the Aurora: crook posts on both kerbs (KartaView 2016, 2018)
-  { e: 1165, n: 1845, r: 135, type: TYPE.CROOK, street: norm('Петроградская набережная') },
-];
-
-/**
- * Light in the middle of squares that no post reaches. The deck of the Blue Bridge (97 m wide) is the southern half of
- * St Isaac's Square: the map has no lamp on it, the bake sets none on a deck (`tools/vw/synth.py`), and the crook posts
- * of its edges reach 40 m, so 90 x 50 m of asphalt before the Mariinsky Palace lay almost black, and the roadway between
- * it and the monument of Nicholas I with it. Photographs of autumn evenings (Wikimedia Commons, 2005-2024) show the
- * square evenly lit from the high lamps round it, with no post in the middle: sources without a lamp of their own, as
- * over the wide bridges (`FILL` of bridges/leaf.js). Planar places, height `h`, reach `R` and intensity `I` are
- * estimates: a third to a half of what the asphalt under a post gets.
- */
-export const SQUARE_LIGHTS = [
-  { e: -429, n: -849, h: 12, R: 42, I: 150 },
-  { e: -403, n: -838, h: 12, R: 42, I: 150 },
-  { e: -376, n: -827, h: 12, R: 42, I: 150 },
-  { e: -386, n: -803, h: 12, R: 42, I: 120 },
-  { e: -402, n: -786, h: 12, R: 42, I: 120 },
-  // Palace Square: its posts stand along the edges, 60-130 m from the middle, and the light of the washed walls (landmark/frontLight.js)
-  // reaches 40 m, so the setts were 67 : 1 under the palace, where photographs have 3.3-18 : 1 (life.md 10.3). What the palace, the
-  // General Staff and the beams on the column throw over the whole square is drawn as high, wide sources with no pool of their own [E]
-  ...[[-120, -30], [-75, 15], [-70, -60], [-30, 50], [-15, -60], [40, -55], [42, 15], [25, 80], [90, -20], [90, 45]].map(([e, n]) => ({ e, n, h: 38, R: 100, I: 470 })),
-];
-
-/** The entry of `HISTORIC_POSTS` for a street lamp at planar `(e, n)` that belongs to the street `name`. */
 export function historicPost(e, n, name) {
-  return HISTORIC_POSTS.find((h) => (e - h.e) ** 2 + (n - h.n) ** 2 < h.r * h.r && (!h.street || h.street === name)) || null;
+  return theCity().lamps.posts.find((h) => (e - h.e) ** 2 + (n - h.n) ** 2 < h.r * h.r && (!h.street || h.street === name)) || null;
 }
 
-/** Planar east of площадь Восстания: Nevsky is tier A west of it. */
-const VOSSTANIYA_E = 2470;
 const MAIN = new Set(['primary', 'secondary', 'trunk', 'primary_link', 'secondary_link', 'trunk_link', 'motorway', 'motorway_link']);
 const ORDINARY = new Set(['tertiary', 'tertiary_link', 'residential', 'unclassified', 'road']);
 const LANE = new Set(['service', 'living_street', 'track']);
@@ -130,18 +75,26 @@ const SOVIET = new Set(['khrushchev', 'soviet_modernism', 'contemporary']);
 /**
  * Tier of a way (street.md 2.1), without the Soviet-district test.
  * @param {{k: string, n?: string, ln?: number, tn?: number}} way
- * @param {number} e planar east of the place (Nevsky's two halves)
- * @returns {'A'|'B'|'C'|'D'|'P'}
+ * @param {number} e @param {number} [n] planar place (a street can change its tier on the way)
+ * @returns {'A'|'B'|'C'|'D'|'P'|'E'}
  */
-export function wayTier(way, e) {
-  const n = norm(way.n);
-  if (n && TIER_A_NAMES.has(n) && !(n === 'невский проспект' && e > VOSSTANIYA_E)) return 'A';
+export function wayTier(way, e, n) {
+  const own = ownTier(way.n, way.k, e, n);
+  if (own) return own;
   if (way.tn || LANE.has(way.k)) return 'D';
   if (MAIN.has(way.k) || (way.ln || 0) >= 4) return 'B';
   if (ORDINARY.has(way.k)) return 'C';
   if (FOOT.has(way.k)) return 'P';
   return 'C';
 }
+
+/** The posts of a city that says nothing about them: modern masts, wire poles where a tram runs, low lamps on the paths. */
+const PLAIN = {
+  pick: (tier, p) => ({ type: tier === 'D' ? TYPE.PATH : p.wire ? TYPE.POLE : p.median || (p.w >= 16 && tier !== 'C') ? TYPE.MAST2 : TYPE.MAST }),
+  foot: TYPE.PATH,
+  park: () => TYPE.PATH,
+  wall: { type: TYPE.FLOOD, height: [FLOOD_HEIGHT, FLOOD_HEIGHT] },
+};
 
 /* -------------------------------------------------------------------------------------------- geometry */
 
@@ -509,6 +462,9 @@ class Placer {
     this.bridges = polysOf(tile.bridges, (b) => b.p);
     this.land = polysOf(tile.land, (p) => p);
     this.wells = tileWells(tile, this.T);
+    /** What the city says about its lamps. */
+    this.city = theCity().lamps;
+    this.wall = this.city.wall || PLAIN.wall;
     this.gardens = (opts.gardens || []).map((g) => ({ id: g.id, ring: g.ring }));
     this._prepWires(opts.wires);
     this._soviet();
@@ -535,7 +491,7 @@ class Placer {
         foot: FOOT.has(w.k),
         ped: w.k === 'pedestrian',
         br: w.br,
-        tier: wayTier(w, this.ox + pts[mid]),
+        tier: wayTier(w, this.ox + pts[mid], this.j * this.T + pts[mid + 1]),
       };
       this.ways.push(way);
     }
@@ -595,6 +551,8 @@ class Placer {
       if (SOVIET.has(b.ar) || (b.ar === 'stalinist' && b.era === 'soviet')) sov++;
     }
     this.sovietTile = all > 3 && sov / all > 0.5;
+    // are the outer districts (tier E) guessed from their houses? Not where the city names the tier of every street
+    this.guessE = this.sovietTile && !theCity().streets.complete;
   }
 
   /* --------------------------------------------------------------------------------------------- queries */
@@ -816,7 +774,6 @@ class Placer {
 
     // park lamps
     if (p.t === 'park') {
-      let type = TYPE.PARK;
       let key = `park:${Math.floor(e / 400)}:${Math.floor(n / 400)}`;
       let g = null;
       for (const gd of this.gardens) {
@@ -825,20 +782,16 @@ class Placer {
           break;
         }
       }
-      if (g && g.id === 'field-of-mars') {
-        type = TYPE.TORCH;
-        key = g.id;
-      } else {
-        if (g) key = g.id;
-        type = hashFloat('lamps-garden', key) < 0.7 ? TYPE.PARK : TYPE.GLOBE;
-      }
+      if (g) key = g.id;
+      // (one kind of lantern in a garden)
+      const type = (this.city.park || PLAIN.park)(g ? g.id : '', hashFloat('lamps-garden', key));
       this.addLamp(type, x, y, PAVE, d, LIGHT.WARM, this._onOf(key), flags, { synth });
       this.posts.push(x, y);
       return;
     }
 
     // A street lamp belongs to the street it was set out along: a carriageway or a pedestrian street, not the
-    // sidewalk or crossing footway drawn a metre from it (that made Nevsky's own posts into park lanterns).
+    // sidewalk or crossing footway drawn a metre from it (that made the posts of an avenue into park lanterns).
     // Footways and paths decide only where no street is near (a mapped lamp on a footway in a square).
     let near = this.nearestWay(x, y, (w) => !w.br && (!w.foot || w.ped), d);
     if (!near || near.d > (p.t === 'street' ? 30 : 12)) {
@@ -847,13 +800,13 @@ class Placer {
     }
     const way = near && near.d < 40 ? near.way : null;
     let tier = way ? way.tier : 'C';
-    if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';
+    if ((tier === 'B' || tier === 'C') && this.guessE) tier = 'E';
     const street = way ? (way.name ? way.name : `w${way.id}`) : `t${this.key}`;
     const on = this._onOf(street);
 
     // mapped (or synthesised) wall lamps
     if (p.m === 'wall') {
-      if (this._wallLamp(x, y, d, this._colour(TYPE.WALL, tier, street), on, flags, null)) return;
+      if (this._wallLamp(x, y, d, this._colour(this.wall.type, tier, street), on, flags, null)) return;
       this.stats.fallback++;
     }
 
@@ -865,7 +818,7 @@ class Placer {
     }
 
     if (way && (way.ped || way.foot)) {
-      this.addLamp(TYPE.PARK, x, y, PAVE, d, LIGHT.WARM, on, flags, { synth });
+      this.addLamp(this.city.foot ?? PLAIN.foot, x, y, PAVE, d, LIGHT.WARM, on, flags, { synth });
       this.posts.push(x, y);
       return;
     }
@@ -874,32 +827,17 @@ class Placer {
     // a lamp on the median of a dual carriageway (the data puts one row there) gets a mast with two arms
     const median = !!way && tier !== 'A' && tier !== 'D' && this._onMedian(x, y, d, way);
     if (median) this.stats.median = (this.stats.median || 0) + 1;
-    let type;
-    if (tier === 'A') {
-      if (way && way.name === 'невский проспект') type = TYPE.NEVSKY;
-      else if (way && (way.name.includes('площадь') || CROOK_NAMES.has(way.name))) type = TYPE.CROOK;
-      else if (way && way.w < 14) {
-        if (this._wallLamp(x, y, d, LIGHT.WARM, on, flags, near)) return;
-        type = TYPE.CROOK;
-      } else type = TYPE.CROOK;
-    } else if (tier === 'D') {
+    if (tier === 'D') {
       const hit = this.castWall(x, y, -Math.sin(d), -Math.cos(d), 6, this.allWalls.filter((w) => w.base < 0.8));
       if (hit) {
         this._mountOnWall(TYPE.FLOOD, hit.w, hit.u, FLOOD_HEIGHT, LIGHT.NEUTRAL, on, flags);
         return;
       }
-      type = TYPE.CONCRETE;
-    } else if (tier === 'B') {
-      // a narrow lane classed secondary (переулок Гривцова, street.md P10) is lit like tier C
-      if (!wire && !median && way && way.w < 11 && this._narrowLamp(near, x, y, d, on, flags, street, 16)) return;
-      type = wire ? TYPE.POLE : median || (way && way.w >= 16) ? TYPE.MAST2 : TYPE.MAST;
-    } else if (tier === 'E') {
-      type = wire ? TYPE.POLE : median ? TYPE.MAST2 : hashFloat('lamps-e', street) < 0.6 ? TYPE.MAST : TYPE.CONCRETE;
-    } else {
-      // tier C: cables or wall brackets in the narrow streets, masts elsewhere
-      if (!median && near && this._narrowLamp(near, x, y, d, on, flags, street, 18)) return;
-      type = wire ? TYPE.POLE : median ? TYPE.MAST2 : TYPE.MAST;
     }
+    // which post, and whether a bracket on the facade or a pendant on a cable is tried before it, is the city's
+    const { type, wall, narrow } = (this.city.pick || PLAIN.pick)(tier, { name: way ? way.name : '', w: way ? way.w : undefined, wire: !!wire, median, r: hashFloat('lamps-e', street) });
+    if (wall && this._wallLamp(x, y, d, LIGHT.WARM, on, flags, near)) return;
+    if (narrow && near && this._narrowLamp(near, x, y, d, on, flags, street, narrow)) return;
     this.addLamp(type, x, y, PAVE, d, this._colour(type, tier, street), on, flags, {
       synth,
       movable: synth && type === TYPE.POLE && tier !== 'A',
@@ -909,7 +847,7 @@ class Placer {
   }
 
   /**
-   * Nevsky's posts stand in opposite pairs on both kerbs (street.md 6.3). The synthesised rows of the data are
+   * The twin posts (`TYPE.NEVSKY`) of a show street stand in opposite pairs on both kerbs (street.md 6.3). The synthesised rows of the data are
    * staggered by half a step (docs/data-format.md, "Synthesised trees and lamps"), so first the posts facing each
    * other are matched and one of each pair walks along its kerb to stand opposite the other (`_align`); where
    * the data has a post on one kerb only, its partner is then added on the other
@@ -918,10 +856,11 @@ class Placer {
   _pairs() {
     this._align();
     const own = this.lamps.filter((l) => l.type === TYPE.NEVSKY);
+    const { isMain } = theCity().streets;
     const margin = 10;
     for (const l of own) {
       // the mirror image across the centre line of the avenue: the rows stand `w / 2 + 0.6` from it on both sides
-      const near = this.nearestWay(l.x, l.y, (w) => w.name === 'невский проспект' && !w.br && !w.foot);
+      const near = this.nearestWay(l.x, l.y, (w) => isMain(w.name) && !w.br && !w.foot);
       if (!near || near.d < 6 || near.d > 30) continue;
       const x = 2 * near.fx - l.x;
       const y = 2 * near.fy - l.y;
@@ -1035,6 +974,7 @@ class Placer {
 
   /** Colour group of a lamp (street.md 6.4: mixed street by street). */
   _colour(type, tier, street) {
+    if (this.city.colour) return this.city.colour(type, tier, hashFloat('lamps-col', street), this.ox + this.T / 2, (this.j + 0.5) * this.T);
     if (tier === 'A') return LIGHT.WARM;
     if (type === TYPE.NEVSKY || type === TYPE.CROOK || type === TYPE.TORCH || type === TYPE.PARK || type === TYPE.GLOBE || type === TYPE.CLUSTER || type === TYPE.WALL) return LIGHT.WARM;
     if (type === TYPE.FLOOD) return hashFloat('lamps-col', street) < 0.8 ? LIGHT.NEUTRAL : LIGHT.WARM;
@@ -1097,9 +1037,10 @@ class Placer {
     }
     if (!hit) return false;
     const w = hit.w;
-    const want = Math.min(8.3, Math.max(6.9, (w.groundTop || 5) + 1.9));
+    const { type, height } = this.wall;
+    const want = Math.min(height[1], Math.max(height[0], (w.groundTop || 5) + 1.9));
     if (want > w.top - 0.3) return false;
-    this._mountOnWall(TYPE.WALL, w, hit.u, want, light, on, flags);
+    this._mountOnWall(type, w, hit.u, want, light, on, flags);
     return true;
   }
 
@@ -1452,7 +1393,7 @@ class Placer {
   /* --------------------------------------------------------------------------------------- data cables */
 
   _dataCables(density) {
-    const PER100 = { A: 1, B: 2, C: 5, D: 2, E: 0, P: 1 };
+    const per100 = this.city.roofCables;
     const scr = this.scratch;
     let made = 0;
     for (const w of this.streetWalls) {
@@ -1463,8 +1404,8 @@ class Placer {
       const my = w.a[1] + w.dir[1] * w.L * 0.5 + w.normal[1] * 6;
       const near = this.nearestWay(mx, my, (q) => !q.foot || q.ped);
       let tier = near && near.d < 25 ? near.way.tier : 'C';
-      if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';
-      const rate = (PER100[tier] || 0) * density;
+      if ((tier === 'B' || tier === 'C') && this.guessE) tier = 'E';
+      const rate = (per100[tier] || 0) * density;
       const expect = (w.L / 100) * rate;
       let count = Math.floor(expect);
       if (hashFloat('lamps-data-n', w.id, w.a[0], w.a[1]) < expect - count) count++;
@@ -1596,9 +1537,9 @@ class Placer {
     this.stats.bridgeLights = this.bridgeLights.filter((l) => l.glow).length;
   }
 
-  /** The light over the middle of the squares of `SQUARE_LIGHTS`. */
+  /** The light over the middle of the squares (`squares` of the city). */
   _squareLights() {
-    for (const [k, l] of SQUARE_LIGHTS.entries()) {
+    for (const [k, l] of this.city.squares.entries()) {
       const x = l.e - this.ox;
       const y = l.n - this.j * this.T;
       if (!this.inTile(x, y)) continue;

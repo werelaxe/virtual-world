@@ -6,6 +6,7 @@ import { h, clear, icon, ICONS } from '../dom.js';
 import { fmtDist, tidyAddress } from '../text.js';
 import { AddressIndex } from '../addressSearch.js';
 import { fetchVwz } from '../../core/vwz.js';
+import { theCity } from '../../cities/index.js';
 
 const LIMIT = 8;
 let serial = 0;
@@ -33,7 +34,7 @@ export function createMapSearch(app, choose) {
   const list = h('div', { class: 'vw-find-list', id: listId, role: 'listbox', hidden: true });
   const el = h('div', { class: 'vw-search vw-find' }, icon(ICONS.search, 16), input, list);
 
-  let index = new AddressIndex(null, info.places);
+  let index = new AddressIndex(null, info.places, theCity().address);
   /** 'no' | 'loading' | 'ready' | 'failed' */
   let state = 'no';
   let hits = [];
@@ -44,7 +45,7 @@ export function createMapSearch(app, choose) {
     state = 'loading';
     fetchVwz(ctx.city.dataUrl('addresses.vwz')).then(
       (data) => {
-        index = new AddressIndex(data, info.places);
+        index = new AddressIndex(data, info.places, theCity().address);
         state = 'ready';
         if (input.value.trim()) run();
       },

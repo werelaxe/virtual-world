@@ -3,12 +3,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { normName, isTierA, isFloodlit, floodKind, VOSSTANIYA_E, TIER_A_NAMES } from '../src/world/facade/streets.js';
+import { normName, isTierA, isFloodlit, floodKind } from '../src/world/facade/streets.js';
+import { VOSSTANIYA_E, TIER_A_NAMES } from '../src/cities/spb/streets.js';
 import { floodLevel, compactIndex } from '../src/world/layers/buildings.js';
 import { BodyWriter, GlyphWriter, Frame, MAT, VIS, SPILL_STRIDE } from '../src/world/signage/writer.js';
 import { defaultMetrics } from '../src/world/signage/glyphs.js';
 import { layout } from '../src/world/signage/text.js';
-import { placeTile, TIER_A_NAMES as SIGNAGE_TIER_A } from '../src/world/signage/place.js';
+import { placeTile, wayTier } from '../src/world/signage/place.js';
 import { midStairBits, midStairStrips, MID_STAIR_STRIP } from '../src/world/facade/emit.js';
 import { COL_WIN, COL_STAIR, COL_DOOR } from '../src/world/facade/plan.js';
 
@@ -33,7 +34,7 @@ describe('fronts: floodlit streets (life.md 10.2)', () => {
     expect(isFloodlit('', 0)).toBe(false);
   });
   it('is the one list the signage uses too', () => {
-    expect(SIGNAGE_TIER_A).toBe(TIER_A_NAMES);
+    for (const n of TIER_A_NAMES) expect(wayTier({ k: 'residential', n }, 0), n).toBe('A');
   });
 });
 

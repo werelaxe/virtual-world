@@ -469,9 +469,11 @@ function broadleaf(family, lod, rng) {
 }
 
 /**
- * Conifers: a straight leader with whorls of drooping branches, sprays as cards along each branch.
+ * Conifers: a straight leader with whorls of drooping branches, sprays as cards along each branch. The sprays lie flat, so from the
+ * side a tall narrow tree is a pole with twigs; `dense` hangs a skirt of upright sprays round every storey (the clipped blue spruces
+ * of a city that has them, `gardens.denseConifers` of its module). Without it nothing changes.
  */
-function conifer(lod, rng) {
+function conifer(lod, rng, dense = false) {
   const family = FAMILY.CONIFER;
   const b = new Builder();
   const s = FAMILY_SHAPE[family];
@@ -517,6 +519,21 @@ function conifer(lod, rng) {
       }
     }
   }
+  if (dense) {
+    const storeys = full ? 11 : 7, around = full ? 6 : 4;
+    for (let w = 0; w < storeys; w++) {
+      const y = s.base + (s.top - s.base) * ((w + 0.5) / storeys) * 0.93;
+      const r = envelope(family, y);
+      const az0 = rng.next() * Math.PI * 2;
+      for (let k = 0; k < around; k++) {
+        const az = az0 + ((k + (rng.next() - 0.5) * 0.35) / around) * Math.PI * 2;
+        const [x, z] = [Math.cos(az), Math.sin(az)];
+        const size = (1.9 / storeys) * (0.9 + 0.2 * rng.next());
+        const c = [x * r * 0.58, y - size * 0.1, z * r * 0.58];
+        card(b, c, norm([x, 0.3, z]), [0, 1, 0], size, { centre, sphere: 0.6, pivot: [0, y, 0], phase: rng.next(), id: rng.next(), ao, aspect: Math.min(1.1, (r * (full ? 1.25 : 1.6)) / size) });
+      }
+    }
+  }
   // a tuft at the top
   card(b, [0, s.top * 0.97, 0], [1, 0.2, 0], [0, 1, 0], 0.08, { centre, sphere: 0.4, pivot: [0, s.top * 0.8, 0], phase: 0.5, id: 0.5, ao, aspect: 0.6 });
   card(b, [0, s.top * 0.97, 0], [0, 0.2, 1], [0, 1, 0], 0.08, { centre, sphere: 0.4, pivot: [0, s.top * 0.8, 0], phase: 0.5, id: 0.6, ao, aspect: 0.6 });
@@ -528,11 +545,12 @@ function conifer(lod, rng) {
  * @param {number} family species.js `FAMILY`
  * @param {number} lod 0 full, 1 cheap
  * @param {number} [seed]
+ * @param {boolean} [dense] conifers with full skirts (see `conifer`)
  * @returns {Object} mesh data: `attributes`, `index`, `triangles`, `vertices`, `bounds`, `family`, `lod`,
  *   `radius`, `base`, `girth`
  */
-export function buildTreeGeometry(family, lod, seed = 1) {
+export function buildTreeGeometry(family, lod, seed = 1, dense = false) {
   const rng = new Rng(seedFrom('tree-model', family, lod, seed));
-  if (family === FAMILY.CONIFER) return conifer(lod, rng);
+  if (family === FAMILY.CONIFER) return conifer(lod, rng, dense);
   return broadleaf(family, lod, rng);
 }

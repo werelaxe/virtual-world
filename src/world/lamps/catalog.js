@@ -1,6 +1,6 @@
 /**
- * The street lamps of Saint Petersburg: the catalogue of docs/style/street.md 6.2 as numbers the builders and the
- * renderer share. DOM-free and three-free: the worker task and the tests import it.
+ * The street lamps: the catalogue of docs/style/street.md 6.2 (Saint Petersburg) and the plain modern posts any city has, as
+ * numbers the builders and the renderer share. Which city sets which of them: key `lamps` of its module. DOM-free and three-free: the worker task and the tests import it.
  *
  * Model space of every type: metres, +Y up, +Z towards the road (the prop's bearing `d`), +X to the left of it.
  * The origin is the foot of the post on the pavement; for a wall-mounted type the point on the wall at the
@@ -49,13 +49,15 @@ export const TYPE = Object.freeze({
   ANCHOR: 13,
   /** A plain wire pole (span wires, no lamp). */
   WIREPOLE: 14,
+  /** ML9 of docs/style-msk/street.md 6: the low lamp of a path or a yard, a straight steel post with a flat LED head at 4.3 m. */
+  PATH: 15,
 });
 
-export const TYPE_COUNT = 15;
+export const TYPE_COUNT = 16;
 
 /** Names of the types (debug and statistics). */
 export const TYPE_NAMES = Object.freeze([
-  'nevsky', 'crook', 'torch', 'park', 'globe', 'cluster', 'wall', 'cable', 'mast', 'mast2', 'pole', 'concrete', 'flood', 'anchor', 'wirepole',
+  'nevsky', 'crook', 'torch', 'park', 'globe', 'cluster', 'wall', 'cable', 'mast', 'mast2', 'pole', 'concrete', 'flood', 'anchor', 'wirepole', 'path',
 ]);
 
 /** Light colour groups (street.md 6.4). */
@@ -133,6 +135,8 @@ export const TYPES = [
   { name: 'flood', heads: [[0, -0.14, 0.27]], light: { I: 54, R: 9 }, halo: 0.45, height: 0.15, light0: LIGHT.NEUTRAL, wall: true },
   { name: 'anchor', heads: [], light: { I: 0, R: 0 }, halo: 0, height: 0.2, light0: LIGHT.WARM, wall: true },
   { name: 'wirepole', heads: [], light: { I: 0, R: 0 }, halo: 0, height: 10.6, light0: LIGHT.WARM },
+  // (its light [E]: that of the low garden lanterns)
+  { name: 'ML9', heads: [[0, 4.28, 0]], light: { I: 86, R: 24 }, halo: 0.6, height: 4.45, light0: LIGHT.NEUTRAL },
 ];
 
 /** Height of the mounting point of a wall bracket above the pavement (globe at about 6.7 m, street.md 6.2: 6.5-8). */

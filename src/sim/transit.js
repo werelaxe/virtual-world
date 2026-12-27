@@ -30,6 +30,8 @@ import { TransitVehicle, drawVehicle, layTrail, updatePoles } from './transit/dr
 import { ABOARD_GLASS, crewsCount, drawCrews, glassRadius } from './transit/crew.js';
 import { ABOARD_MID, aboardReady, airTemperature, crewsOf } from './people/aboard.js';
 import { seedFrom, hashFloat } from '../core/rng.js';
+import { currentRelief } from '../world/relief.js';
+import { theCity } from '../cities/index.js';
 
 const CATEGORY = 'Общественный транспорт';
 /** Instances per level: sections near / mid / far, parts near / mid. */
@@ -38,9 +40,12 @@ const PART_CAP = [160, 260];
 
 function defineSettings(settings) {
   const def = (d) => settings.define({ category: CATEGORY, ...d });
+  // (a city without trolleybuses does not name them)
+  const { modes } = theCity().transit;
+  const wired = !modes || modes.includes('trolleybus');
   def({
     key: 'transit.enabled',
-    label: 'Автобусы, троллейбусы и трамваи',
+    label: wired ? 'Автобусы, троллейбусы и трамваи' : 'Автобусы и трамваи',
     description: 'Общественный транспорт на настоящих маршрутах',
     type: 'bool',
     default: true,
@@ -59,7 +64,7 @@ function defineSettings(settings) {
   def({
     key: 'transit.distance',
     label: 'Транспорт: радиус движения',
-    description: 'В этом радиусе вокруг вас ходят автобусы, троллейбусы и трамваи',
+    description: `В этом радиусе вокруг вас ходят ${wired ? 'автобусы, троллейбусы и трамваи' : 'автобусы и трамваи'}`,
     type: 'range',
     min: 300,
     max: 2000,
@@ -125,7 +130,7 @@ function defineSettings(settings) {
   def({
     key: 'transit.sound',
     label: 'Транспорт: звук',
-    description: 'Гул трамваев, звонок, вой троллейбусов, дизель автобусов, двери',
+    description: wired ? 'Гул трамваев, звонок, вой троллейбусов, дизель автобусов, двери' : 'Гул трамваев, звонок, вой электробусов, дизель автобусов, двери',
     type: 'bool',
     default: true,
   });
@@ -161,6 +166,7 @@ function framePlanes(cam, out) {
 }
 const _pv = new Float32Array(16);
 function inPlanes(pl, x, y, z, r) {
+  y += currentRelief().lift(x, z); // where a hill puts it (0 in a flat city)
   for (let i = 0; i < 24; i += 4) {
     if (i === 16) continue;
     if (pl[i] * x + pl[i + 1] * y + pl[i + 2] * z + pl[i + 3] < -r) return false;

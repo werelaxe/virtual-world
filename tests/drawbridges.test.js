@@ -5,12 +5,13 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
-  drawOpening, drawClosed, drawSpan, DRAW_SPANS, DRAW_TIMES, CLOSE_AHEAD, LEAF_TIME, LEAF_ANGLE, raisedAngle,
+  drawOpening, drawClosed, drawSpan, CLOSE_AHEAD, LEAF_TIME, LEAF_ANGLE, raisedAngle,
 } from '../src/world/bridges/schedule.js';
 import {
-  DRAW_DECKS, drawDeck, drawLeaves, allLeaves, leafRest, leafDepth, leafPoint, leafPlan, leafHeightAt, leafRect, leafAngle,
+  drawDeck, drawLeaves, allLeaves, leafRest, leafDepth, leafPoint, leafPlan, leafHeightAt, leafRect, leafAngle,
   TAIL, BARRIER_AHEAD, ROOT_DEPTH, TOE_DEPTH, PIT_DEPTH,
 } from '../src/world/bridges/draw.js';
+import { DRAW_SPANS, DRAW_TIMES, DRAW_DECKS } from '../src/cities/spb/bridges.js';
 import { buildLeaf, barrierLines, lampStations, drawStyle, END_POST, PIT_WALL } from '../src/world/bridges/leaf.js';
 import { buildBridges, tableSpans } from '../src/world/bridges/build.js';
 import { wholeDeck, bridgeStyle } from '../src/world/bridges/types.js';

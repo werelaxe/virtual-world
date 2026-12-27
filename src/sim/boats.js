@@ -5,7 +5,7 @@
  * mornings; and from every landing a trip round the rivers and canals the player can take.
  *
  * Parts (src/sim/boats/):
- * - `places.js` where things are in each city; `types.js` the vessels; `schedule.js` hours, months, weather;
+ * - where things are in each city: `boats` of the city module (src/cities/spb/boats.js); `types.js` the vessels; `schedule.js` hours, months, weather;
  * - `network.js` the water graph; `fairway.js` the survey (a worker reads the water, the bridges and the banks of the
  *   baked tiles and lays lanes no wall, pier or vault touches), `lanes.js` those lanes, `links.js` the ways off them;
  * - `sim.js` the traffic on the lanes (DOM-free);
@@ -31,7 +31,7 @@
 import { Object3D, Matrix4, Vector3, Quaternion, Euler } from 'three';
 import { WaterNet } from './boats/network.js';
 import { fairwayInput, makeLanes } from './boats/lanes.js';
-import { PLACES } from './boats/places.js';
+import { theCity } from '../cities/index.js';
 import { TYPES, BOAT_NAMES } from './boats/types.js';
 import { BoatSim, MODE, waterwayPoints } from './boats/sim.js';
 import { BoatBatch, BITS } from './boats/batch.js';
@@ -201,7 +201,7 @@ const TASK = { priority: -5, timeout: 300000 };
 /** Survey the water and build the models in the workers, then put the boats on it. */
 async function load(ctx, my) {
   const city = ctx.city;
-  const places = PLACES[city.id];
+  const places = await theCity().boats();
   const nav = await waterGraph(ctx, my);
   if (my.dead) return;
   const water = ctx.world.water;
@@ -357,8 +357,9 @@ const system = {
     S = fresh();
     const my = S;
     my.ctx = ctx;
+    // (a city without boats has no settings for them either)
+    if (!theCity().boats) return;
     defineSettings(ctx.settings);
-    if (!PLACES[ctx.city.id]) return;
     my.rideObj = new Object3D();
     my.rideObj.matrixAutoUpdate = false;
     my.rideObj.name = 'boat-ride';

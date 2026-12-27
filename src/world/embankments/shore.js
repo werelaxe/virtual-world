@@ -7,6 +7,7 @@
  * out along runs.
  */
 import { classify } from '../geom/grid.js';
+import { latticeCrossings } from '../geom/clip.js';
 
 function onBorder(ax, ay, bx, by, S) {
   return (ax <= 1 && bx <= 1) || (ax >= S - 1 && bx >= S - 1) || (ay <= 1 && by <= 1) || (ay >= S - 1 && by >= S - 1);
@@ -150,9 +151,13 @@ export function lineLength(pts) {
 /**
  * Drop vertices that lie within `tol` of the line through their kept neighbours (Douglas-Peucker).
  * @param {number[]} pts flat x, y @param {number} tol metres
- * @returns {{pts: number[], index: number[]}} `index[k]` is the original vertex of kept vertex `k`
+ * @param {number} [step] on hills: posts of the relief lattice are this far apart (metres); the line gets a vertex wherever it
+ *   crosses the lattice, so that a foot or a top laid out over its vertices may follow the ground and the river
+ * @returns {{pts: number[], index: number[]}} `index[k]` is the original vertex of kept vertex `k` (of a crossing: that of
+ *   the kept vertex before it)
  */
-export function simplifyLine(pts, tol) {
+export function simplifyLine(pts, tol, step = 0) {
+  if (step > 0) return withCrossings(simplifyLine(pts, tol), step);
   const n = pts.length >> 1;
   if (n <= 2) return { pts: Array.from(pts), index: n === 2 ? [0, 1] : [0] };
   const keep = new Uint8Array(n);
@@ -196,6 +201,20 @@ export function simplifyLine(pts, tol) {
     }
   }
   return { pts: out, index };
+}
+
+/** A line with a vertex at every crossing of the lattice. */
+function withCrossings(line, step) {
+  const { pts, index } = line;
+  const out = [pts[0], pts[1]];
+  const from = [index[0]];
+  for (let k = 1; k < index.length; k++) {
+    latticeCrossings(pts[2 * k - 2], pts[2 * k - 1], pts[2 * k], pts[2 * k + 1], step, out);
+    while (from.length < out.length >> 1) from.push(index[k - 1]);
+    out.push(pts[2 * k], pts[2 * k + 1]);
+    from.push(index[k]);
+  }
+  return { pts: out, index: from };
 }
 
 /**

@@ -10,7 +10,7 @@
  * await engine.ready;                   // systems initialised and first frame rendered
  * ```
  *
- * One frame: resize check -> `env.advance(dt)` -> `update(dt, ctx)` of every ready system in the order of
+ * One frame: resize check -> `env.advance(dt)` -> relief under the camera -> `update(dt, ctx)` of every ready system in the order of
  * `src/systems.js` -> `scheduler.tick()` -> render (plain, or the render override) -> `input.endFrame()`.
  * `dt` is clamped to `engine.maxDt` (0.1 s); in screenshot mode it is fixed at 1/60 s.
  */
@@ -33,6 +33,7 @@ import { Input } from './input.js';
 import { Env } from './env.js';
 import { WorkerPool } from './workers.js';
 import { Player } from './player.js';
+import { Relief, loadRelief, setCurrentRelief } from '../world/relief.js';
 
 /**
  * @typedef {Object} Ctx
@@ -60,6 +61,7 @@ import { Player } from './player.js';
  * @property {Ground|null} ground heights of the walkable surface
  * @property {Collision|null} collision obstacles for the player and for agents
  * @property {Object|null} nav navigation graph (set by the `nav` system)
+ * @property {import('../world/relief.js').Relief} relief the hills; always there, flat in a flat city
  */
 
 /**
@@ -217,7 +219,7 @@ export class Engine {
     if (params.time !== undefined) env.setTime(params.time);
     env.clockLocked = this.shot;
     /** @type {World} */
-    const world = { tiles: null, ground: null, collision: null, nav: null };
+    const world = { tiles: null, ground: null, collision: null, nav: null, relief: setCurrentRelief(new Relief(city)) };
     const player = new Player({ camera: this.camera, events, city, world });
 
     /** @type {Ctx} */
@@ -238,6 +240,10 @@ export class Engine {
       ui: { root: opts.uiRoot, overlay: null },
       params,
     };
+
+    // The hills must be there before the first material is compiled and the first chunk is cut into tiles.
+    /** @type {Promise<Relief>} settles in one microtask in a flat city */
+    this._relief = loadRelief({ relief: world.relief, city, params, workers: this.ctx.workers, renderer: this.renderer, scene: this.scene });
 
     this.systems = new SystemManager({
       initTimeout: opts.initTimeout,
@@ -314,6 +320,8 @@ export class Engine {
   async initSystems() {
     const token = this.busy.begin('systems');
     try {
+      const relief = await this._relief;
+      if (relief && (relief.problem || relief.wantsTest)) this._reportRelief(relief);
       await this.systems.initAll(this.ctx);
     } finally {
       this.busy.end(token);
@@ -373,9 +381,12 @@ export class Engine {
     this.dt = dt;
     this.time += dt;
     ctx.env.advance(dt);
+    const relief = ctx.world.relief;
+    relief.frame(this.camera.position.x, this.camera.position.z);
     this.systems.update(dt, ctx);
     this.scheduler.tick();
     if (render) {
+      relief.frame(this.camera.position.x, this.camera.position.z);
       this._render(dt);
       this.renders++;
     }
@@ -581,6 +592,15 @@ export class Engine {
     const tm = TONE_MAPPINGS[settings.get('render.toneMapping')];
     this.renderer.toneMapping = tm !== undefined ? tm : NeutralToneMapping;
     this.renderer.toneMappingExposure = settings.get('render.exposure');
+  }
+
+  /** The hills were asked for and are off, or the self-test was asked for: say so once the city is on the screen. */
+  _reportRelief(relief) {
+    this.ready.then(async () => {
+      const { showProblem, showSelfTest } = await import('../world/relief/selftest.js');
+      if (relief.problem) showProblem(this.ctx, relief.problem);
+      else showSelfTest(this.ctx);
+    }).catch((err) => console.warn('[relief] self-test:', err && err.message));
   }
 
   _checkSize() {

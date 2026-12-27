@@ -8,6 +8,8 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AddressIndex, houseKey, houseParts, houseScore, nameScore, streetKey, words } from '../src/ui/addressSearch.js';
 import { buildIndex } from '../scripts/addresses.mjs';
+import { cityModule, useCity } from '../src/cities/index.js';
+import { shortAddress, splitStreetName, tidyAddress } from '../src/ui/text.js';
 
 const DIR = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const FILE = `${DIR}addresses.vwz`;
@@ -46,11 +48,52 @@ describe('words and numbers', () => {
     expect(nameScore(words('наб фонтанки'), n)).toBe(0);
     expect(nameScore(words('невкий'), words('Невский проспект'))).toBeGreaterThan(0.4);
   });
+  it('reads an address of Moscow: corpus and building, plots, the name of the city in front', async () => {
+    expect(houseKey('104 c2')).toBe(houseKey('104 стр. 2')); // a Latin c, as OSM often has it
+    expect(houseKey('вл14 с1')).toBe(houseKey('14 с1'));
+    expect(words('5-й Лучевой просек')).toEqual(['5', 'лучевой', 'просек']);
+    const data = { streets: [['Тверская улица', 0, 0, '13|18 к1|вл20', [0, 0, 10, 0, 10, 0]], ['1-я Тверская-Ямская улица', 500, 0, '13 с1|13 с2', [500, 0, 5, 0]]] };
+    const { address } = await cityModule('msk');
+    const index = new AddressIndex(data, [], address);
+    for (const q of ['Москва, Тверская 13', 'г. Москва, ул. Тверская, д. 13', 'мск тверская 13', 'тверская 13']) expect(index.search(q)[0].title, q).toBe('Тверская улица, 13');
+    expect(index.search('тверская 18 корп 1')[0].title).toBe('Тверская улица, 18 к1');
+    expect(index.search('тверская ямская 13 строение 2')[0].title).toBe('1-я Тверская-Ямская улица, 13 с2');
+    expect(index.search('тверская вл 20')[0].title).toBe('Тверская улица, вл20');
+  });
   it('finds places without an address index', () => {
     const index = new AddressIndex(null, [{ id: 'isaac', name: 'Исаакиевский собор', x: 1, z: 2 }]);
     expect(index.search('исаак')[0]).toMatchObject({ kind: 'place', id: 'isaac', x: 1, z: 2 });
     expect(index.search('')).toEqual([]);
     expect(index.search('  ,. ')).toEqual([]);
+  });
+});
+
+const MSK = fileURLToPath(new URL('../public/data/msk/', import.meta.url));
+describe.skipIf(!existsSync(`${MSK}addresses.vwz`))('the address index of Moscow', () => {
+  it('matches the baked chunks (else run: node scripts/addresses.mjs --city=msk) and finds what people type', { timeout: 120000 }, async () => {
+    const data = JSON.parse(gunzipSync(readFileSync(`${MSK}addresses.vwz`)).toString('utf8'));
+    expect(JSON.stringify(data) === JSON.stringify(buildIndex(MSK)), 'the chunks have changed; run: node scripts/addresses.mjs --city=msk').toBe(true);
+    const index = new AddressIndex(data, [], (await cityModule('msk')).address);
+    expect(index.search('Москва, Тверская 13')[0].title).toBe('Тверская улица, 13');
+    expect(index.search('ильинка 4')[0].title).toBe('улица Ильинка, 4');
+    expect(index.search('новый арбат 15 стр 1')[0].title).toBe('улица Новый Арбат, 15 с1');
+  });
+});
+
+describe('an address in words', () => {
+  it('is written the way of its city', async () => {
+    expect(tidyAddress('Невский проспект, 18-20 к2 литБ')).toBe('Невский проспект, 18–20 к2, литера Б');
+    try {
+      await useCity('msk');
+      expect(tidyAddress('Тверская улица, 13')).toBe('Тверская улица, 13');
+      expect(tidyAddress('Ленинградское шоссе, 112 к2 с3')).toBe('Ленинградское шоссе, 112, корп. 2, стр. 3');
+      expect(tidyAddress('Ленинградское шоссе, 108 c2')).toBe('Ленинградское шоссе, 108, стр. 2');
+      expect(tidyAddress('1-я улица 8 Марта, вл14А с1')).toBe('1-я улица 8 Марта, вл. 14А, стр. 1');
+      expect(shortAddress('проспект Мира, 119с355')).toBe('пр. Мира, 119, стр. 355');
+    } finally {
+      await useCity('spb');
+    }
+    expect(splitStreetName('5-й Лучевой просек')).toEqual({ name: '5-й Лучевой', type: 'просек' });
   });
 });
 

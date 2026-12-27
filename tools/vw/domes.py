@@ -284,8 +284,8 @@ def church_plan(b: dict, attached: bool, spec: dict | None = None, to_en=None, o
     """The numbers of the `church` rule for building `b`; `spec` (volumes.json `church`) overrides any of them:
     `walls`, `rs`, `rh` of the body; `at` [lat, lon] and `az` of the crossing; `d`, `drum`, `cap`, `dome` (onion | dome)
     and `rc` of the main dome; `domes` 1 or 5, with `off` (metres from the middle to each small drum along both axes),
-    `small` (their width), `smallDrum`, `smallDome` (onion | dome; without it like the main one, onions on a church in
-    the Russian taste); `belfry`: false, or {`at`, `w`, `shaft`, `tent`, `spire`, `rc`} (without `at` at the west end)."""
+    `small` (their width), `smallDrum`, `smallRc` (their colour, else `rc`), `smallDome` (onion | dome; without it like
+    the main one, onions on a church in the Russian taste); `belfry`: false, or {`at`, `w`, `shaft`, `tent`, `spire`, `rc`} (without `at` at the west end)."""
     g, tag = b["g"], b["tag"]
     e, n, r = crossing(g)
     az, short, long_ = axis(g)
@@ -299,7 +299,7 @@ def church_plan(b: dict, attached: bool, spec: dict | None = None, to_en=None, o
          "rh": round(min(4.5, max(0.8, 0.2 * width)), 1), "e": e, "n": n, "az": az, "d": round(d, 1),
          "drum": None, "cap": None, "dome": dome, "rc": b["common"].get("rc") or dome_paint(b["id"]),
          "domes": 5 if russian and not attached and g.area >= 330.0 and width >= 13.0 else 1,
-         "off": None, "small": None, "smallDrum": None, "smallDome": None,
+         "off": None, "small": None, "smallDrum": None, "smallDome": None, "smallRc": None,
          "belfry": None}
     if not attached and not own_tower and g.area >= 250.0 and long_ >= 1.5 * short and abs(az - 90.0) <= 40.0:
         p["belfry"] = {}
@@ -369,7 +369,7 @@ def church_parts(b: dict, p: dict, to_en=None) -> list[dict]:
         if all(inner.contains(disc(x, y, p["small"], 8)) for x, y in spots) \
                 and p["off"] * math.sqrt(2.0) > (p["d"] + p["small"]) / 2.0 + 0.3:
             for x, y in spots:
-                out += dome_on_drum(x, y, p["small"], base, p["smallDrum"], p["smallDome"], p["rc"],
+                out += dome_on_drum(x, y, p["small"], base, p["smallDrum"], p["smallDome"], p["smallRc"] or p["rc"],
                                     az=p["az"], lantern=False)
     bf = p["belfry"]
     if isinstance(bf, dict):

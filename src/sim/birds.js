@@ -11,8 +11,8 @@
  * Settings: `birds.density`, `birds.distance` (birds on the ground and on perches), `birds.skyDistance`
  * (birds in the air; gulls a third further).
  *
- * City tables in species.js: `FEEDING` (pigeon feeding spots at hand-built monuments), `NOON_GUN`, `ROOSTS`
- * (the gardens where the winter crow flocks settle at dusk). Hooks set here from other systems: cars and trams
+ * City tables in `birds` of the city module (src/cities/<id>/birds.js): `feeding` (pigeon feeding spots at hand-built
+ * monuments), `gun`, `roosts` (the gardens where the winter crow flocks settle at dusk), `mandarin`. Hooks set here from other systems: cars and trams
  * (`flocks.vehicles`, from ctx.world.nav) flush roadside pigeons; boats (`flocks.boats`, ctx.world.boats.near or
  * the nav water register) draw black-headed gulls behind the stern and send ducks to the wall.
  *
@@ -26,8 +26,9 @@
 import { Vector3 } from 'three';
 import { BirdRenderer } from './birds/render.js';
 import { Lineup } from './birds/lineup.js';
-import { LOOK, LOOKS, SP, SPECIES, NOON_GUN, FEEDING, ROOSTS, MANDARIN, presence } from './birds/species.js';
+import { LOOK, LOOKS, SP, SPECIES, presence } from './birds/species.js';
 import { seedFrom } from '../core/rng.js';
+import { theCity } from '../cities/index.js';
 import { Flocks, ST } from './birds/flocks.js';
 import { SkyBirds } from './birds/sky.js';
 import { KIND } from './birds/sites.js';
@@ -228,12 +229,13 @@ export default {
 
     flocks = new Flocks(W, { sound });
     sky = new SkyBirds(W);
-    sky.roosts = (ROOSTS[city.id] || []).map((r) => {
+    const own = theCity().birds;
+    sky.roosts = own.roosts.map((r) => {
       const p = city.toWorld(r.lat, r.lon);
       return { x: p.x, z: p.z, r: r.r };
     });
-    const spots = FEEDING[city.id];
-    if (spots) {
+    const spots = own.feeding;
+    if (spots.length) {
       flocks.addTile(
         'city',
         spots.map((s, k) => {
@@ -242,12 +244,12 @@ export default {
         }),
       );
     }
-    const mandarin = MANDARIN[city.id];
+    const mandarin = own.mandarin;
     if (mandarin) {
       const p = city.toWorld(mandarin.lat, mandarin.lon);
       flocks.mandarinAt = { x: p.x, z: p.z, water: mandarin.water };
     }
-    const gun = NOON_GUN[city.id];
+    const gun = own.gun;
     if (gun) {
       const p = city.toWorld(gun.lat, gun.lon);
       flocks.gun = { x: p.x, z: p.z, range: gun.range };

@@ -11,8 +11,8 @@
  *   buildings left out; domes, spires and gilding always kept) far. About 30 groups: at most 30 draw calls.
  * - far ground: overview.png over the whole data area, remapped to the colours of the tile ground, with shore
  *   skirts; the water plane (src/world/water.js) draws the water (src/world/far/ground.js).
- * - beyond the data (src/world/far/outer.js): the Gulf of Finland, the Neva upstream, the land rising gently
- *   into the haze, the housing estates of the outer districts and the Lakhta Center. The same map cuts the
+ * - beyond the data (src/world/far/outer.js, the city's table `outer`): the sea and the rivers, the land rising
+ *   gently into the haze, the housing estates of the outer districts, one far skyscraper. The same map cuts the
  *   water plane outside the data (uniforms `uFarOuter*` of the water material).
  *
  * Hand-over with the tile system (exact in both directions): every far mesh keeps its index buffer sorted by
@@ -38,6 +38,7 @@ import { geometryFromMeshData, releaseAfterUpload } from './meshdata.js';
 import { farGroups, compactTiles, FAR_ITEM_SIZES } from './far/build.js';
 import { GROUND_ITEM_SIZES } from './far/ground.js';
 import { createFarBuildingMaterial, createFarGroundMaterial, createOuterLandMaterial } from './far/material.js';
+import { theCity } from '../cities/index.js';
 import { EMBANKMENT_COLOR, LAND_COLOR, hexToRgb } from './palette.js';
 
 /** Tiles per side of a group. */
@@ -81,7 +82,7 @@ function defineSettings(settings) {
   settings.define({
     key: 'far.outer',
     label: 'Окрестности за городом',
-    description: 'Плотность жилых кварталов за границей карты (0 — только земля, залив и Лахта-центр)',
+    description: `Плотность жилых кварталов за границей карты (0 — только ${theCity().outer.label})`,
     category: 'Графика',
     type: 'range',
     min: 0,
@@ -444,8 +445,9 @@ class Far {
     this.groundReady = Promise.resolve(null);
     if (!ov || !ov.file) return;
     u.uFarMapRect.value.set(ov.minE, -ov.maxN, 1 / (ov.maxE - ov.minE), 1 / (ov.maxN - ov.minN));
+    const hills = ctx.world.relief ? ctx.world.relief.patch(ov.minE, ov.minN, ov.maxE - ov.minE, ov.maxN - ov.minN, 1) : null;
     const p = ctx.workers
-      .call('far.ground', { url: this._ovUrl, rect: { minE: ov.minE, minN: ov.minN, maxE: ov.maxE, maxN: ov.maxN }, tileSize: this.T, tolerance: 2 }, { priority: PRIORITY + 10, timeout: TASK_TIMEOUT })
+      .call('far.ground', { url: this._ovUrl, rect: { minE: ov.minE, minN: ov.minN, maxE: ov.maxE, maxN: ov.maxN }, tileSize: this.T, tolerance: 2, relief: hills }, { priority: PRIORITY + 10, timeout: TASK_TIMEOUT })
       .then((res) => ctx.scheduler.run(() => this._installGround(res), { priority: 100, label: 'far ground' }));
     this.groundReady = ctx.engine.busy.track(p, 'far ground').catch((err) => {
       console.warn('[far] far ground failed:', err);

@@ -31,8 +31,8 @@ slices give usable silhouettes, steps and dome positions to about 0.5 m. Use the
 
 | surface | hex | note |
 |---|---|---|
-| Kremlin brick, walls and river towers | `#A85C49` | V: pinkish, dusty; sunlit photographs read `#BE6C57`–`#C27A62`. OSM's `#ec8859` is far too orange |
-| Kremlin brick, freshly restored (Спасская, Троицкая, Кутафья) | `#A8452F` | V: redder and cleaner |
+| Kremlin brick, walls and river towers | `#B66A56` | V: pinkish, dusty; sunlit photographs read `#BE6C57`–`#C27A62` (the first estimate `#A85C49` came out too dark in the game at noon). OSM's `#ec8859` is far too orange |
+| Kremlin brick, freshly restored (Спасская, Троицкая, Кутафья) | `#BE5838`, `#B85238`, `#B44C36` | V: redder and cleaner (first estimate `#A8452F`, too dark in the shade) |
 | white stone trim of towers | `#EDE6D6` | V |
 | glazed tent tile, dark (most towers) | `#2F5A48`, ribs `#1F3D33` | V: bottle green with lighter studs on the ribs |
 | glazed tent tile, light (Сенатская, Водовзводная, Троицкая) | `#7FB58A` | V: pale fresh green; sunlit `#9CD89A` |
@@ -134,11 +134,13 @@ Nameless–Tainitskaya 87.5 m, First–Second Nameless 51.2 m [S].
   w228118828. Merlons exist as `building:part=merlon` (66 of 8.5–11 m, 24 on the Vodovzvodnaya) **only on the river side**.
   Generate all merlons along one centre line: spacing ≈ 2235 / 1044 = **2.14 m** [C], merlon 1.45 m wide, gap 0.7 m [E].
 - **Behind the merlons** a walkway 2–4.5 m wide [S], invisible from outside. From the air it must be there: brick paving, inner parapet.
+  Between the Спасская and the Никольская a low dark sheet canopy with a rail stands over it just behind the merlons, seen from the square
+  [V: photographs of the Сенатская of 2026]; elsewhere the walk is open.
 - **Not whitewashed.** The walls were white until the 1880s [S]; now bare brick.
 - Along Red Square the wall is seen above blue spruces with the necropolis plates in its foot (§7.4). Along the river: lawn, clipped lindens, then the pavement of the embankment.
 
-**Must get right.** The merlon shape reads from 300 m: a row of plain rectangles is wrong at once. No windows in walls, no roof on
-walls, no drainpipes, no plates, no parked cars at the foot.
+**Must get right.** The merlon shape reads from 300 m: a row of plain rectangles is wrong at once. No windows in walls, no pitched roof
+on walls (only the canopy along the square), no drainpipes, no plates, no parked cars at the foot.
 
 ### 2.2 Спасская башня — tier A
 
@@ -190,6 +192,13 @@ face → **small tent**, four- or eight-sided → gilt vane in the shape of a fl
 | Оружейная (Конюшенная) | r1360631 | 55.74939, 37.61271 | 10.3×10.1, 15 | 30.9–32.65 (sources differ) | OSM parts reach 38.3: lower them | B |
 | Комендантская (Колымажная) | r1360655 | 55.75061, 37.61359 | 10.1×7, 22 | 41.25 | standard kit, taller proportions | B |
 | Средняя Арсенальная (Гранёная) | r1360654 | 55.75372, 37.61558 | 10.2×8.9, 20 | 38.9 | front divided by flat niches; the grotto (§9) lies at its foot | B |
+
+**As built (wave 1), read off close photographs of 2025–2026** [V]: the crown of a tower is not a row of brackets but a **wall that leans outward**, on a
+half-round string of brick, cut by narrow arched slits that go back to the plane of the shaft; white stones at the corners of the string; over it a parapet of
+sunk panels under a thin white coping. The Сенатская and the Константино-Еленинская have a grey-white moulding between the cut tent and the look-out, their
+openings are glazed. The tent of the Петровская is dark leaf-green with cream studs on eight ribs, a narrow green cornice parts its two upper boxes. The tent
+of the Беклемишевская is laid of single tiles in teal, green, olive, ochre and pale blue: a speckle, not a pattern. Models `src/cities/msk/landmarks/`, kit
+`src/world/landmark/ext/msk-1H/`; stars and flags are turned by `src/world/vanes.js`.
 
 **Stars** (S "Кремлёвские звёзды"): only five towers — Спасская and Никольская 3.75 m span, Троицкая 3.5, Боровицкая 3.2,
 Водовзводная 3.0; ruby glass since 2 November 1937, design F. Fedorovsky, about 1 t each, gilt frames, **turn with the wind**
@@ -493,7 +502,7 @@ All stand with their backs to the park, one storey lower on that side. White and
 ## 11. Night
 
 - Stars glow day and night; at night they are the only saturated red on the skyline. Emissive with small bloom.
-- Walls and towers: **warm orange floodlight from below** (`#FFB066`), strongest on Spasskaya; tents stay darker than shafts; the Nikolskaya shows white tracery against dark [V dusk photograph].
+- Walls and towers: **warm orange floodlight from below** (`#FFB066` is the look of the lit wall; the lamps themselves are paler, about `#FFE0A2` [V, worked out from a night photograph of the Беклемишевская]; the curtain wall gets a third of the light of its towers [V]), strongest on Spasskaya; tents stay darker than shafts; the Nikolskaya shows white tracery against dark [V dusk photograph].
 - St Basil's: neutral-warm flood, full colour visible. Historical Museum: soft uplights, slightly pink-violet in winter shows. GUM: bulb outlines, gold [V]. Mausoleum: dim. Spasskaya: white parts almost glow, dials legible, star red [V].
 - Kremlin inside: cathedrals lit warm white, gold domes catch light; Senate and Grand Palace cornices washed.
 - Eternal flame and lamps of the garden; the soffit of the Zaryadye bridge glows gold-orange [V].

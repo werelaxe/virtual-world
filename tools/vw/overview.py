@@ -50,15 +50,15 @@ TRAM_WIDTH = 1.6
 FINEST = 0.5                # m per pixel: a small test bake is not drawn finer than this
 
 
-def _pixels_per_tile(n_i: int, n_j: int) -> int:
+def _pixels_per_tile(n_i: int, n_j: int, side: int = MAX_SIDE) -> int:
     """Whole pixels per tile, so that every tile border falls on a pixel border."""
-    return max(1, min(MAX_SIDE // max(n_i, n_j), int(TILE_SIZE / FINEST)))
+    return max(1, min(side // max(n_i, n_j), int(TILE_SIZE / FINEST)))
 
 
 def render(city: City, cache: Cache, log=print) -> Image.Image:
     i0, i1, j0, j1 = city.tile_range
     n_i, n_j = i1 - i0 + 1, j1 - j0 + 1
-    ppt = _pixels_per_tile(n_i, n_j)
+    ppt = _pixels_per_tile(n_i, n_j, int(city.cfg.get("overviewSide", MAX_SIDE)))
     ss = SUPERSAMPLE
     S = ppt * ss                                    # supersampled pixels per tile
     k = S / (TILE_SIZE * 100.0)                     # supersampled pixels per centimetre

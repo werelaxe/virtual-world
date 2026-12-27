@@ -37,7 +37,7 @@ import { sitesOf } from './sites.js';
 import { createWalkStep } from '../nav/walk.js';
 import { inSeason } from '../scooter/rules.js';
 import { Feast } from './feast.js';
-import { DRAW_SPANS, DRAW_TIMES, SEASON, drawClosed } from '../../world/bridges/schedule.js';
+import { cityDraw, drawClosed } from '../../world/bridges/schedule.js';
 
 /** `WHY` code of the crowd for a figure of a scene. */
 export const WHY_SCENE = 13;
@@ -1828,7 +1828,7 @@ export class Scenes {
     const lane = c._laneOf[_whit.wd >> 1];
     if (lane < 0) return false; // (not among the lanes round the player yet)
     const zone = c.laneZone[lane];
-    const on = zone === ZONE.NIGHT || zone === ZONE.PEDESTRIAN;
+    const on = zone === ZONE.NIGHT || zone === ZONE.PEDESTRIAN || zone === ZONE.P2;
     this.cache.set(key, on);
     return on;
   }
@@ -2172,7 +2172,8 @@ export class Scenes {
     // the night belongs to the evening before
     const eve = hour < 12 ? day - 1 : day;
     // (the season is counted by the calendar day of the opening, after midnight)
-    if (eve + 1 < SEASON[0] || eve + 1 > SEASON[1]) return 0;
+    const open = cityDraw().season;
+    if (eve + 1 < open[0] || eve + 1 > open[1]) return 0;
     const season = whiteNights(eve) ? 1 : (eve >= 121 && eve < 145) || (eve >= 213 && eve <= 273) ? 0.3 : (eve >= 274 && eve <= 304) || (eve > 198 && eve < 213) ? (eve > 198 && eve < 213 ? 0.6 : 0.05) : 0.04;
     const h = hour < 12 ? hour : hour - 24;
     const d = h - t0;
@@ -2187,9 +2188,9 @@ export class Scenes {
     const W = c.weather;
     const names = this.sites.watch;
     const wet = W.rain > 0.3 ? 0.4 : 1;
-    for (const sp of DRAW_SPANS) {
+    for (const sp of cityDraw().spans) {
       const weight = names[sp.name];
-      const times = DRAW_TIMES[sp.name];
+      const times = cityDraw().times[sp.name];
       if (!weight || !times) continue;
       // nobody comes on the nights without raising (the May holidays)
       if (!drawClosed(sp.name, times[0][0], c.hour < 12 ? c.day : (c.day % 365) + 1)) continue;

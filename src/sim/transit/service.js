@@ -12,6 +12,7 @@ import { sectionToWorld } from './trail.js';
 import { buildInteriors, seatsOf } from './interior.js';
 import { seedFrom, hashFloat, mulberry32 } from '../../core/rng.js';
 import { extendMaterial } from '../../core/shader.js';
+import { theCity } from '../../cities/index.js';
 
 const _w = new Float64Array(3);
 const _w2 = new Float64Array(3);
@@ -526,9 +527,11 @@ export class Service {
       for (const v of keep) {
         let h = this._snd.get(v);
         const mode = v.def.mode;
+        // an electric bus whines like a trolleybus where the city says so (Petersburg's few keep the bus sound they had)
+        const whine = mode === 'trolleybus' || (v.def.electric && theCity().transit.electricWhine);
         if (!h) {
           const get = () => ({ x: v.cx, y: v.cy - 1, z: v.cz });
-          const name = mode === 'tram' ? 'tram.rumble' : mode === 'trolleybus' ? 'trolleybus.whine' : 'bus.diesel';
+          const name = mode === 'tram' ? 'tram.rumble' : whine ? 'trolleybus.whine' : 'bus.diesel';
           h = { main: A.loopOn(name, get, { gain: 0 }), squeal: null, get };
           this._snd.set(v, h);
         }
@@ -539,7 +542,7 @@ export class Service {
           const sq = v.v > 2 && v.vCurve < 6 ? Math.min(1, (6 - v.vCurve) / 3) : 0;
           if (sq > 0.05 && !h.squeal) h.squeal = A.loopOn('tram.squeal', h.get, { gain: 0 });
           if (h.squeal && h.squeal.setGain) h.squeal.setGain(sq * 0.7);
-        } else if (mode === 'trolleybus') {
+        } else if (whine) {
           if (h.main.setRate) h.main.setRate(1 + Math.min(2, v.v / 6));
           if (h.main.setGain) h.main.setGain(inside * (v.v > 0.2 ? 0.35 + 0.5 * Math.min(1, v.v / 8) : 0.08));
         } else {

@@ -16,7 +16,7 @@ import { deckHeightAt, deckStation } from '../src/world/bridges.js';
 import { buildPolyGrid, classify } from '../src/world/geom/grid.js';
 import { buildTerrain, PARAPET_HEIGHT, PARAPET_WIDTH } from '../src/world/geom/terrain.js';
 import { KIND } from '../src/world/embankments/patterns.js';
-import { OWN_CORNERS, PEDESTALS, POST, RAIL, WALL } from '../src/world/embankments/rules.js';
+import { ownCorners, PEDESTALS, POST, RAIL, WALL } from '../src/world/embankments/rules.js';
 import { inPolygon, lineLength } from '../src/world/embankments/shore.js';
 import { bridgeStyle } from '../src/world/bridges/types.js';
 
@@ -381,7 +381,7 @@ describe.skipIf(!has)('the ends of every bridge', () => {
       const dd = drawDeck(b);
       const s = dd && deckStation(b, e, n).s;
       if (dd && s > Math.min(...dd.at) - 0.4 && s < Math.max(...dd.at) + 0.4) return;
-      if (OWN_CORNERS.has(b.n) || tried.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1)) return;
+      if (ownCorners(b.n) || tried.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1)) return;
       tried.push([e, n]);
       const p = fallsIn(e, n, h);
       if (p && !isFault(...p)) holes.push(`${b.n || `(${b.k})`} ${p.map((v) => v.toFixed(1))}`);
@@ -445,7 +445,7 @@ describe.skipIf(!has)('the ends of every bridge', () => {
       // (the bake ends here: the deck goes on where there is no tile)
       for (const [a, c] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) if (!groundOf(Math.floor((e + a) / T), Math.floor((n + c) / T))) return;
       edge++;
-      if (wallBetween(e - ox * 1.1, n - oy * 1.1, e + ox * 0.8, n + oy * 0.8, h) || OWN_CORNERS.has(b.n) || tried.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1)) return;
+      if (wallBetween(e - ox * 1.1, n - oy * 1.1, e + ox * 0.8, n + oy * 0.8, h) || ownCorners(b.n) || tried.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1)) return;
       tried.push([e, n]);
       const p = fallsIn(e, n, h, true);
       if (p && !isFault(...p)) holes.push(`${b.n || `(${b.k})`} ${p.map((v) => v.toFixed(1))}`);

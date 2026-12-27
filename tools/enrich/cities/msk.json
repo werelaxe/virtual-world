@@ -1,0 +1,23 @@
+{
+  "comment": "Source configuration of the enrichment tools for Moscow (window of cities/msk/city.json).",
+  "gkhPlaceholderYears": [1917],
+  "gkhPlaceholderComment": "Measured on the 4 358 rows of this window: 329 houses say 1917 against a mean of 33 in the seven years on either side. 1860, 1870, 1880, 1890 and 1900 are rounded decades (up to 94 rows against 18) and stay: they are right to ten years.",
+  "gisgkh": {
+    "comment": "Apartment-building register of GIS ZhKH (Minstroy), processed and published by 'Esli byt tochnym' (tochno.st), CC BY 4.0. The national file is shared with Saint Petersburg.",
+    "url": "https://storage.yandexcloud.net/tochno-st-catalog/Minstroy/data_gisgkh_157_v20260917/data_gisgkh_157_v20260917.csv",
+    "version": "v20260917",
+    "regionName": "Москва",
+    "marginDeg": 0.01
+  },
+  "wikivoyage": {
+    "comment": "Russian Wikivoyage 'Cultural heritage of Russia' lists (the Wiki Loves Monuments copy of the state heritage register), CC BY-SA.",
+    "api": "https://ru.wikivoyage.org/w/api.php",
+    "prefix": "Культурное наследие России/Москва",
+    "skip": ["Восточный округ", "Западный округ", "Зеленоград", "Новомосковский округ", "Северный округ", "восточный округ",
+             "западный округ", "Троицкий округ", "Южный округ", "кладбище", "Московский метрополитен", "Новодевичий монастырь",
+             "Некрополь"]
+  },
+  "wikidata": {
+    "sparql": "https://query.wikidata.org/sparql"
+  }
+}

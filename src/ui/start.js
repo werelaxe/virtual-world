@@ -5,12 +5,11 @@
  */
 import { h, clear } from './dom.js';
 import { PRESETS, PRESET_LABELS } from '../core/settings.js';
+import { BOOT_SHARE } from '../core/overlay.js';
+import { leaveCity } from './choose.js';
 import { keyName } from './text.js';
 
-/** A line that sets the mood, per city; any other city gets the generic one. */
-const MOODS = {
-  spb: 'Гранит набережных и золото шпилей, парадные проспекты и дворы-колодцы — исторический центр в натуральную величину, дом за домом.',
-};
+/** The line that sets the mood is the city's own (`mood` of src/cities/<id>/index.js); a city without one gets this. */
 const MOOD_DEFAULT = 'Настоящий город в натуральную величину: каждая улица и каждый дом — на своём месте.';
 
 export function createStart(app) {
@@ -35,6 +34,7 @@ export function createStart(app) {
   const bar = h('i');
   const progressText = h('div', { class: 'vw-progress-text' }, 'Загрузка…');
   const keys = h('div', { class: 'vw-keys' });
+  const other = (city.list || []).length > 1 ? h('button', { class: 'vw-start-other', type: 'button', onclick: leaveCity }, h('span', { 'aria-hidden': 'true' }, '←'), 'Другой город') : null;
   const foot = h('div', { class: 'vw-start-foot' }, city.manifest.attribution ? 'Данные карты © участники OpenStreetMap, лицензия ODbL' : '');
 
   const el = h(
@@ -46,13 +46,14 @@ export function createStart(app) {
       h('div', { class: 'vw-start-over' }, 'Виртуальная прогулка · масштаб 1:1'),
       h('h1', { class: 'vw-start-title' }, city.name.ru || city.id),
       h('div', { class: 'vw-rule' }),
-      h('p', { class: 'vw-start-mood' }, (city.manifest.tagline && city.manifest.tagline.ru) || MOODS[city.id] || MOOD_DEFAULT),
+      h('p', { class: 'vw-start-mood' }, (city.manifest.tagline && city.manifest.tagline.ru) || (city.mod && city.mod.mood) || MOOD_DEFAULT),
       h('div', { class: 'vw-start-row' }, h('span', { class: 'vw-start-label' }, 'Качество графики'), presetSeg),
       go,
       h('div', { class: 'vw-progress' }, h('div', { class: 'vw-progress-bar' }, bar), progressText),
       keys,
       foot,
     ),
+    other,
   );
 
   function buildKeys() {
@@ -138,7 +139,8 @@ export function createStart(app) {
         done = engine.isReady && engine.idle;
         text = done ? 'Готово' : 'Загрузка…';
       }
-      progress = Math.max(progress, frac);
+      // one bar from the click on: the overlay of the page has shown its first part (code, start of the systems)
+      progress = Math.max(progress, BOOT_SHARE + (1 - BOOT_SHARE) * frac);
       bar.style.width = `${Math.round(progress * 100)}%`;
       if (!done && progress > 0.02 && progress < 1) text += ` ${Math.round(progress * 100)}${' '}%`;
       if (sky && !done && !go.disabled) text = 'Можно начинать: улицы достроятся, пока вы спускаетесь';

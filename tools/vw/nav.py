@@ -366,9 +366,11 @@ def closed_to_cars(tags: dict) -> bool:
     return tags.get("access") in NO_ACCESS
 
 
-def street_attrs(seg: Seg, names: "Names") -> dict:
+def street_attrs(seg: Seg, names: "Names", served=frozenset()) -> dict:
+    """`served`: ids of the ways that bus routes use."""
     r, t = seg.r, seg.tags
     k = r["k"]
+    pk = r.get("pk", 0)
     lf, lb = lanes_fb(seg)
     f = 0
     if seg.passage:
@@ -384,6 +386,9 @@ def street_attrs(seg: Seg, names: "Names") -> dict:
         f |= E_PRIVATE
         if {t.get("psv"), t.get("bus")} & {"yes", "designated", "official"}:
             f |= E_PSV
+        if t.get("motor_vehicle") == "no" and t.get("parking:both") == "no" and not f & E_PSV and seg.id not in served:
+            # a street of a `carFree` zone (map.json): nothing drives, waits or stands on it
+            k, lf, lb, pk = "pedestrian", 0, 0, 0
     if seg.fam == "foot":
         if t.get("footway") == "crossing":
             f |= E_CROSSING
@@ -394,7 +399,7 @@ def street_attrs(seg: Seg, names: "Names") -> dict:
         f |= E_WALK
     return {"k": STREET_CLASSES.index(k), "n": names.index(r.get("n")), "lf": lf, "lb": lb,
             "w": int(round(r["w"] * SCALE)), "sp": speed_kmh(t, k) if (lf or lb) else 0, "f": f, "sl": 0, "sr": 0,
-            "pk": r.get("pk", 0), "seg": seg}
+            "pk": pk, "seg": seg}
 
 
 class Names:
@@ -430,7 +435,7 @@ def side_offsets(g: Graph, buildings: list, roadway, water, sidewalk_lines: list
     for ei, e in enumerate(g.edges):
         seg: Seg = e["seg"]
         k = seg.r["k"]
-        if k not in SIDEWALK_CLASSES or seg.tunnel:
+        if k not in SIDEWALK_CLASSES or seg.tunnel or e["lf"] + e["lb"] == 0:
             continue
         t = seg.tags
         sw = t.get("sidewalk") or t.get("sidewalk:both")
@@ -867,8 +872,9 @@ def build(city: City, cache: Cache, log=print) -> tuple[dict, dict]:
     street_segs = [s for s in net if s.fam == "road" or (s.fam == "foot" and not s.tunnel)]
     split = _shared_nodes(street_segs) | set(street_flags)
     streets = Graph("streets", bounds, cuts, split, street_flags)
+    served = {m[1] for r in relations if r["tags"].get("route") in ("bus", "trolleybus") for m in r["m"] if m[0] == "w"}
     for s in street_segs:
-        a = street_attrs(s, names)
+        a = street_attrs(s, names, served)
         streets.add_way(s.id, s.pts, s.nd, s.cum, a)
     streets.finish()
     # gates: an edge with a gate / bollard / block node on it (or at its end)

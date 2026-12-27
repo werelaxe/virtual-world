@@ -13,6 +13,7 @@ public/data/<id>/far.vwz                gzip(JSON): whole-city far LOD buildings
 public/data/<id>/nav.vwz                gzip(JSON): whole-city navigation graph, transit routes, waterways
 public/data/<id>/addresses.vwz          gzip(JSON): streets and house numbers for the search on the map
 public/data/<id>/overview.png           whole-city ground overview (RGBA; water has alpha 0)
+public/data/<id>/relief.vwz             gzip(JSON): ground heights; only a city with hills has it
 ```
 
 `.vwz` is a plain gzip stream. Readers must check the gzip magic bytes (1f 8b) and fall back to parsing the
@@ -62,6 +63,7 @@ served from `assets/`. Their binary format is documented in `src/world/landmark/
   "overview": { "file": "overview.png", "minE": 0, "minN": 0, "maxE": 0, "maxN": 0, "width": 4096, "height": 3340 },
   "spawn": { "lat": 0, "lon": 0, "yaw": 0 },
   "timezoneOffsetHours": 3,
+  "relief": { "file": "relief.vwz", "step": 25, "on": true },    // only a city with hills, see relief.vwz
   "style": {},        // copied verbatim from city.json
   "landmarks": [],    // copied verbatim from city.json, each with added "e" and "n"
   "sim": {},          // copied verbatim from city.json, lat/lon points get added "e" and "n"
@@ -78,9 +80,18 @@ holds the number of objects per tile field (`buildings`, `parts`, `land`, ... as
 `totalBytes` (their sum with `chunkBytes`) and `tiles` (number of tiles in `tileRange`). Every tile of `tileRange`
 exists in some chunk: each has at least ground.
 
-`public/data/cities.json` lists the cities this host offers; the runtime opens the first one when no city is
-named. The `manifest` stage rewrites it after every bake into `public/data/<id>`: one entry
-`{ "id", "name": { "ru", "en" } }` per sub-directory of `public/data` that holds a `manifest.json` with that id.
+`public/data/cities.json` lists the cities this host offers: with two or more the page lets the visitor choose, with one it
+opens that one (`src/ui/choose.js`). It is all the page reads before the choice. The `manifest` stage rewrites it after every
+bake into `public/data/<id>`: one entry per sub-directory of `public/data` that holds a `manifest.json` with that id:
+
+```jsonc
+{ "id": "msk", "name": { "ru", "en" },
+  "line": { "ru", "en" },      // under the name on the card: `card` of city.json; without one in the manifest the old line stays
+  "bbox": { … },               // of the manifest: finds the city of a link with `pos=` and no `city=`
+  "places": ["kremlin", …],    // ids of the manifest's landmarks: the same for `#kremlin`, `at=kremlin`
+  "first": 27300000 }          // bytes until the first picture of the city, measured by scripts/first-load.mjs --write; kept by a bake
+```
+The picture of the card is `public/cards/<id>.webp` (4:3, our own shot).
 Directories whose name starts with `_` or `.` (test data) are left out; cities already listed keep their position,
 new ones are appended. A test bake (`--bbox`, `--out`) does not touch it.
 
@@ -391,10 +402,15 @@ estimates):
       "walls": 15, "rs": "hipped", "rh": 3,      // the body
       "d": 8.6, "drum": 8.5, "dome": "onion", "cap": 8.6, "rc": "#4c565c",     // drum width and height, dome height
       "domes": 5, "off": 8, "small": 4.2, "smallDrum": 6.5, "smallDome": "onion",   // 1 or 5; the small ones stand
+      "smallRc": "#34508e",                                                      // (another colour than `rc`)
                                                                                  // `off` m along both axes
       "belfry": { "at": [59.93, 30.34], "w": 7, "shaft": 20, "tent": false, "spire": 13, "rc": "#4c565c" }  // or false
     },
-    "c": "#rrggbb", "rc": "#rrggbb",   // optional, parts only
+    "c": "#rrggbb", "rc": "#rrggbb",   // optional: wall and roof. On a building also for its parts that have no colour
+    "repaint": { "gold": "#ebcf8c" },  // a building only: colours of the map (word or hex) to replace, on it and its parts
+    "domeRc": "#e0b24e",         // a building only: roof of its pointed and round parts that have no roof colour
+    "parts": false,              // a building only: false = without its mapped parts, "measured" = without those that
+                                 // give no height (mapped roofs and courts that would stand as boxes)
     "drop": true,                // a mapped part only: remove it (a stub replaced by added parts)
     "split": [                   // a building only: pieces of one OSM outline that are two buildings
       { "poly": [[59.9474, 30.4042], [59.9477, 30.3892], [59.9515, 30.3894], [59.9512, 30.4045]],  // lat, lon
@@ -418,6 +434,41 @@ than 5 cm becomes flat). Added parts are clipped to the building's outline, carr
 top of the walls crowns the remainder; one that starts on the ground is cut out of it like any part (so never let
 one start between the two: the body gets a hole under it, `tools/tests/test_volumes_json.py`). The bake
 warns about ids it did not find.
+
+An entry with nothing but `split`, `k`, `church`, `c`, `rc`, `repaint`, `domeRc`, `parts` leaves the resolved volume alone.
+
+#### Map corrections (`cities/<id>/map.json`)
+
+Read by stage `extract` before anything is built (`tools/vw/corrections.py`; the file's hash is part of the cache key, so
+a change re-reads the extract). It corrects the tags of the extract and says where no car stands or drives:
+
+```jsonc
+{ "tags": { "r1577674": { "surface": "sett" }, "w123": { "note": null } },    // set a tag; null removes it
+  "drop": ["w1088017804"],                                                    // objects that are not there
+  "carFree": [
+    { "name": "Красная площадь", "areas": ["r1577673"], "margin": 4, "roads": "pedestrian" },
+    { "name": "площади", "where": { "place": "square" }, "roads": "noParking" },
+    { "name": "lanes", "streets": ["Никольская улица"], "poly": [[55.7549, 37.6170], [55.7560, 37.6230], [55.7550, 37.6240]] } ] }
+```
+
+Ids are `n` / `w` / `r` and the OSM number. A zone is the ground of mapped areas (`areas` by id, `where` by tag), a polygon
+(`poly`, lat and lon) and / or streets by name (`streets`; with a ground both must hold). A street belongs to the first zone
+that holds half of its length. `roads`: `closed` (default: `motor_vehicle=no`, no parking, a `pedestrian` edge in `nav.vwz`), `noParking` (traffic stays),
+`pedestrian` (closed and `highway=pedestrian`: paving without a carriageway).
+
+#### City tables (`cities/<id>/city.json`)
+
+All optional; a city without them is baked as Saint Petersburg always was.
+
+- `chunkTiles` (4): tiles along the side of a chunk file. `overviewSide` (4096): the longest side of `overview.png`, px.
+- `style.corniceMax` (23.5): cornice cap of the houses before 1917 that have no height, m; `null` = none.
+- `paint`: what the colour words of the map stand for: `walls`, `wallsBrick` (walls tagged as brick), `roofs`
+  (`{word or hex: hex}`), `wallSatMax` (HSV saturation of any other wall colour at most), `roofGreen`
+  (`[saturation, value]` of any other green roof at most: a roof is never the green of a lawn), `roofShares`
+  (`{pitched, flat: {hex: share}}`: the `rc` of buildings without a roof colour, drawn by the id). `tools/vw/colors.py`.
+- `treeMedians` (false): rows of mapped trees that stand in the closed roadway between two carriageways get a strip of
+  lawn with a kerb (`tools/vw/medians.py`; the Garden Ring).
+- `card`, `tagline` (`{ru, en}`): the line of the city in `cities.json` and on the start page.
 
 A `split` piece cuts the outline: what lies inside `poly` becomes a building of its own with the same `id` (the
 id is not a key, see above), the OSM tags of the outline minus its name, address and wiki links, and the facts of
@@ -798,6 +849,29 @@ a house lies on its outline, in the middle of the side nearest to the street of 
 within 120 m: on a wall flagged STREET). Spellings of one street (`Канала` / `канала`, `е` / `ё`, `линии В.О.` / `линия
 В.О.`) are one entry under the name the map draws; an address on several buildings is the largest of them; the few
 addresses without a street are left out. Numbers are kept as in `ad`: `16/21`, `4 к2`, `9 литБ`, `12 с1`.
+
+## relief.vwz
+
+Heights of the ground above sea level, for a city with hills. Made once by hand with `tools/relief.py` (sources, accuracy and the
+whole design: `docs/design/relief.md`), committed beside the baked files; the bake only names it in the manifest. Without
+`manifest.relief` a city is flat and nothing below is read. `on` missing or false: the file is there, the city stays flat unless the
+address says `?relief=1`; `?relief=0` flattens any city.
+
+```jsonc
+{ "v": 1, "e0": -19000, "n0": -23500, "step": 25, "w": 1441, "h": 1773, "unit": 0.02,   // south-west post, posts per row, rows (south first)
+  "land": "<base64>",     // ground, metres above sea level = value * unit
+  "drop": "<base64>" }    // how far the water of that place lies under that ground, 0 away from water
+```
+
+Each field is `w * h` values 0..65535 as residuals of the planar predictor `west + south - southwest` (first row: `west`, first
+column: `south`), zigzag coded, all low bytes, then all high bytes. Between the posts the height is linear in two triangles per
+cell, cut by the diagonal from south-west to north-east: **page, workers and shaders all use exactly this surface**
+(`src/world/relief/field.js`, `src/world/relief/shader.js`).
+
+**All other files stay flat.** Heights in them are metres above the ground of that place, as in a city without hills, and so are
+all heights on the page; only the vertex stage adds the hill. A tile that reaches a worker has one field more, put there by
+`tiles.loadChunk` and never baked: `"h": { "o": -12, "w": 35, "b": "<base64>" }`, the posts of the tile and 300 m around it, 16-bit
+land and drop interleaved; read it with `fieldOf(tile)`.
 
 ## nav.vwz
 

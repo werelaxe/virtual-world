@@ -23,6 +23,7 @@
  */
 import { MeshStandardMaterial, Vector4 } from 'three';
 import { extendMaterial, worldPosExt } from '../../core/shader.js';
+import { reliefMode } from '../relief.js';
 
 const GLSL_COMMON = /* glsl */ `
 #include <vw_noise>
@@ -338,7 +339,7 @@ export function createFarGroundMaterial(ctx, opts) {
     },
   });
   m.userData.farUniforms = own;
-  return m;
+  return reliefMode(m, 'normal'); // on hills the slope of the ground (nothing in a flat city)
 }
 
 /* -------------------------------------------------------------------------------------- outer land */

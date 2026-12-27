@@ -6,6 +6,7 @@
 import { h, clear } from '../dom.js';
 import { settingRow } from '../controls.js';
 import { sunPosition, RAD2DEG } from '../../core/geo.js';
+import { theCity } from '../../cities/index.js';
 import { NBSP, fmtClock, fmtDate, fmtNum, fmtTemp, windName, dayOfYear, monthDay } from '../text.js';
 
 const SPEED_KEYS = ['sky.timeSpeed', 'env.timeSpeed', 'time.speed', 'sky.timeScale', 'world.timeSpeed'];
@@ -179,7 +180,8 @@ export function createTimePanel(app) {
     if (day !== dialDay) paintDial(day);
     now.textContent = fmtClock(env.time);
     const md = monthDay(day);
-    const white = day >= 145 && day <= 198;
+    const nights = theCity().whiteNights;
+    const white = !!nights && day >= nights[0] && day <= nights[1];
     dateLine.textContent = `${fmtDate(day)} · ${white ? 'белые ночи' : SEASONS[md.month]}`;
     sunLine.textContent =
       sun.rise !== null && sun.set !== null ? `Восход ${fmtClock(sun.rise)} · закат ${fmtClock(sun.set)}` : altitudeAt(day, 13) > 0 ? 'Солнце не заходит' : 'Солнце не восходит';
@@ -204,26 +206,26 @@ export function createTimePanel(app) {
   const quick = (label, title, fn) => h('button', { class: 'vw-btn', title, onclick: fn }, label);
 
   function buildQuick() {
+    // the clock of the sun, to half an hour: 13 in Petersburg, 12:30 in Moscow
+    const noon = Math.round((12 + env.timezoneOffsetHours - env.lon / 15) * 2) / 2;
     clear(quickTime);
     clear(quickDay);
     quickTime.append(
       quick('Рассвет', 'Через четверть часа после восхода', () => setTime(sun.rise !== null ? sun.rise + 0.25 : 6)),
       quick('Утро', '9:00', () => setTime(9)),
-      quick('Полдень', 'Солнце в высшей точке: около 13 часов', () => setTime(13)),
+      quick('Полдень', `Солнце в высшей точке: около ${noon % 1 ? fmtClock(noon) : `${noon} часов`}`, () => setTime(noon)),
       quick('Вечер', '18:30', () => setTime(18.5)),
       quick('Закат', 'За четверть часа до захода', () => setTime(sun.set !== null ? sun.set - 0.25 : 20)),
       quick('Сумерки', 'Через сорок минут после захода', () => setTime(sun.set !== null ? sun.set + 0.67 : 21)),
       quick('Ночь', '1:00', () => setTime(1)),
     );
     quickDay.append(
-      quick('Белые ночи', '21 июня', () => setDay(dayOfYear(5, 21))),
-      quick('Новый год', '31 декабря, 23:50: ёлка на Дворцовой, бой часов, в 00:05 — фейерверк над Невой', () => {
-        setDay(365);
-        setTime(23 + 50 / 60);
-      }),
-      quick('Золотая осень', '5 октября', () => setDay(dayOfYear(9, 5))),
-      quick('Зимнее солнцестояние', '21 декабря', () => setDay(dayOfYear(11, 21))),
-      quick('Весна', '20 апреля', () => setDay(dayOfYear(3, 20))),
+      ...theCity().days.map((d) =>
+        quick(d.label, d.text, () => {
+          setDay(dayOfYear(d.month - 1, d.day));
+          if (d.hour !== undefined) setTime(d.hour);
+        }),
+      ),
     );
   }
 

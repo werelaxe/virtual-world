@@ -282,6 +282,14 @@ describe('ui/worldInfo: the index of a tile', () => {
     expect(idx.water).toHaveLength(1);
   });
 
+  it('a carriageway without a name takes that of its bridge', () => {
+    const pl = [0, 1000, 25000, 1000];
+    const t = { bridges: [{ id: 3, n: 'Тестовый мост' }, { id: 4 }], ways: [
+      { k: 'secondary', br: 3, pl }, { n: 'Своя улица', k: 'primary', br: 3, pl }, { k: 'footway', br: 3, pl }, { k: 'primary', br: 4, pl }, { k: 'primary', pl },
+    ] };
+    expect(indexTileData(t, 0, 0, []).ways.map((w) => w.name)).toEqual(['Тестовый мост', 'Своя улица']);
+  });
+
   it('links a building to a place by name or by position', () => {
     expect(idx.buildings[0].landmark).toBe(null);
     expect(idx.buildings[1].landmark).toBe('test-cathedral');

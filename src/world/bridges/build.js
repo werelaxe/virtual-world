@@ -17,13 +17,13 @@
  * and slanting ends included, and nowhere else (edges.js, shared with the embankments and the ground, so that all three
  * agree). At the bank they go on to the line of the quay railing and close the corner with its pedestal. Three exceptions:
  * the leaf of a draw span brings its own railing, the iron of the bridges with horses, griffins and lions runs on over the
- * bank to the sculptures, and a landmark model of `OWN_CORNERS` builds its wings itself.
+ * bank to the sculptures, and a landmark model of `ownCorners` builds its wings itself.
  *
  * Which parts of a bridge are over water comes from the shore field (src/world/water/field.js) sampled beside
  * the deck, in absolute coordinates, so every tile of a long bridge computes the same spans and piers; each
  * tile builds only what lies inside it. How the bridge is dressed comes from types.js.
  *
- * The draw spans (draw.js `DRAW_DECKS`) are laid out from that table instead, so that every tile agrees on the
+ * The draw spans (schedule.js `cityDraw().decks`) are laid out from that table instead, so that every tile agrees on the
  * piers, and the lifting part of their deck is left out here: roadway, sides, underside, railings, lamp columns
  * and the collision along them between the two ends of the span, plus the tail of roadway behind each pivot. The
  * leaves are built by leaf.js and turned by the runtime (leaves.js). What stays fixed is built here: the two piers
@@ -39,13 +39,15 @@ import { closestOnPolyline, pointAtPolyline, polylineLength } from '../../core/g
 import { deckProfile } from '../bridges.js';
 import { Stone, lin, bankStretches, guardInset } from '../embankments/build.js';
 import { KIND } from '../embankments/patterns.js';
-import { RAIL, POST, RAILINGS, PEDESTALS, OWN_CORNERS } from '../embankments/rules.js';
+import { RAIL, POST, RAILINGS, PEDESTALS, ownCorners } from '../embankments/rules.js';
 import { inPolygon, simplifyLine, offsetLine, splitAtCorners, divideLine, bayCount, lineLength } from '../embankments/shore.js';
 import { EASE, roadwayOf, ROADWAY_STEP } from './roadway.js';
 import { closeNotches, floorAt, guardedEdges, guardSegs, onDeck, CLIMB, DROP } from './edges.js';
 import { SHORE_ZERO } from '../water/field.js';
+import { theCity } from '../../cities/index.js';
 import { bridgeStyle, spanLayout, wholeDeck, straightDeck, BRIDGE, STRUCT, ASPHALT, SLABS, PLANKS } from './types.js';
 import { drawDeck, drawLeaves, leafRest, PIT_DEPTH } from './draw.js';
+import { cityDraw } from './schedule.js';
 import { lampStations, barrierLines, PIT_WALL } from './leaf.js';
 
 /** Depth of the river bed below the water (terrain.js WATER_BED_DEPTH). */
@@ -62,7 +64,7 @@ const C_ASPHALT = lin(ASPHALT);
 const C_SLABS = lin(SLABS);
 const C_PLANKS = lin(PLANKS);
 const C_KERB = lin(0x8f8780);
-const C_GRANITE = lin(0xa8938b);
+let C_GRANITE = null; // the city's (`banks.stone.bridge`), set when a tile is begun
 /** The concrete of the pits under the tails of the leaves, dark with damp. */
 const C_PIT = lin(0x4b4b48);
 const C_RAILBAND = lin(0x1c1e1f);
@@ -231,6 +233,7 @@ export function buildBridges(tile, opts) {
   const n0 = (opts.j || 0) * T;
   const S = T * 100;
   closeNotches(tile, T);
+  C_GRANITE = lin(theCity().banks.stone.bridge);
   const stone = new Stone();
   const bays = [];
   const posts = [];
@@ -363,7 +366,7 @@ export function buildBridges(tile, opts) {
     }
     // from afar small bridges are a few pixels: leave them out (fewer draw calls for the tiles of the mid ring)
     if (!near && L * (dl + dr) < (b.k === 'foot' ? 1500 : 600)) continue;
-    let st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName || (dd ? 'Нева' : undefined), wetLen, dl + dr);
+    let st = bridgeStyle({ n: b.n, k: b.k, L, wt: b.wt }, waterName || (dd ? cityDraw().water : undefined), wetLen, dl + dr);
     // a named scheme runs from the left (south or east) bank: mirror it when the axis starts on the right bank
     // (Trinity Bridge is mapped from the Petrograd end: without this its opening span stood at the wrong bank)
     if (st.spans && !dd && !startsOnLeftBank(b.ax)) {
@@ -861,7 +864,7 @@ export function buildBridges(tile, opts) {
     // ---- railings: along every edge of the deck beside which there is a drop, wings and slanting ends included, up to
     // the bank, where they meet the railing of the embankment
     const seated = !!PEDESTALS[st.corner];
-    const own = OWN_CORNERS.has(b.n);
+    const own = ownCorners(b.n);
     /** where the railing of each side meets the bank */
     const corners = [];
     {

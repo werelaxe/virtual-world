@@ -2,7 +2,7 @@
  * When boats run (life.md 2.2 month, 2.3 hour, 2.4 weather, 8.3 per waterway, 8.6 season, 10.4 the night
  * flotilla). Pure functions, DOM-free.
  */
-import { DRAW_TIMES } from '../../world/bridges/schedule.js';
+import { cityDraw } from '../../world/bridges/schedule.js';
 
 /** Boats column of life.md 2.3, hours 0..23. */
 export const HOUR_BOATS = Object.freeze([
@@ -136,7 +136,7 @@ export const FLOTILLA = Object.freeze({ bridge: 'Дворцовый мост', f
 export function flotillaHours(hours) {
   const h = ((hours % 24) + 24) % 24;
   const t = h < 12 ? h : h - 24;
-  return t - DRAW_TIMES[FLOTILLA.bridge][0][0];
+  return t - cityDraw().times[FLOTILLA.bridge][0][0];
 }
 
 /**

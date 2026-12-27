@@ -1,22 +1,18 @@
 /**
  * The world beyond the baked data (DOM-free: runs in a worker, and in node for the unit tests).
  *
- * The data of Saint Petersburg covers the historic centre (`manifest.overview`, about 11 x 9 km). Beyond it the
- * player must still see a world without an edge, from the street and from two kilometres up:
- * - the Gulf of Finland (the Neva Bay) to the west, between the Lakhta shore in the north and the Kirovsky and
- *   Strelna shore in the south; the mouths of the Neva and the Nevkas open into it;
- * - the Neva coming from the south-east, the Bolshaya Nevka north of the data, short continuations of every
- *   other channel that crosses the edge;
- * - low land everywhere else: the Soviet housing districts of the city for the first few kilometres (towers of
- *   9 to 25 storeys standing in green yards), then forest and fields that rise gently towards the Pulkovo and
- *   Pargolovo heights, all of it melting into the haze;
- * - the Lakhta Center, 462 m, 8.9 km west-north-west of Palace Bridge (docs/style/life.md 10.2,
- *   docs/style/landmarks.md 2): the needle that closes every view down the Neva.
+ * The data cover a rectangle of the city (`manifest.overview`). Beyond it the player must still see a world without an edge,
+ * from the street and from two kilometres up. What lies there is a table of the city, `theCity().outer`
+ * (`src/cities/<id>/outer.js`, neutral: nothing but land):
+ * - `sea`: one polygon of open water, `lands`: polygons of land inside it; `rivers`: centre lines `{ w, pts }`;
+ * - `districts`: the housing estates `{ e, n, r, tall }` (towers of 9 to 25 storeys standing in green yards), then forest and
+ *   fields that rise gently, all of it melting into the haze; `rise(h, e, n)`: the hills on top of that slow rise;
+ * - `needle`: one skyscraper far off `{ e, n, h }`, or null.
+ * Every channel that crosses the edge of the data runs on for a short way whatever the table says.
  *
  * `outerMap(opts)` returns the map as a texture (`r` water coverage, `g` openness of the water, `b` how much
  * city stands there, `a` 255) and a mesh of the towers in the far layout of src/world/far/build.js.
- * Geography is approximate (from the coordinates of a few places; estimates marked E in the docs' sense): it
- * only has to be right from afar. Coordinates: planar metres east and north of the city origin.
+ * Coordinates: planar metres east and north of the city origin.
  */
 import { MeshBuf } from '../geom/meshbuf.js';
 import { srgbToLinearByte } from '../palette.js';
@@ -24,51 +20,7 @@ import { Rng, seedFrom } from '../../core/rng.js';
 import { FAR_LAYOUT, KIND_WALL, KIND_ROOF, KIND_GLASS, FLAG_SOVIET, FLAG_MODERN, FLAG_LANDMARK } from './build.js';
 import { GROUND_LAYOUT, SKIRT_BOTTOM, bilinear } from './ground.js';
 import { isoLines, simplifyIso } from './contour.js';
-
-/** The Neva Bay with its shores (E). Inside the data rectangle the overview decides; points there are free. */
-const GULF = [
-  [-90000, -9800], [-32000, -8800], [-23200, -7700], [-14800, -9900], [-9200, -9350], [-6600, -8700],
-  [-5700, -7600], [-5900, -6000], [-5600, -4700], [-5200, -4100], [-4900, -3912], [-4900, 4582],
-  [-5300, 4560], [-5550, 4800], [-5200, 5020], [-4600, 4960], [-4307, 4790], [-4000, 4790],
-  [-3931, 4700], [-3800, 4950], [-4300, 5250], [-5000, 5420], [-6500, 5480], [-7700, 5320],
-  [-9200, 6200], [-12000, 6800], [-17600, 7900], [-23000, 10100], [-32000, 10600], [-90000, 12500],
-];
-/** Land that reaches out of the data into the bay: the western ends of the islands and the port (E). */
-const LANDS = [
-  // Krestovsky (the stadium stands on its tip)
-  [[-4900, 3354], [-5300, 3410], [-5620, 3580], [-5760, 3770], [-5620, 3960], [-5300, 4070], [-4900, 4098]],
-  [[-4900, 4189], [-5150, 4220], [-5150, 4290], [-4900, 4313]],
-  // Vasilievsky and Dekabristov islands with the new shore
-  [[-4900, 2634], [-5400, 2600], [-5900, 2420], [-6250, 2080], [-6550, 1580], [-6700, 900], [-6550, 220], [-6150, -280], [-5600, -460], [-4900, -475]],
-  [[-4900, -917], [-5300, -950], [-5460, -1040], [-5300, -1140], [-4900, -1164]],
-  // the port
-  [[-4900, -3288], [-5600, -3290], [-6250, -3430], [-6350, -3600], [-5650, -3690], [-4900, -3700]],
-  // the tip of Yelagin island north of the data
-  [[-4900, 4582], [-5150, 4630], [-5250, 4720], [-5050, 4830], [-4650, 4860], [-4307, 4760], [-4307, 4700], [-4900, 4700]],
-];
-/** Rivers outside the data as centre lines with a width (E). */
-const RIVERS = [
-  // the Neva upstream, from the south-east corner of the data towards Rybatskoye and on to the east
-  { w: 470, pts: [[6000, -3673], [6800, -4300], [7600, -5300], [8300, -6500], [9000, -7700], [9800, -9200], [10400, -10600], [11200, -11800], [12600, -12600], [14500, -13100], [17000, -13300], [20000, -13800], [26000, -15000], [40000, -16500]] },
-  // the Bolshaya Nevka north of Kamenny and Yelagin islands, into the bay
-  { w: 210, pts: [[260, 4700], [0, 4860], [-900, 4880], [-1700, 4860], [-2600, 4850], [-3300, 4880], [-3900, 4960], [-4300, 5100]] },
-  // the Okhta, east of the data
-  { w: 60, pts: [[6200, 2833], [6900, 3020], [7600, 3420], [8300, 3700], [9100, 4300], [9800, 5100]] },
-];
-
-/** City districts beyond the data (E): centre and radius of the housing estates, metres. */
-const DISTRICTS = [
-  { e: 2500, n: 9000, r: 6000, tall: 0.25 }, // Vyborgsky, Kalininsky
-  { e: -3000, n: 8800, r: 4200, tall: 0.45 }, // Primorsky (Komendantsky)
-  { e: 10500, n: 2000, r: 4800, tall: 0.3 }, // Krasnogvardeisky, Rzhevka
-  { e: 11000, n: -6000, r: 4800, tall: 0.3 }, // Nevsky district, Rybatskoye
-  { e: 2000, n: -10500, r: 6000, tall: 0.25 }, // Moskovsky, Kupchino
-  { e: -4500, n: -11000, r: 4200, tall: 0.2 }, // Kirovsky, Krasnoselsky shore
-  { e: -12500, n: 7600, r: 2500, tall: 0.5 }, // Lakhta, Olgino
-];
-
-/** The Lakhta Center (life.md 10.2, landmarks.md 2). */
-export const LAKHTA = { e: -7697, n: 5351, h: 462 };
+import { theCity } from '../../cities/index.js';
 
 /**
  * Point-in-polygon (even-odd) for a list of [e, n] points.
@@ -149,9 +101,10 @@ export function edgeRuns(ground, rect, step = 5) {
  * @param {{minE: number, minN: number, maxE: number, maxN: number}} rect
  */
 export function outerWater(e, n, runs, rect) {
-  for (const land of LANDS) if (inPolygon(e, n, land)) return 0;
-  if (inPolygon(e, n, GULF)) return 1;
-  for (const r of RIVERS) if (polylineDistance(e, n, r.pts) < r.w / 2) return 1;
+  const { sea, lands, rivers } = theCity().outer;
+  for (const land of lands) if (inPolygon(e, n, land)) return 0;
+  if (sea && inPolygon(e, n, sea)) return 1;
+  for (const r of rivers) if (polylineDistance(e, n, r.pts) < r.w / 2) return 1;
   // every other channel that leaves the data runs on for a few hundred metres and ends in a rounded pool
   for (const run of runs) if (stubWater(e, n, run, rect)) return 1;
   return 0;
@@ -160,7 +113,7 @@ export function outerWater(e, n, runs, rect) {
 /** How much city stands at a planar point beyond the data, 0..1 (the housing estates). */
 export function cityAmount(e, n, rect) {
   let c = 0;
-  for (const d of DISTRICTS) {
+  for (const d of theCity().outer.districts) {
     const r = Math.hypot(e - d.e, n - d.n) / d.r;
     c = Math.max(c, 1 - smooth(0.55, 1.0, r));
   }
@@ -177,8 +130,7 @@ function smooth(a, b, x) {
 
 /**
  * Height of the land beyond the data, metres above the water... of the world: y of the far ground. 0.15 (the
- * kerb height, the level of the city) at the edge of the data, then a slow rise: Pulkovo heights in the south,
- * the Pargolovo hills in the north, flat along the bay (E).
+ * kerb height, the level of the city) at the edge of the data, then a slow rise and the hills of the city's own table.
  * @param {number} e @param {number} n
  * @param {{minE: number, minN: number, maxE: number, maxN: number}} rect
  * @param {number} [base] height at the edge of the data
@@ -187,12 +139,8 @@ export function outerHeight(e, n, rect, base = 0.15) {
   const d = rectDistance(e, n, rect);
   if (d <= 0) return base;
   let h = 6 * smooth(400, 6000, d);
-  // Pulkovo heights: a ridge about 14 km south of the centre, 60-70 m
-  h += 62 * Math.exp(-(((n + 14500) / 2600) ** 2)) * smooth(-14000, -2000, e) * (1 - smooth(9000, 16000, e));
-  // Pargolovo and the Toksovo upland to the north
-  h += 45 * smooth(11000, 20000, n) * (0.6 + 0.4 * Math.sin(e / 2300));
-  // flat along the bay: the shore plain of the gulf in the west
-  h *= 1 - 0.85 * smooth(-4000, -9000, e);
+  const { rise } = theCity().outer;
+  if (rise) h = rise(h, e, n);
   return base + h;
 }
 
@@ -236,8 +184,9 @@ function eachTexel(size, bounds, minE, minN, maxE, maxN, fn) {
  */
 export function waterRaster(size, bounds, runs, rect) {
   const raster = new Uint8Array(size * size);
-  fillPolygon(raster, size, bounds, GULF, 1);
-  for (const r of RIVERS) {
+  const { sea, lands, rivers } = theCity().outer;
+  if (sea) fillPolygon(raster, size, bounds, sea, 1);
+  for (const r of rivers) {
     const hw = r.w / 2;
     for (let k = 0; k + 1 < r.pts.length; k++) {
       const [ax, ay] = r.pts[k];
@@ -260,7 +209,7 @@ export function waterRaster(size, bounds, runs, rect) {
       if (!raster[i] && stubWater(e, n, run, rect)) raster[i] = 1;
     });
   }
-  for (const land of LANDS) fillPolygon(raster, size, bounds, land, 0);
+  for (const land of lands) fillPolygon(raster, size, bounds, land, 0);
   return raster;
 }
 
@@ -304,7 +253,7 @@ function stubWater(e, n, run, rect) {
  * @property {Uint8Array} map RGBA texels, row 0 = north
  * @property {number} size
  * @property {{minE: number, minN: number, maxE: number, maxN: number}} bounds planar bounds of the map
- * @property {import('../geom/meshbuf.js').MeshData|null} mesh towers and the Lakhta Center, planar origin
+ * @property {import('../geom/meshbuf.js').MeshData|null} mesh towers and the needle, planar origin; null when nothing stands there
  * @property {number} towers number of towers
  * @property {import('../geom/meshbuf.js').MeshData} land the land grid and its shore skirts (`buildOuterLand`)
  * @property {number} skirts number of shore skirt quads
@@ -598,9 +547,8 @@ function tower(mb, e, n, L, D, H, base, rot, storey, c, seed, flags, kind = KIND
   mb.tri(v, v + 2, v + 3);
 }
 
-/** The Lakhta Center: a five-sided glass needle that twists by 90 degrees as it tapers to a point. */
-function lakhta(mb, base) {
-  const { e, n, h } = LAKHTA;
+/** The needle: five-sided, of glass, it twists by 90 degrees as it tapers to a point. */
+function needleTower(mb, base, { e, n, h }) {
   const sides = 5;
   const rings = 24;
   const r0 = 40;
@@ -647,13 +595,17 @@ function lakhta(mb, base) {
   }
 }
 
+/** What stands past the edge of the data where the city has no table of districts. */
+const OLD_CITY = { tall: 0.25 };
+
 /**
- * Towers of the housing estates beyond the data and the Lakhta Center, in planar-origin world coordinates.
+ * Towers of the housing estates beyond the data and the needle, in planar-origin world coordinates.
  * @param {{minE: number, minN: number, maxE: number, maxN: number}} rect
  * @param {Object[]} runs
  * @param {number} density 0..1
  */
 export function buildOuterMesh(rect, runs, density) {
+  const { districts, needle } = theCity().outer;
   const mb = new MeshBuf(FAR_LAYOUT, 4096);
   let towers = 0;
   if (density > 0) {
@@ -678,9 +630,9 @@ export function buildOuterMesh(rect, runs, density) {
         }
         if (wet) continue;
         const base = outerHeight(e, n, rect) - 1.5;
-        let district = DISTRICTS[0];
+        let district = districts[0] || OLD_CITY;
         let best = Infinity;
-        for (const d of DISTRICTS) {
+        for (const d of districts) {
           const dd = Math.hypot(e - d.e, n - d.n) / d.r;
           if (dd < best) {
             best = dd;
@@ -712,6 +664,6 @@ export function buildOuterMesh(rect, runs, density) {
       }
     }
   }
-  lakhta(mb, outerHeight(LAKHTA.e, LAKHTA.n, rect) - 2);
-  return { mesh: mb.finish(), towers };
+  if (needle) needleTower(mb, outerHeight(needle.e, needle.n, rect) - 2, needle);
+  return { mesh: towers || needle ? mb.finish() : null, towers };
 }

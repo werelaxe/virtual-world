@@ -135,11 +135,11 @@ export default {
   /** @param {import('../core/engine.js').Ctx} ctx */
   async init(ctx) {
     const { settings, events } = ctx;
-    for (const s of SETTINGS) settings.define(s);
     this._ctx = ctx;
     this._off = [];
     const load = CITIES[`../cities/${ctx.city.id}/festive.js`];
-    if (!load) return;
+    if (!load) return; // nothing to dress, nothing to set
+    for (const s of SETTINGS) settings.define(s);
     const mod = await load();
     this.city = mod.default;
     this._names = { food: mod.FOOD, goods: mod.GOODS };

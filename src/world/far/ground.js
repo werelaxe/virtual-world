@@ -12,11 +12,17 @@
  *   granite walls on the iso-line of the picture's alpha, see contour.js) and a skirt round the edge of the data.
  *   The material (src/world/far/material.js) cuts away water and the tiles the tile system shows.
  *
+ * In a city with hills (`relief` of the options) the top is a net of posts of the relief lattice, as coarse as the hill
+ * allows (`hillTop`), and the skirts go down to the river where it lies there. Heights stay those over the local ground: the
+ * shader adds the hill (src/world/relief/shader.js).
+ *
  * Coordinates: world metres (x = e, z = -n), mesh at the origin.
  */
 import { MeshBuf } from '../geom/meshbuf.js';
 import { ROAD_COLORS, PAVING_COLORS, AREA_COLORS, LAND_COLOR, WATER_COLOR, DECK_COLOR, DECK_SIDE_COLOR, hexToRgb } from '../palette.js';
 import { isoLines, simplifyIso } from './contour.js';
+import { cutPolygon } from '../geom/clip.js';
+import { crossings, STEP } from '../relief/field.js';
 
 /** Height of the far ground: between the roadway (0) and the pavements (0.15) of the tiles. */
 export const GROUND_Y = 0.08;
@@ -24,6 +30,14 @@ export const GROUND_Y = 0.08;
 export const SKIRT_BOTTOM = -3.6;
 /** Lower edge of the skirt round the data. */
 export const EDGE_BOTTOM = -8;
+
+/**
+ * On hills: how far the far ground may lie off the ground of the tiles, metres. Inside a tile; in a tile with a shore, whose
+ * skirts stand on the true ground; along the borders, where a tile of the tile system may lie beside it.
+ */
+export const HILL_TOLERANCE = Object.freeze({ inside: 2, shore: 0.7, border: 0.5 });
+/** On hills the shore skirts end this far under the water, metres (SKIRT_BOTTOM is one metre under it too). */
+const SKIRT_UNDER = 1;
 
 /** Ground kinds (`aFarGround`). */
 export const GROUND_TOP = 0;
@@ -212,6 +226,7 @@ export function averageLand(rgba, w, h, step = 7) {
  * @property {number} height pixels
  * @property {number} tileSize metres
  * @property {number} [tolerance] simplification of the shore skirts, metres (default 2)
+ * @property {import('../relief/field.js').Field|null} [relief] the hills under the rectangle in world metres (null: flat)
  */
 
 /**
@@ -221,6 +236,7 @@ export function averageLand(rgba, w, h, step = 7) {
  */
 export function buildGroundMesh(o) {
   const { rect, tileSize: T } = o;
+  const hill = o.relief || null;
   const mb = new MeshBuf(GROUND_LAYOUT, 8192);
   const put = (x, y, z, nx, ny, nz, kind) => {
     const v = mb.vertex();
@@ -235,11 +251,12 @@ export function buildGroundMesh(o) {
     return v;
   };
   // ---- the top: one quad per tile (clipped to the rectangle), counter-clockwise seen from above
+  if (hill) hillTop(put, mb, o);
   const i0 = Math.floor(rect.minE / T);
   const i1 = Math.ceil(rect.maxE / T) - 1;
   const j0 = Math.floor(rect.minN / T);
   const j1 = Math.ceil(rect.maxN / T) - 1;
-  for (let j = j0; j <= j1; j++) {
+  for (let j = hill ? j1 + 1 : j0; j <= j1; j++) {
     const n0 = Math.max(rect.minN, j * T);
     const n1 = Math.min(rect.maxN, (j + 1) * T);
     for (let i = i0; i <= i1; i++) {
@@ -260,7 +277,7 @@ export function buildGroundMesh(o) {
     [rect.maxE, rect.maxN],
     [rect.minE, rect.maxN],
   ];
-  for (let k = 0; k < 4; k++) {
+  for (let k = hill ? 4 : 0; k < 4; k++) {
     // the rectangle counter-clockwise in plan: the outside is on the right
     const [ax, ay] = corners[k];
     const [bx, by] = corners[(k + 1) % 4];
@@ -270,6 +287,24 @@ export function buildGroundMesh(o) {
     wall(put, mb, ax, ay, bx, by, nx, ny, GROUND_Y, EDGE_BOTTOM, GROUND_EDGE);
   }
   // ---- shore skirts on the iso-line of the alpha
+  const shoreWall = (ax, ay, bx, by, nx, ny) => {
+    if (!hill) {
+      wall(put, mb, ax, ay, bx, by, nx, ny, GROUND_Y, SKIRT_BOTTOM, GROUND_SKIRT);
+      return;
+    }
+    // along the lattice of the relief, down to where the river lies
+    const ts = crossings(ax, -ay, bx, -by, hill);
+    ts.push(1);
+    let px = ax;
+    let py = ay;
+    for (const t of ts) {
+      const qx = ax + (bx - ax) * t;
+      const qy = ay + (by - ay) * t;
+      wall(put, mb, px, py, qx, qy, nx, ny, GROUND_Y, hill.waterY(px, -py) - SKIRT_UNDER, GROUND_SKIRT, hill.waterY(qx, -qy) - SKIRT_UNDER);
+      px = qx;
+      py = qy;
+    }
+  };
   let skirts = 0;
   let shoreLines = 0;
   if (o.alpha && o.width > 1 && o.height > 1) {
@@ -314,10 +349,10 @@ export function buildGroundMesh(o) {
           nx = -nx;
           ny = -ny;
         } else if (aPlus === aMinus) {
-          wall(put, mb, ax, ay, bx, by, -nx, -ny, GROUND_Y, SKIRT_BOTTOM, GROUND_SKIRT);
+          shoreWall(ax, ay, bx, by, -nx, -ny);
           skirts++;
         }
-        wall(put, mb, ax, ay, bx, by, nx, ny, GROUND_Y, SKIRT_BOTTOM, GROUND_SKIRT);
+        shoreWall(ax, ay, bx, by, nx, ny);
         skirts++;
       }
     }
@@ -325,19 +360,213 @@ export function buildGroundMesh(o) {
   return { mesh: mb.finish(), skirts, shoreLines };
 }
 
+/** Which of the posts 0..m of a tile border the far ground needs to stay within `tol` of it: bits (the ends always). */
+function borderPosts(h, m, tol) {
+  let bits = 1 | (1 << m);
+  const split = (a, b) => {
+    let worst = tol;
+    let at = -1;
+    for (let k = a + 1; k < b; k++) {
+      const d = Math.abs(h[k] - (h[a] + ((h[b] - h[a]) * (k - a)) / (b - a)));
+      if (d > worst) {
+        worst = d;
+        at = k;
+      }
+    }
+    if (at < 0) return;
+    bits |= 1 << at;
+    split(a, at);
+    split(at, b);
+  };
+  split(0, m);
+  return bits;
+}
+
+/** Does the net of every `s`-th post of a tile (`m` + 1 a side, heights `h`, row 0 in the south) stay within `tol` of the hill? */
+function netFits(h, m, s, tol) {
+  const w = m + 1;
+  for (let y = 0; y <= m; y++) {
+    const j = Math.min(m - s, y - (y % s));
+    const v = (y - j) / s;
+    for (let x = 0; x <= m; x++) {
+      const i = Math.min(m - s, x - (x % s));
+      const u = (x - i) / s;
+      const a = h[j * w + i];
+      const d = h[(j + s) * w + i + s];
+      const b = u >= v ? h[j * w + i + s] : h[(j + s) * w + i];
+      const z = u >= v ? a + (b - a) * u + (d - b) * v : a + (b - a) * v + (d - b) * u;
+      if (Math.abs(z - h[y * w + x]) > tol) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The top of the far ground on hills, and the skirt round the data. Every tile is a net of 1, 2, 5 or 10 cells a side, the
+ * coarsest one that stays within HILL_TOLERANCE of the ground. Two tiles take the same posts of their common border (those of
+ * both nets and those the border itself needs), so nothing gapes between them and no skirts are needed. A tile that the
+ * rectangle cuts is cut along the whole lattice.
+ */
+function hillTop(put, mb, o) {
+  const { rect, tileSize: T, relief } = o;
+  const m = Math.round(T / STEP);
+  const w = m + 1;
+  const steps = []; // distances of the posts of a net, coarse to fine
+  for (let s = m; s >= 1; s--) if (m % s === 0) steps.push(s);
+  const all = 2 ** w - 1;
+  const every = (s) => {
+    let bits = 0;
+    for (let k = 0; k <= m; k += s) bits |= 1 << k;
+    return bits;
+  };
+  const i0 = Math.floor(rect.minE / T);
+  const i1 = Math.ceil(rect.maxE / T) - 1;
+  const j0 = Math.floor(rect.minN / T);
+  const j1 = Math.ceil(rect.maxN / T) - 1;
+  const cols = i1 - i0 + 1;
+  const rows = j1 - j0 + 1;
+  const net = new Uint8Array(cols * rows); // distance of the posts, 0 = cut by the rectangle
+  const south = new Uint32Array(cols * (rows + 1)); // posts of the southern border of a tile
+  const west = new Uint32Array((cols + 1) * rows);
+  const h = new Float64Array(w * w);
+  const line = new Float64Array(w);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const e = (i0 + i) * T;
+      const n = (j0 + j) * T;
+      const k = j * cols + i;
+      let bits = all;
+      if (e >= rect.minE && n >= rect.minN && e + T <= rect.maxE && n + T <= rect.maxN) {
+        for (let y = 0; y <= m; y++) for (let x = 0; x <= m; x++) h[y * w + x] = relief.h(e + x * STEP, -(n + y * STEP));
+        const tol = hasShore(o, e, n) ? HILL_TOLERANCE.shore : HILL_TOLERANCE.inside;
+        net[k] = steps.find((s) => netFits(h, m, s, tol)) || 1;
+        bits = every(net[k]);
+      }
+      const need = (at, along, edge) => {
+        for (let q = 0; q <= m; q++) line[q] = net[k] ? h[along * q + at] : 0;
+        return bits | (net[k] ? borderPosts(line, m, HILL_TOLERANCE.border) : 0) | edge;
+      };
+      south[k] = need(0, 1, south[k]);
+      south[k + cols] = need(m * w, 1, south[k + cols]);
+      west[j * (cols + 1) + i] = need(0, w, west[j * (cols + 1) + i]);
+      west[j * (cols + 1) + i + 1] = need(m, w, west[j * (cols + 1) + i + 1]);
+    }
+  }
+  const ids = new Int32Array(w * w);
+  const between = [[], []];
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const e = (i0 + i) * T;
+      const n = (j0 + j) * T;
+      const s = net[j * cols + i];
+      if (!s) {
+        const a = Math.max(rect.minE, e);
+        const b = Math.max(rect.minN, n);
+        const c = Math.min(rect.maxE, e + T);
+        const d = Math.min(rect.maxN, n + T);
+        const t = cutPolygon([[a, b, c, b, c, d, a, d]], STEP);
+        const v0 = mb.count;
+        for (let k = 0; k < t.verts.length; k += 2) put(t.verts[k], GROUND_Y, -t.verts[k + 1], 0, 127, 0, GROUND_TOP);
+        for (let k = 0; k < t.tris.length; k += 3) mb.tri(v0 + t.tris[k], v0 + t.tris[k + 1], v0 + t.tris[k + 2]);
+        continue;
+      }
+      ids.fill(-1);
+      const at = (x, y) => {
+        const k = y * w + x;
+        if (ids[k] < 0) ids[k] = put(e + x * STEP, GROUND_Y, -(n + y * STEP), 0, 127, 0, GROUND_TOP);
+        return ids[k];
+      };
+      const S = south[j * cols + i];
+      const N = south[(j + 1) * cols + i];
+      const W = west[j * (cols + 1) + i];
+      const E = west[j * (cols + 1) + i + 1];
+      // the triangle p q r with the further posts of its sides p-q and q-r (those on the border of the tile)
+      const corner = (p, q, r) => {
+        let last = p;
+        for (const v of between[0]) {
+          mb.tri(last, v, r);
+          last = v;
+        }
+        let from = q;
+        for (const v of between[1]) {
+          mb.tri(last, from, v);
+          from = v;
+        }
+        mb.tri(last, from, r);
+      };
+      for (let y = 0; y < m; y += s) {
+        for (let x = 0; x < m; x += s) {
+          const a = at(x, y);
+          const d = at(x + s, y + s);
+          between[0].length = between[1].length = 0;
+          for (let k = 1; k < s; k++) {
+            if (y === 0 && (S >> (x + k)) & 1) between[0].push(at(x + k, 0));
+            if (x + s === m && (E >> (y + k)) & 1) between[1].push(at(m, y + k));
+          }
+          corner(a, at(x + s, y), d);
+          between[0].length = between[1].length = 0;
+          for (let k = s - 1; k > 0; k--) {
+            if (y + s === m && (N >> (x + k)) & 1) between[0].push(at(x + k, m));
+            if (x === 0 && (W >> (y + k)) & 1) between[1].push(at(0, y + k));
+          }
+          corner(d, at(x, y + s), a);
+        }
+      }
+    }
+  }
+  // the skirt round the data, facing out, over the same posts (where the rectangle runs off the tile borders: over all)
+  const onNet = (bits, k) => k === 0 || ((bits >> k) & 1) === 1;
+  for (const [horizontal, at, dir] of [[true, rect.minN, -1], [true, rect.maxN, 1], [false, rect.minE, -1], [false, rect.maxE, 1]]) {
+    const lo = horizontal ? rect.minE : rect.minN;
+    const hi = horizontal ? rect.maxE : rect.maxN;
+    const row = Math.round(at / T);
+    const aligned = Math.abs(at - row * T) < 1e-6;
+    let p = lo;
+    for (let q = Math.floor(lo / STEP + 1e-9) + 1; ; q++) {
+      const end = q * STEP >= hi - 1e-6;
+      const t = Math.floor(q / m);
+      if (!end && aligned && !onNet(horizontal ? south[(row - j0) * cols + t - i0] : west[(t - j0) * (cols + 1) + row - i0], q - t * m)) continue;
+      const r = end ? hi : q * STEP;
+      if (horizontal) wall(put, mb, p, at, r, at, 0, dir, GROUND_Y, EDGE_BOTTOM, GROUND_EDGE);
+      else wall(put, mb, at, p, at, r, dir, 0, GROUND_Y, EDGE_BOTTOM, GROUND_EDGE);
+      p = r;
+      if (end) break;
+    }
+  }
+}
+
+/** Is there land and water in the picture of a tile? (one texel in four rows and columns is looked at) */
+function hasShore(o, e, n) {
+  if (!o.alpha || !(o.width > 1 && o.height > 1)) return false;
+  const px = (o.rect.maxE - o.rect.minE) / o.width;
+  const x0 = Math.max(0, Math.floor((e - o.rect.minE) / px));
+  const x1 = Math.min(o.width - 1, Math.ceil((e + o.tileSize - o.rect.minE) / px));
+  const y0 = Math.max(0, Math.floor((o.rect.maxN - n - o.tileSize) / px));
+  const y1 = Math.min(o.height - 1, Math.ceil((o.rect.maxN - n) / px));
+  let land = false;
+  let water = false;
+  for (let y = y0; y <= y1 && !(land && water); y += 4) {
+    for (let x = x0; x <= x1; x += 4) {
+      if (o.alpha[y * o.width + x] < 128) water = true;
+      else land = true;
+    }
+  }
+  return land && water;
+}
+
 /**
  * A vertical quad on the plan segment a -> b, facing the plan direction (nx, ny), counter-clockwise seen from
- * that side.
+ * that side. `bottomB`: its lower edge at b where that is not the one at a.
  */
-function wall(put, mb, ax, ay, bx, by, nx, ny, top, bottom, kind) {
+function wall(put, mb, ax, ay, bx, by, nx, ny, top, bottom, kind, bottomB = bottom) {
   const qx = Math.round(nx * 127);
   const qz = Math.round(-ny * 127);
   // with the face towards +n (plan right of a -> b when (nx, ny) is the right normal) the order a, b is
   // counter-clockwise seen from outside when (b - a) x up points along n; fix the order from the sign
   const cross = (bx - ax) * ny - (by - ay) * nx; // < 0: n on the right of a -> b
   const [px0, py0, px1, py1] = cross < 0 ? [ax, ay, bx, by] : [bx, by, ax, ay];
-  const v0 = put(px0, bottom, -py0, qx, 0, qz, kind);
-  const v1 = put(px1, bottom, -py1, qx, 0, qz, kind);
+  const v0 = put(px0, cross < 0 ? bottom : bottomB, -py0, qx, 0, qz, kind);
+  const v1 = put(px1, cross < 0 ? bottomB : bottom, -py1, qx, 0, qz, kind);
   const v2 = put(px1, top, -py1, qx, 0, qz, kind);
   const v3 = put(px0, top, -py0, qx, 0, qz, kind);
   mb.tri(v0, v1, v2);

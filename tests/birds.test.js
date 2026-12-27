@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SP, SPECIES, LOOK, LOOKS, FAMILIES, presence, pickLook, inSeason, STRIDE } from '../src/sim/birds/species.js';
+import { useCity } from '../src/cities/index.js';
 import { familyModel, farModel, spriteModel } from '../src/sim/birds/models.js';
 import { startCurve, startOrbit, flightPoint, landOrbit, orbitPoint, attitude } from '../src/sim/birds/flight.js';
 import { Flocks, Bird, ST, writeBird } from '../src/sim/birds/flocks.js';
@@ -86,6 +87,22 @@ describe('birds: species and calendar', () => {
     expect(presence({ day: 180, hour: 20, sunAlt: 5 }).swift).toBeGreaterThan(0.9);
     expect(presence({ day: 180, hour: 20, sunAlt: 5 }).swiftLow).toBeGreaterThan(0.9);
     expect(presence({ day: 100, hour: 12, sunAlt: 30 }).hood).toBe(true);
+  });
+  it('Moscow: crows lead, few gulls and only from April to October, swifts from 20 May', async () => {
+    const summer = { day: 172, hour: 13, sunAlt: 50 };
+    const here = presence(summer);
+    try {
+      await useCity('msk');
+      const there = presence(summer);
+      expect(there.crowGround).toBeGreaterThan(here.crowGround);
+      expect(there.gullHerring).toBeCloseTo(0.1 * here.gullHerring);
+      const winter = presence({ day: 20, hour: 13, sunAlt: 12 });
+      for (const k of ['gullBh', 'gullCommon', 'gullHerring', 'gullPerch', 'gullRaft']) expect(winter[k], k).toBe(0);
+      expect(presence({ day: 137, hour: 20, sunAlt: 5 }).swift).toBe(0);
+      expect(presence({ day: 145, hour: 20, sunAlt: 5 }).swift).toBeGreaterThan(0.9);
+    } finally {
+      await useCity('spb');
+    }
     expect(presence({ day: 300, hour: 12, sunAlt: 10 }).hood).toBe(false);
     expect(inSeason(10, 335, 74)).toBe(true);
     expect(inSeason(200, 335, 74)).toBe(false);

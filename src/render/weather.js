@@ -378,7 +378,7 @@ export default {
     state.settings = settings;
 
     state.calendar = new WeatherCalendar({
-      seed: `${city.id}#145`,
+      seed: `${city.id}#${(city.mod && city.mod.climate && city.mod.climate.year) || 145}`,
       lat: env.lat,
       lon: env.lon,
       timezoneOffsetHours: env.timezoneOffsetHours,

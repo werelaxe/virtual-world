@@ -3,53 +3,13 @@
  *
  * Numbers are those of `docs/style/life.md` §7.1 (sizes, speeds, colours: field-guide values; places, group
  * sizes and reactions: the author's estimates there). Pure data and pure functions, no three.js: unit tested
- * in node and safe in workers.
+ * in node and safe in workers. The places and the shares of one city (`birds`: gun, feeding, roosts, mandarin, gulls, crows,
+ * swifts) stand in its module, src/cities/<id>/birds.js.
  */
+import { theCity } from '../../cities/index.js';
 
 /** Floats per bird in the renderer's instance buffers (see render.js). */
 export const STRIDE = 16;
-
-/**
- * The noon gun per city (life.md 11.5): where it fires. Every pigeon flock, and gulls and crows on perches,
- * within `range` metres take off when the sound arrives (12:00:00 + distance / 340 s).
- */
-export const NOON_GUN = Object.freeze({
-  spb: Object.freeze({ lat: 59.9488, lon: 30.317, range: 1500 }),
-});
-
-/**
- * Feeding spots by monuments that the tile data does not carry as `memorial` props because they are hand-built
- * landmarks (life.md 7.1: pigeons gather "around every memorial statue", "80–200 on big squares"). Each one is
- * a pigeon group like those of the tiles: centre, radius of its patch (metres), number of birds at full density.
- */
-export const FEEDING = Object.freeze({
-  spb: Object.freeze([
-    // Palace Square: south-east of the Alexander Column, between the column and the arch of the General Staff
-    Object.freeze({ lat: 59.93889, lon: 30.31599, r: 8, n: 40 }),
-  ]),
-});
-
-/**
- * Winter roosts of the crows (life.md 7.1: "from October to March they gather at dusk, wheeling and calling for
- * 20–30 min before dropping into park trees"): the densest stands of tall trees of the big gardens, found in the
- * baked props with tools/dump_area.py (mean tree height 17–20 m). `r` radius of the wheeling flock, metres.
- */
-export const ROOSTS = Object.freeze({
-  spb: Object.freeze([
-    Object.freeze({ lat: 59.944, lon: 30.3357, r: 70 }), // Летний сад
-    Object.freeze({ lat: 59.94, lon: 30.3335, r: 60 }), // Михайловский сад
-    Object.freeze({ lat: 59.9455, lon: 30.3722, r: 70 }), // Таврический сад
-    Object.freeze({ lat: 59.936, lon: 30.3065, r: 50 }), // Александровский сад
-  ]),
-});
-
-/**
- * The easter egg with a source (life.md 7.1, [S:DPB]): one mandarin drake among the mallards of the Лебяжья
- * канавка. A point on the canal (checked in the baked water, which names it) and a pattern for the water's name.
- */
-export const MANDARIN = Object.freeze({
-  spb: Object.freeze({ lat: 59.9449, lon: 30.3333, water: /Лебяжья/ }),
-});
 
 /** Speed of sound, m/s. */
 export const SOUND_SPEED = 340;
@@ -218,8 +178,6 @@ const smooth = (a, b, x) => {
 
 /** Day-of-year marks used below (non-leap year). */
 export const DAYS = Object.freeze({
-  SWIFT_FROM: 135, // 15 May
-  SWIFT_TO: 227, // 15 August
   BH_GULL_FROM: 91, // April
   BH_GULL_TO: 304, // October
   BH_HOOD_FROM: 91, // chocolate hood April..July
@@ -283,13 +241,15 @@ export function presence(c, out = /** @type {any} */ ({})) {
   const dry = 1 - 0.85 * rain;
   const calm = 1 - 0.5 * smooth(8, 14, wind);
   const snowing = 1 - 0.5 * snow;
+  const own = theCity().birds;
+  const gulls = !own.gulls.days || inSeason(day, own.gulls.days[0], own.gulls.days[1]) ? own.gulls.share : 0;
 
   out.light = light;
   out.pigeonGround = light * dry * calm * snowing;
   out.pigeonLedge = 0.45 + 0.55 * (1 - out.pigeonGround);
   out.pigeonAir = light * (1 - rain) * calm;
-  out.crowGround = light * (1 - 0.6 * rain);
-  out.crowPerch = 0.6 + 0.4 * (1 - out.crowGround);
+  out.crowGround = own.crows * light * (1 - 0.6 * rain);
+  out.crowPerch = own.crows * (0.6 + 0.4 * (1 - light * (1 - 0.6 * rain)));
   // Life.md 7.1: they wheel for 20-30 min before dropping into the trees. In December the sun sinks about
   // 4.5 degrees an hour at sunset, so the window from 0 to -3.5 degrees gives a flock 30-45 min, its gathering
   // included.
@@ -298,20 +258,20 @@ export function presence(c, out = /** @type {any} */ ({})) {
   out.jackdaw = light * (1 - 0.6 * rain);
   out.sparrow = light * (1 - 0.7 * rain) * snowing;
   out.tit = light * (1 - 0.6 * rain) * (inSeason(day, DAYS.TITS_FROM, DAYS.TITS_TO) ? 1 : 0.35);
-  const swifts = inSeason(day, DAYS.SWIFT_FROM, DAYS.SWIFT_TO) ? 1 : 0;
+  const swifts = inSeason(day, own.swifts[0], own.swifts[1]) ? 1 : 0;
   out.swift = swifts * light * (1 - rain);
   // Dawn, and from two hours before sunset: low over the roofs. The sun is then below about 12 degrees.
   out.swiftLow = 1 - smooth(10, 16, c.sunAlt);
   // Gulls fly through the white nights; in real darkness they sit on the water. Rain grounds about half of
   // them; on the big water they ride it out in a raft (estimate).
   const gullLight = smooth(-12, -5, c.sunAlt);
-  const gullWx = 1 - 0.5 * rain;
+  const gullWx = gulls * (1 - 0.5 * rain);
   out.gullBh = (inSeason(day, DAYS.BH_GULL_FROM, DAYS.BH_GULL_TO) ? 1 : 0.15) * gullLight * gullWx;
   out.gullCommon = gullLight * gullWx;
   out.ice = inSeason(day, DAYS.ICE_FROM, DAYS.ICE_TO);
   out.gullHerring = (out.ice ? 0.6 : 1) * gullLight * gullWx;
-  out.gullPerch = 0.35 + 0.65 * gullLight;
-  out.gullRaft = Math.max(1 - gullLight, 0.5 * rain) * (out.ice ? 0.3 : 1);
+  out.gullPerch = gulls * (0.35 + 0.65 * gullLight);
+  out.gullRaft = gulls * Math.max(1 - gullLight, 0.5 * rain) * (out.ice ? 0.3 : 1);
   out.duck = out.ice ? 0.5 : 1;
   out.asleep = Math.max(1 - light, smooth(0.6, 0.9, rain) * 0.6);
   out.hood = inSeason(day, DAYS.BH_HOOD_FROM, DAYS.BH_HOOD_TO);

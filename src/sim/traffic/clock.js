@@ -7,46 +7,12 @@
  * const k = laneDensity(graph, edge);                        // moving cars per 100 m of one lane at factor 1
  * const f = carFactor(env.time, env.dayOfYear, weather);     // 0..1.2: hour x day type x month x weather
  * ```
+ *
+ * Streets that count by name (the parade streets, the embankments, the rings) are the city's own: key `streets` of its module
+ * (src/cities/index.js); every other street goes by its class.
  */
-
-/** Tier A street names (street.md §2.1). Nevsky east of площадь Восстания is tier B (handled by position). */
-export const TIER_A = Object.freeze([
-  'Невский проспект',
-  'Дворцовая площадь',
-  'Дворцовый проезд',
-  'Дворцовая набережная',
-  'Адмиралтейская набережная',
-  'Английская набережная',
-  'Университетская набережная',
-  'Адмиралтейский проспект',
-  'Большая Морская улица',
-  'Малая Морская улица',
-  'Большая Конюшенная улица',
-  'Малая Конюшенная улица',
-  'Малая Садовая улица',
-  'Михайловская улица',
-  'Итальянская улица',
-  'площадь Искусств',
-  'Инженерная улица',
-  'Исаакиевская площадь',
-  'Сенатская площадь',
-  'площадь Островского',
-  'улица Зодчего Росси',
-  'Казанская площадь',
-  'Миллионная улица',
-  'Биржевая площадь',
-  'Соляной переулок',
-  'набережная канала Грибоедова',
-  'Конногвардейский бульвар',
-]);
-
-/** Neva embankments (life.md §3.4: 700 veh/h per lane). */
-const NEVA_EMBANKMENTS = ['Дворцовая набережная', 'Адмиралтейская набережная', 'Английская набережная', 'Университетская набережная', 'Кутузова', 'Петровская набережная', 'Пироговская набережная', 'Свердловская набережная', 'Синопская набережная', 'Робеспьера', 'Макарова'];
-/** Small river and canal embankments (one-way, 1-2 lanes). */
-const CANAL_WORDS = ['Фонтанки', 'Мойки', 'Грибоедова', 'Крюкова', 'Обводного', 'Карповки', 'Ждановки', 'Зимней канавки', 'Лебяжьей канавки'];
-
-/** x (world, metres east of the origin) of площадь Восстания: Nevsky east of it is "Old Nevsky", tier B. */
-const VOSSTANIYA_X = 2490;
+import { theCity } from '../../cities/index.js';
+import { ownTier } from '../../world/facade/streets.js';
 
 const tierCache = new WeakMap();
 
@@ -71,11 +37,12 @@ export function streetTier(g, e) {
 function computeTier(g, e) {
   const k = g.className(e);
   if (k === 'pedestrian' || k === 'footway' || k === 'path' || k === 'steps' || k === 'cycleway') return 'P';
+  const a = g.edgeA[e];
   const name = g.nameOf(e);
-  if (name && TIER_A.includes(name)) {
-    if (name === 'Невский проспект' && g.nodeX[g.edgeA[e]] > VOSSTANIYA_X) return 'B';
-    return 'A';
-  }
+  const own = ownTier(name, k, g.nodeX[a], -g.nodeZ[a]);
+  if (own === 'A' || own === 'B') return own;
+  // the show street is a main street over its whole length
+  if (theCity().streets.isMain(name)) return 'B';
   const base = k.endsWith('_link') ? k.slice(0, -5) : k;
   if (base === 'primary' || base === 'secondary' || base === 'trunk' || base === 'motorway') return 'B';
   if (g.edgeLf[e] + g.edgeLb[e] >= 4) return 'B';
@@ -94,19 +61,22 @@ function squeeze(g, e) {
   return g.edgeLf[e] + g.edgeLb[e] > g.deLanes[2 * e] + g.deLanes[2 * e + 1] ? SQUEEZE : 1;
 }
 
+/** The row of the city's own table (`streets.flows`) an edge belongs to, -1 where its class decides. */
+function ownRow(g, e) {
+  const k = g.className(e);
+  const a = g.edgeA[e];
+  return theCity().streets.flowOf(g.nameOf(e), k.endsWith('_link') ? k.slice(0, -5) : k, g.nodeX[a], -g.nodeZ[a]);
+}
+
 /**
  * Moving cars per 100 m of one lane at activity factor 1.00 (the peak column of life.md §3.4).
  * @param {import('../nav/graph.js').NavGraph} g @param {number} e
  */
 export function laneDensity(g, e) {
-  const name = g.nameOf(e);
+  const row = ownRow(g, e);
+  if (row >= 0) return theCity().streets.flows[row].peak;
   const k = g.className(e);
   const base = k.endsWith('_link') ? k.slice(0, -5) : k;
-  if (name === 'Невский проспект') return g.nodeX[g.edgeA[e]] > VOSSTANIYA_X ? 2.9 : 3.7;
-  if (name) {
-    for (const w of NEVA_EMBANKMENTS) if (name.includes(w)) return 2.8;
-    if (name.includes('набережная') || name.includes('канала')) for (const w of CANAL_WORDS) if (name.includes(w)) return 2.3;
-  }
   switch (base) {
     case 'motorway':
     case 'trunk':
@@ -132,37 +102,35 @@ export function laneDensity(g, e) {
 /**
  * The 13:00 and 03:00 columns of life.md §3.4 as shares of the peak column, by the kind of street: the density
  * on a lane is flow / speed, and off the peak the cars both are fewer and move faster, so the density falls
- * faster than the flow (Nevsky: flow x0.85 at 13:00, density 2.3 of 3.7).
- * Index: 0 Nevsky up to площадь Восстания, 1 main streets (tier B), 2 Neva embankments, 3 canal embankments,
- * 4 ordinary streets (tier C and below).
+ * faster than the flow (a main street: flow x0.85 at 13:00, density 1.6 of 2.9).
+ * Index: 0 main streets (tier B), 1 ordinary streets (tier C and below), from `CITY_KIND` the rows of the city.
  */
-const SHARE_MID = [2.3 / 3.7, 1.6 / 2.9, 1.4 / 2.8, 1.2 / 2.3, 0.4 / 0.6];
-const SHARE_NIGHT = [0.1 / 3.7, 0.1 / 2.9, 0.2 / 2.8, 0.05 / 2.3, 0.02 / 0.6];
+const SHARE_MID = [1.6 / 2.9, 0.4 / 0.6];
+const SHARE_NIGHT = [0.1 / 2.9, 0.02 / 0.6];
+/** The first kind that is a row of the city's own table (`streets.flows`). */
+export const CITY_KIND = 2;
 /** The car factors the three columns stand for (life.md §2.3: 03:00, 13:00, the peak). */
 const F_NIGHT = 0.05;
 const F_MID = 0.85;
 
-/** Which column set of life.md §3.4 an edge belongs to: index of `SHARE_MID` (0 Nevsky ... 4 ordinary). */
+/** Which column set of life.md §3.4 an edge belongs to: the index `densityShare` takes. */
 export function densityKind(g, e) {
-  const name = g.nameOf(e);
+  const row = ownRow(g, e);
+  if (row >= 0) return CITY_KIND + row;
   const k = g.className(e);
   const base = k.endsWith('_link') ? k.slice(0, -5) : k;
-  if (name === 'Невский проспект') return g.nodeX[g.edgeA[e]] > VOSSTANIYA_X ? 1 : 0;
-  if (name) {
-    for (const w of NEVA_EMBANKMENTS) if (name.includes(w)) return 2;
-    if (name.includes('набережная') || name.includes('канала')) for (const w of CANAL_WORDS) if (name.includes(w)) return 3;
-  }
-  return base === 'motorway' || base === 'trunk' || base === 'primary' || base === 'secondary' ? 1 : 4;
+  return base === 'motorway' || base === 'trunk' || base === 'primary' || base === 'secondary' ? 0 : 1;
 }
 
 /**
  * Share of the peak density a street holds at car factor `f` (0..1.2): the three columns of life.md §3.4 joined
  * by straight lines (factor 0.05 = the 03:00 column, 0.85 = the 13:00 column, 1 = the peak).
- * @param {number} kind 0..4, see `SHARE_MID` @param {number} f `carFactor()`
+ * @param {number} kind of `densityKind` @param {number} f `carFactor()`
  */
 export function densityShare(kind, f) {
-  const night = SHARE_NIGHT[kind];
-  const mid = SHARE_MID[kind];
+  const row = kind < CITY_KIND ? null : theCity().streets.flows[kind - CITY_KIND];
+  const night = row ? row.night / row.peak : SHARE_NIGHT[kind];
+  const mid = row ? row.mid / row.peak : SHARE_MID[kind];
   if (!(f > 0)) return 0;
   if (f <= F_NIGHT) return (night * f) / F_NIGHT;
   if (f <= F_MID) return night + ((mid - night) * (f - F_NIGHT)) / (F_MID - F_NIGHT);
@@ -185,17 +153,11 @@ export function laneDensityAt(g, e, f) {
  * @param {import('../nav/graph.js').NavGraph} g @param {number} e
  */
 export function laneFlow(g, e) {
+  const row = ownRow(g, e);
+  const own = row >= 0 ? theCity().streets.flows[row].perHour : 0;
+  if (own) return own;
   const k = g.className(e);
   const base = k.endsWith('_link') ? k.slice(0, -5) : k;
-  switch (densityKind(g, e)) {
-    case 0:
-      return 550;
-    case 2:
-      return 700;
-    case 3:
-      return base === 'residential' || base === 'unclassified' ? 250 : 350;
-    default:
-  }
   switch (base) {
     case 'motorway':
     case 'trunk':
@@ -300,12 +262,15 @@ export function carFactor(hour, dayOfYear, weather) {
  * street (tier B) is that of its whole kerb, with the stops, the bus lanes, the corners and the stretches where nobody
  * may stand; the rows that the bake marks (`pk`) are what is left (a third of it), and there the cars stand nose to tail.
  * A marked row of a side street takes the upper end of its range: corners, crossings and gateways are cut out of it already.
- * @param {'A'|'B'|'C'|'D'|'P'} tier @param {string} name street name (Nevsky has none at all)
+ * @param {'A'|'B'|'C'|'D'|'P'} tier @param {string} name street name (some have none at all, others their own share: key `parking`
+ *   of the city module)
  * @param {boolean} [marked] a row the bake has decided on, not the kerb at large
  * @returns {number} 0..1, within the range
  */
 export function kerbOccupancy(tier, name = '', marked = false) {
-  if (name === 'Невский проспект') return 0;
+  const { never, share } = theCity().parking;
+  if (never(name)) return 0;
+  if (share[tier] !== undefined) return share[tier];
   switch (tier) {
     case 'A':
       return 0.12;

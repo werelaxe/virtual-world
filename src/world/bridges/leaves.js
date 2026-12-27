@@ -34,8 +34,8 @@ import { buildItemGrid } from '../geom/grid.js';
 import { tileNum } from '../query.js';
 import { closestOnPolyline } from '../../core/geo.js';
 import { extendMaterial } from '../../core/shader.js';
-import { DRAW_SPANS, drawOpening, drawClosed } from './schedule.js';
-import { DRAW_DECKS, drawLeaves, leafRest, leafDepth, leafPlan, leafHeightAt, PIT_DEPTH } from './draw.js';
+import { cityDraw, drawOpening, drawClosed } from './schedule.js';
+import { drawLeaves, leafRest, leafDepth, leafPlan, leafHeightAt, PIT_DEPTH } from './draw.js';
 import { barrierLines } from './leaf.js';
 import { drawUniforms, leafCarryExt, gapCutExt, createLeafMaterial, MAX_CARRIED, MAX_GAPS } from './leafShader.js';
 
@@ -247,9 +247,9 @@ export class DrawBridges {
     this.leaves = [];
     let nBooms = 0;
     let nLights = 0;
-    for (const span of DRAW_SPANS) {
+    for (const span of cityDraw().spans) {
       const frames = drawLeaves(span.name, this.curb, this.waterLevel);
-      if (!frames.length || !DRAW_DECKS[span.name]) continue;
+      if (!frames.length || !cityDraw().decks[span.name]) continue;
       const b = {
         name: span.name,
         span,
@@ -816,7 +816,7 @@ export class DrawBridges {
     }
     st.muted.length = 0;
     if (up) {
-      const deckL = DRAW_DECKS[leaf.name].L;
+      const deckL = cityDraw().decks[leaf.name].L;
       const corners = [
         [-leaf.tail, -leaf.hw],
         [leaf.len, -leaf.hw],

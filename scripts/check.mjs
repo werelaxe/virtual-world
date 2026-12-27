@@ -7,6 +7,9 @@
  *                                 sub-path like the real host
  *
  * What it does:
+ * - the start without a city (`choice`): the cards come up, nothing of a city was asked for before the click (only the page,
+ *   its entry script, cities.json and the cards), a click opens the city and names it in the address, «назад» and «Сменить
+ *   город» bring the cards back;
  * - the test city `_test`: street level at noon, from the air at dusk on the low preset, a landmark given in
  *   the URL hash at night, a session with `?systems=` and nothing but the sky;
  * - the in-page self-test of the core services (scripts/selftest.browser.js);
@@ -27,7 +30,7 @@
  */
 import { promises as fs, existsSync } from 'node:fs';
 import path from 'node:path';
-import { ROOT, parseArgs, startServer, launchBrowser, buildUrl, runPose, reportProblems } from './lib.mjs';
+import { ROOT, parseArgs, startServer, launchBrowser, buildUrl, runPose, reportProblems, entryFiles } from './lib.mjs';
 
 const args = parseArgs(process.argv.slice(2), { flags: ['dist', 'no-build', 'help'] });
 if (args.help) {
@@ -93,6 +96,69 @@ try {
   // no cities.json yet: only the test city is checked
 }
 
+/**
+ * The way a visitor comes in: the plain address, the cards, a click. When the site has one city only (or the test city is wanted
+ * for speed) the list of cities is answered here with the test city as the second one; it is the one that is opened.
+ * @returns {Promise<string|null>} what is wrong
+ */
+async function checkChoice(browser, base, dist) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  const errors = [];
+  let asked = [];
+  page.on('pageerror', (err) => errors.push(String(err.message || err)));
+  page.on('request', (r) => asked.push(r.url().slice(base.length - 1).replace(/[?#].*$/, '')));
+  let list = [];
+  try {
+    list = JSON.parse(await fs.readFile(path.join(ROOT, 'public', 'data', 'cities.json'), 'utf8'));
+  } catch {
+    // no city baked yet
+  }
+  const cities = [...(list.length ? list : [{ id: 'spb', name: { ru: 'Санкт-Петербург' } }]), { id: '_test', name: { ru: 'Проверка' } }];
+  await page.route('**/data/cities.json', (r) => r.fulfill({ json: cities }));
+  await page.route('**/cards/_test.webp', (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' }));
+  const cards = () => page.waitForSelector('.vw-choose:not(.off) .vw-choose-card', { timeout: 60000 });
+  const inCity = () => page.waitForFunction(() => window.__vw && window.__vw.ctx && window.__vw.ctx.engine.isReady, null, { timeout: 120000 });
+  try {
+    await page.goto(`${base}#quality=low`, { waitUntil: 'load' });
+    await cards();
+    await page.waitForLoadState('networkidle');
+    const allowed = [/^\/$/, /^\/data\/cities\.json$/, /^\/cards\/[\w-]+\.webp$/];
+    // the build has its entry script; the dev server serves the shared sources of it one by one: no code of a city, no system yet
+    const entry = dist ? entryFiles() : [];
+    if (!dist) allowed.push(/^\/(@vite|node_modules)\//, /^\/src\/(?!cities\/\w+\/)(?!ui\/ui\.js|world\/tiles\.js|render\/sky\.js)/);
+    const early = asked.filter((u) => !entry.includes(u) && !allowed.some((a) => a.test(u)));
+    if (early.length) return `asked for before the choice: ${early.slice(0, 8).join(', ')}`;
+    if ((await page.locator('.vw-choose-card').count()) !== cities.length) return 'not one card for every city';
+    for (const c of list) {
+      if (!existsSync(path.join(ROOT, 'public', 'cards', `${c.id}.webp`))) return `no picture public/cards/${c.id}.webp`;
+      if (!c.line || !c.first) console.log(`  note: ${c.id} has no ${c.line ? 'size of the first load (scripts/first-load.mjs --write)' : 'line'} in cities.json`);
+    }
+    await page.screenshot({ path: path.join(outDir, 'choice.png') });
+    asked = [];
+    await page.click('.vw-choose-card[data-city="_test"]');
+    await inCity();
+    const other = asked.filter((u) => list.some((c) => u.includes(`/data/${c.id}/`) || u.includes(`/src/cities/${c.id}/index.js`) || u.includes(`/src/cities/${c.id}/landmarks/`)));
+    if (other.length) return `asked for another city: ${other.slice(0, 5).join(', ')}`;
+    const at = await page.evaluate(() => ({ id: window.__vw.ctx.city.id, hash: location.hash }));
+    if (at.id !== '_test' || at.hash !== '#city=_test&quality=low') return `the click led to ${JSON.stringify(at)}`;
+    await page.goBack();
+    await cards();
+    if (await page.evaluate(() => /city=/.test(location.hash))) return '«назад» keeps the city in the address';
+    await page.click('.vw-choose-card[data-city="_test"]');
+    await inCity();
+    await page.reload();
+    await inCity(); // a reload stays in the city
+    await page.locator('.vw-tab', { hasText: 'Сменить город' }).evaluate((b) => b.click());
+    await cards();
+    return errors.length ? `page errors: ${errors.join(' | ').slice(0, 400)}` : null;
+  } catch (err) {
+    return `${String(err.message || err).split('\n')[0]}${errors.length ? ` (page errors: ${errors.join(' | ').slice(0, 400)})` : ''}`;
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 if (args.dist && !args['no-build']) {
   console.log('building…');
   const { build } = await import('vite');
@@ -105,6 +171,16 @@ let failures = 0;
 try {
   [server, browser] = await Promise.all([startServer({ dist: !!args.dist }), launchBrowser()]);
   console.log(`checking ${args.dist ? 'the production build' : 'the dev server'} at ${server.url}`);
+  await fs.mkdir(outDir, { recursive: true });
+  if (typeof args.only !== 'string' || 'choice'.includes(args.only)) {
+    const t0 = Date.now();
+    const problem = await checkChoice(browser, server.url, !!args.dist);
+    console.log(`${problem ? 'FAIL' : 'ok  '} choice  (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    if (problem) {
+      failures++;
+      console.log(`  -> ${problem}`);
+    }
+  }
   for (const pose of poses) {
     if (typeof args.only === 'string' && !pose.name.includes(args.only)) continue;
     const { useHash, ...urlOpts } = pose.url;

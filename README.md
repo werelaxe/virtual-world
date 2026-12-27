@@ -15,9 +15,9 @@ npm run bundle
 
 Скрипт сам поставит зависимости (один раз), соберёт сайт и положит:
 
-- `dist-bundle/virtual-world-spb.zip` — архив;
-- `dist-bundle/virtual-world-spb/` — та же папка в распакованном виде, её можно заливать как есть
-  (`aws s3 sync dist-bundle/virtual-world-spb s3://<бакет>/<папка>/`).
+- `dist-bundle/virtual-world.zip` — архив;
+- `dist-bundle/virtual-world/` — та же папка в распакованном виде, её можно заливать как есть
+  (`aws s3 sync dist-bundle/virtual-world s3://<бакет>/<папка>/`).
 
 Все пути относительные, сервер не нужен. Подробности про S3 — в `README.txt` внутри бандла.
 
@@ -27,7 +27,7 @@ npm run bundle
 git pull && npm run bundle
 ```
 
-`npm run bundle -- --no-zip` — только папка, без архива.
+`npm run bundle -- --no-zip` — только папка, без архива; `-- --city=spb` — только этот город.
 
 ## Разработка
 

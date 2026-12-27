@@ -14,17 +14,19 @@
  * signs in every worker and on every visit.
  */
 import { rng } from '../../core/rng.js';
+import { theCity } from '../../cities/index.js';
 import { pointInRings } from '../geom/poly.js';
+import { drainpipeFeet } from '../geom/roofscape.js';
 import { tileWells } from '../roads/wells.js';
 import { BodyWriter, GlyphWriter, Frame, LIT, VIS, SPILL_STRIDE, hex, shade, lum } from './writer.js';
 import { FACE } from './glyphs.js';
 import { layout, fitLine, wrap, parseAddress, splitStreetName, sameStreet, signText, wordsFor, caseOf, SIGN_POI, INVENTED_TRADES } from './text.js';
 import {
-  COLORS, plateSize, tilt, drawPlateA, drawLanternB, drawPlateC, drawPlateD, drawPlateF, drawPlateE, drawSign, drawBracket,
+  COLORS, plateSize, tilt, drawPlateA, drawLanternB, drawPlateC, drawPlateD, drawPlateF, drawPlateE, drawPlateMA, drawPlateMB, drawSign, drawBracket,
   drawAwning, drawFlag, drawPlaque, drawBlockade, drawMetro, drawStairPlate, drawIntercom, drawPanelNumber, drawServicePlate,
 } from './build.js';
 
-import { TIER_A_NAMES, VOSSTANIYA_E } from '../facade/streets.js';
+import { ownTier } from '../facade/streets.js';
 const PAVE = 0.15;
 /** Shop spill lights: metres in front of the glass, and at most this many per tile. */
 const SPILL_OUT = 0.9;
@@ -36,8 +38,6 @@ const DEG = Math.PI / 180;
 
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
-/** Tier A names (street.md 2.1); shared with the facades (facade/streets.js). */
-export { TIER_A_NAMES };
 const MAIN = new Set(['primary', 'secondary', 'trunk', 'primary_link', 'secondary_link', 'trunk_link', 'motorway', 'motorway_link']);
 const ORDINARY = new Set(['tertiary', 'tertiary_link', 'residential', 'unclassified', 'road']);
 const LANE = new Set(['service', 'living_street', 'track']);
@@ -48,12 +48,12 @@ const HISTORIC = new Set(['petrine_baroque', 'baroque', 'classicism', 'eclectic'
 /**
  * Tier of a way (street.md 2.1), without the Soviet-district test.
  * @param {{k: string, n?: string, ln?: number, tn?: number}} way
- * @param {number} e planar east coordinate of the place, metres (for Nevsky's two halves)
- * @returns {'A'|'B'|'C'|'D'|'P'}
+ * @param {number} e @param {number} [n] planar coordinates of the place, metres (a street can change its tier on the way)
+ * @returns {'A'|'B'|'C'|'D'|'P'|'E'}
  */
-export function wayTier(way, e) {
-  const n = norm(way.n);
-  if (n && TIER_A_NAMES.has(n) && !(n === 'невский проспект' && e > VOSSTANIYA_E)) return 'A';
+export function wayTier(way, e, n) {
+  const own = ownTier(way.n, way.k, e, n);
+  if (own) return own;
   if (way.tn || LANE.has(way.k)) return 'D';
   if (MAIN.has(way.k) || (way.ln || 0) >= 4) return 'B';
   if (ORDINARY.has(way.k)) return 'C';
@@ -61,39 +61,9 @@ export function wayTier(way, e) {
   return 'C';
 }
 
-/** The Petrograd Side, roughly (street.md 3.1: type C is more common there). Planar metres. */
-export function onPetrogradSide(e, n) {
-  return e >= -2300 && e <= 1000 && n >= (e < -1000 ? 1500 : 1250) && n <= 4000;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Plate types (street.md 3.1)
-
-const CORE_SHARES = { A: 0.68, B: 0.07, C: 0.06, D: 0.01, F: 0.06, E: 0.003 };
-const TIER_E_SHARES = { A: 0.25, B: 0.01, C: 0.05, D: 0.55, F: 0.04, E: 0 };
-
-/**
- * The plate type of a building. The share of "nothing" of the table (0.12) is left out: the task wants a plate on
- * every addressed building; lanes (tier D) keep it (0.3 sets per building, street.md 2.2).
- * @returns {'A'|'B'|'C'|'D'|'E'|'F'|null}
- */
-export function plateType(r, { tier, soviet, petro, historic }) {
-  const base = soviet || tier === 'E' ? TIER_E_SHARES : CORE_SHARES;
-  const w = { ...base };
-  if (!soviet && tier === 'A') w.B = 0.15;
-  if (!soviet && petro) w.C = 0.15;
-  if (!historic) w.E = 0;
-  const keys = Object.keys(w);
-  const k = keys[r.weighted(keys.map((q) => w[q]))];
-  if (tier === 'D' && r.chance(0.7)) return null;
-  return k;
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Sign look (street.md 4.2-4.4)
 
-/** Share of the shop signs that are lit after dark (street.md 4.2: 65 %, more on a first-class street). */
-const SIGN_LIT = { A: 0.85, B: 0.7 };
 const SIGN_COLORS = [
   ['#F2F0EA', 0.25], ['#B8923A', 0.2], ['#1D1D1D', 0.15], ['#8C1F24', 0.1], ['#F2C230', 0.08], ['#2B5DAA', 0.07], ['#1F6B3A', 0.07], ['#5A4A36', 0.08],
 ].map(([c, p]) => [hex(c), p]);
@@ -109,8 +79,6 @@ const NEON_WORDS = {
   'shop:bakery': 'Булочная', 'shop:supermarket': 'Гастроном', 'shop:convenience': 'Гастроном', 'shop:optician': 'Оптика',
   'amenity:pharmacy': 'Аптека', 'shop:hairdresser': 'Парикмахерская', 'shop:books': 'Книги', 'shop:florist': 'Цветы',
 };
-/** "Old Petersburg" trades that like a dark board with gilt letters (street.md 4.2). */
-const OLD_TRADES = /^(shop:(bakery|books|antiques|pastry|confectionery|tea|coffee|wine|jewelry|watches|frame|art)|amenity:pharmacy|craft)/;
 /** Pictograms of logos and bracket signs by trade. */
 function iconFor(k) {
   if (/cafe|coffee|tea$/.test(k)) return 'cup';
@@ -124,21 +92,6 @@ function iconFor(k) {
   if (/hotel|hostel|guest_house/.test(k)) return 'star';
   return null;
 }
-
-/** Real chains of the city as fallback names for invented tenants (street.md 4.3). */
-const CHAINS = {
-  'shop:convenience': ['Дикси', 'Пятёрочка', 'Магнит', 'Перекрёсток', 'ВкусВилл', 'Семишагофф'],
-  'shop:bakery': ['Буше', 'Британские пекарни', 'Цех85', 'Люди Любят'],
-  'amenity:cafe': ['Шоколадница', 'Кофе Хауз', 'Больше Кофе!', 'Пышки'],
-  'amenity:fast_food': ['Теремок', 'Штолле', 'Столовая № 1'],
-  'amenity:restaurant': ['Токио-Сити', 'Евразия', 'Мама Рома', 'Хачапури и вино'],
-  'shop:alcohol': ['Красное & Белое', 'Градусы', 'Ароматный мир'],
-  'amenity:pharmacy': ['Озерки', 'Невис', 'Петербургские аптеки', 'Фиалка'],
-  'shop:books': ['Буквоед', 'Подписные издания'],
-  'amenity:bank': ['Сбер', 'ВТБ', 'Банк Санкт-Петербург', 'Альфа-Банк'],
-  'shop:mobile_phone': ['МТС', 'Билайн', 'МегаФон', 'Т2'],
-  'shop:florist': ['Оранж'],
-};
 
 const PUBLIC_KINDS = /^(government|public|civic|townhall|school|university|college|hospital|museum|theatre|embassy|courthouse|police|fire_station|library|conservatory)$/;
 const PUBLIC_POI = /^(amenity:(townhall|courthouse|police|embassy|library|university|college|school|fire_station)|office:(government|diplomatic)|tourism:museum|amenity:theatre)/;
@@ -211,6 +164,8 @@ class Placer {
     this.stats = { plates: 0, lanterns: 0, names: 0, signs: 0, invented: 0, brackets: 0, crosses: 0, awnings: 0, plaques: 0, heritage: 0, blockade: 0, metro: 0, flags: 0, hydrants: 0, stair: 0, intercoms: 0, panels: 0, skipped: 0 };
     /** @type {Map<Object, Array>} */
     this.occ = new Map();
+    /** @type {Map<Object, Object[]>} drainpipes by volume */
+    this.pipes = new Map();
     this.faces = new Map();
     this.segs = prepWays(tile);
     // buildings by id (the first object of a multipolygon carries the address as well as the others)
@@ -339,7 +294,25 @@ class Placer {
         }
       }
     }
+    // the shelf or canopy over a front door reaches higher than the zones say (elements/openings.js), and a drainpipe stands
+    // before the wall: the big plates of a city with its own height would stand behind them
+    if (theCity().signage.plateY) {
+      if (w.kind === 'street') for (const g of w.ground) if (g.type === 'door') l.push({ u0: g.u0 - 0.3, u1: g.u1 + 0.3, y0: g.y1, y1: g.y1 + 0.45, k: 'hood' });
+      for (const p of this.pipesOf(w.vp)) {
+        if (p.nx * w.normal[0] + p.ny * w.normal[1] < 0.9) continue;
+        const u = (p.x - w.a[0]) * w.dir[0] + (p.y - w.a[1]) * w.dir[1];
+        const d = (p.x - w.a[0]) * w.normal[0] + (p.y - w.a[1]) * w.normal[1];
+        if (u > -0.5 && u < w.L + 0.5 && Math.abs(d) < 1) l.push({ u0: u - 0.1, u1: u + 0.1, y0: 0, y1: w.top, k: 'pipe' });
+      }
+    }
     this.occ.set(w, l);
+    return l;
+  }
+
+  /** Feet of the drainpipes of a volume (../geom/roofscape.js). */
+  pipesOf(vp) {
+    let l = this.pipes.get(vp);
+    if (!l) this.pipes.set(vp, (l = drainpipeFeet(this.tile, [vp])));
     return l;
   }
 
@@ -353,6 +326,7 @@ class Placer {
     if (u0 < 0.12 || u1 > w.L - 0.12) return false;
     if (useFree && !w.isFree(u0, u1, y0, y1)) return false;
     for (const it of this.occOf(w)) {
+      if (it.k === 'pipe' && kind !== 'plate') continue;
       const g = gapOf(kind, it.k);
       const v = vgapOf(kind, it.k);
       if (u0 < it.u1 + g && u1 > it.u0 - g && y0 < it.y1 + v && y1 > it.y0 - v) return false;
@@ -390,6 +364,7 @@ class Placer {
     for (const b of w.bays) if (b.y0 < y1 + 0.05) cut(b.u0 - 0.1, b.u1 + 0.1);
     for (const b of w.balconies) if (b.y - 0.8 < y1) cut(b.u0 - 0.1, b.u1 + 0.1);
     for (const it of this.occOf(w)) {
+      if (it.k === 'pipe') continue;
       const v = vgapOf(kind, it.k);
       if (it.y0 < y1 + v && it.y1 > y0 - v) {
         const g = gapOf(kind, it.k);
@@ -432,9 +407,9 @@ class Placer {
     if (best) {
       const named = bestN && bsN < bs + 14 ? bestN : null;
       const e = this.e0 + mx;
-      let tier = wayTier((named || best).way, e);
-      if (tier === 'P') tier = named && TIER_A_NAMES.has(norm(named.way.n)) ? 'A' : 'C';
-      if ((tier === 'B' || tier === 'C') && this.sovietTile) tier = 'E';
+      let tier = wayTier((named || best).way, e, this.n0 + my);
+      if (tier === 'P') tier = 'C';
+      if ((tier === 'B' || tier === 'C') && this.sovietTile && !theCity().streets.complete) tier = 'E';
       out = { way: (named || best).way, name: named ? named.way.n : '', d: named ? bsN : bs, tier, width: (named || best).way.w || 8 };
     }
     this.faces.set(w, out);
@@ -500,7 +475,8 @@ class Placer {
     const c = ringCentre(b.p && b.p[0]) || [w.a[0], w.a[1]];
     const historic = HISTORIC.has(b.ar) || (b.yr > 0 && b.yr < 1917);
     const soviet = b.ar === 'khrushchev' || b.ar === 'soviet_modernism';
-    const type = plateType(r, { tier, soviet, petro: onPetrogradSide(this.e0 + c[0], this.n0 + c[1]), historic });
+    const S = theCity().signage;
+    const type = S.plate(r, { tier, soviet, historic, yr: b.yr, ar: b.ar, e: this.e0 + c[0], n: this.n0 + c[1] });
     if (!type) return;
     const street = splitStreetName(ad.street);
     let business = '';
@@ -527,6 +503,10 @@ class Placer {
         if (sub.length) o.sub = sub.join(' ');
       }
     } else if (ptype === 'D' && ad.korpus) o.sub = `корп. ${ad.korpus}`;
+    else if (ptype === 'MA' || ptype === 'MB') {
+      if (ad.korpus || ad.stroenie) o.sub = [ad.korpus ? `корп. ${ad.korpus}` : '', ad.stroenie ? `стр. ${ad.stroenie}` : ''].filter(Boolean).join(' ');
+      o.dead = r.chance(0.05);
+    }
     if (ptype === 'C') {
       o.inverse = r.chance(0.4);
       o.round = r.chance(0.3);
@@ -576,7 +556,7 @@ class Placer {
       const sw = best.w;
       const sEnd = Math.min(dist(sw.a, w.a), dist(sw.a, w.b)) < Math.min(dist(sw.b, w.a), dist(sw.b, w.b)) ? 0 : 1;
       const so = { ...o, street: splitStreetName(q.f.name), number: ad.number.includes('/') ? ad.number : '', strip: null, sub: null };
-      const st = ptype === 'B' || ptype === 'E' || ptype === 'F' ? 'A' : ptype;
+      const st = S.sidePlate(ptype);
       const ss = plateSize(st, this.m, so);
       const sh = ss.w / 2 + 0.05;
       const su = sEnd === 0 ? r.range(0.8, 1.8) + sh : sw.L - r.range(0.8, 1.8) - sh;
@@ -610,7 +590,7 @@ class Placer {
     }
     if (!pairs.length) return;
     const [p, ep, q, eq] = pairs[0];
-    const type = onPetrogradSide(this.e0 + p.w.a[0], this.n0 + p.w.a[1]) && r.chance(0.3) ? 'C' : this.sovietTile ? (r.chance(0.6) ? 'D' : 'A') : 'A';
+    const type = theCity().signage.cornerPlate(r, { sovietTile: this.sovietTile, yr: b.yr, ar: b.ar, e: this.e0 + p.w.a[0], n: this.n0 + p.w.a[1] });
     let y = null;
     for (const [s, e] of [[p, ep], [q, eq]]) {
       const o = { street: splitStreetName(s.f.name), number: '', wall: this.wallColor(s.w), inverse: r.chance(0.4), spots: [] };
@@ -673,6 +653,12 @@ class Placer {
         break;
       case 'F':
         drawPlateF(bw, gw, m, f, o);
+        break;
+      case 'MA':
+        drawPlateMA(bw, gw, m, f, o);
+        break;
+      case 'MB':
+        drawPlateMB(bw, gw, m, f, o);
         break;
       default:
         drawPlateA(bw, gw, m, f, o);
@@ -803,14 +789,16 @@ class Placer {
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // The wartime inscription (street.md 5.3): exactly at its two addresses
+  // The wartime inscription (street.md 5.3): exactly at the addresses of the city's list
 
   blockade() {
+    const places = theCity().signage.inscription;
+    if (!places.length) return;
     for (const [bid, walls] of this.byBid) {
       const b = this.bmap.get(bid);
       const ad = b && parseAddress(b.ad);
       if (!ad) continue;
-      const hit = (sameStreet(ad.street, 'Невский проспект') && ad.number === '14') || (sameStreet(ad.street, '22-я линия В.О.') && ad.number === '7');
+      const hit = places.some(([street, number]) => sameStreet(ad.street, street) && ad.number === number);
       if (!hit) continue;
       const sw = walls.filter((w) => w.kind === 'street' && !w.blank);
       if (!sw.length) continue;
@@ -862,7 +850,7 @@ class Placer {
         const road = ([a, b]) => (this.tile.roads || []).some((r) => r && r.p && pointInRings(a * 100, b * 100, r.p));
         const [px, py] = road(at(t)) ? at(-t) : at(t);
         const pf = new Frame([px, PAVE, -py], [well.dx, 0, -well.dy], [well.dy, 0, well.dx]);
-        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name });
+        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name, look: theCity().signage.metro });
         this.stats.metro++;
         this.item('metro', `prop:${this.key}:${pi}`, [px, 5.2, -py], name);
         continue;
@@ -877,7 +865,7 @@ class Placer {
         const px = w.a[0] + w.dir[0] * u + w.normal[0] * off;
         const py = w.a[1] + w.dir[1] * u + w.normal[1] * off;
         const pf = new Frame([px, PAVE, -py], [w.normal[0], 0, -w.normal[1]], [-w.dir[0], 0, w.dir[1]]);
-        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name });
+        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name, look: theCity().signage.metro });
         // over the doors: the letter box and the station name on the frieze
         if (w.signBand) {
           const band = w.signBand;
@@ -889,7 +877,7 @@ class Placer {
           if (s) {
             const uc = Math.max(s[0] + lw / 2, Math.min(s[1] - lw / 2, u));
             const box = 0.5;
-            drawMetro(this.bw, this.gw, this.m, this.frameAt(w, uc - lw / 2 + box / 2, yc - box / 2), { pole: false, y: box / 2, size: box });
+            drawMetro(this.bw, this.gw, this.m, this.frameAt(w, uc - lw / 2 + box / 2, yc - box / 2), { pole: false, y: box / 2, size: box, look: theCity().signage.metro });
             if (l) {
               const st = { col: hex('#8A6E48'), lit: LIT.NIGHT, layers: 3, depth: 0.03, side: hex('#4A3A26') };
               this.gw.line(this.frameAt(w, uc - lw / 2 + box + 0.3, 0), l, 0, yc - l.cap / 2, 0.05, st);
@@ -901,7 +889,7 @@ class Placer {
         this.item('metro', `prop:${this.key}:${pi}`, [px, 5.2, -py], name);
       } else {
         const pf = new Frame([x, PAVE, -y], [1, 0, 0], [0, 0, 1]);
-        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name });
+        drawMetro(this.bw, this.gw, this.m, pf, { pole: true, y: 5.2, size: 0.9, name, look: theCity().signage.metro });
         this.stats.metro++;
         this.item('metro', `prop:${this.key}:${pi}`, [x, 5.2, -y], name);
       }
@@ -1038,6 +1026,7 @@ class Placer {
       this.tenant(w, t.f0, t.f1, t, r, `poi:${this.key}:${t.pi}`, t.run ? t.run.open : null);
     }
     // invented tenants (street.md 4.3)
+    const { chains } = theCity().signage;
     const tier = this.tierOf(w);
     for (const run of runs) {
       if (run.used || run.u1 - run.u0 < 1.2) continue;
@@ -1048,8 +1037,8 @@ class Placer {
       let text;
       let named = false;
       if (k === 'vacant') text = 'АРЕНДА';
-      else if (CHAINS[k] && r.chance(0.3)) {
-        text = r.pick(CHAINS[k]);
+      else if (chains[k] && r.chance(0.3)) {
+        text = r.pick(chains[k]);
         named = true;
       } else {
         const words = wordsFor(k);
@@ -1076,6 +1065,7 @@ class Placer {
     const pharmacy = k === 'amenity:pharmacy';
     const post = k === 'amenity:post_office';
     const vacant = t.text === 'АРЕНДА';
+    const S = theCity().signage;
     let hung = false;
     const band = w.signBand;
     let yc = band ? (band.y0 + band.y1) / 2 : PAVE + 3.2;
@@ -1089,7 +1079,8 @@ class Placer {
       // kind (street.md 4.2): letters 0.75 (+0.08 of the glass lettering), panel 0.12, fascia 0.03, neon 0.02
       let kind = ['letters', 'panel', 'fascia', 'neon'][r.weighted([0.83, 0.12, historic ? 0.03 : 0, (tier === 'A' || tier === 'B') && NEON_WORDS[k] ? 0.02 : 0])];
       if (post || vacant) kind = 'panel';
-      if (OLD_TRADES.test(k) && kind === 'letters' && r.chance(0.25)) kind = 'panel';
+      const old = !!S.oldTrades && S.oldTrades.test(k);
+      if (old && kind === 'letters' && r.chance(0.25)) kind = 'panel';
       let text = t.text;
       let face = FACE.sansBold;
       const caseRoll = r.next();
@@ -1107,7 +1098,7 @@ class Placer {
         text = caseOf(text, 'title');
       } else if (mode === 'upper') {
         text = caseOf(text, 'upper');
-        face = OLD_TRADES.test(k) && r.chance(0.5) ? FACE.serifBold : text.length > 12 && r.chance(0.5) ? FACE.condBold : r.chance(0.12) ? FACE.sans : FACE.sansBold;
+        face = old && r.chance(0.5) ? FACE.serifBold : text.length > 12 && r.chance(0.5) ? FACE.condBold : r.chance(0.12) ? FACE.sans : FACE.sansBold;
       }
       const y0 = yc - 0.35;
       const y1 = yc + 0.35;
@@ -1154,7 +1145,7 @@ class Placer {
           else if (kind === 'neon') col = r.pick(NEON);
           else if (pharmacy && r.chance(0.5)) col = COLORS.pharmacy;
           // the sign of a bank burns all night over its dark windows (facade/hours.js)
-          const lit = !vacant && kind !== 'fascia' && (r.chance(SIGN_LIT[tier] || 0.65) || k === 'amenity:bank');
+          const lit = !vacant && kind !== 'fascia' && (r.chance(S.lit[tier] || S.litElse) || k === 'amenity:bank');
           const halo = kind === 'letters' && lit && lum(col) < 90;
           const depth = r.range(0.04, 0.08);
           const standoff = r.chance(0.5) ? 0.03 : 0;
@@ -1410,10 +1401,10 @@ class Placer {
               const up = w.floors[1] && w.floors[1].win ? w.floors[1].win.y0 - 0.15 : g.y1 + 1;
               if (yp + 0.2 < up && this.clear(w, uc - 0.16, uc + 0.16, yp, yp + 0.2, 'misc', false)) {
                 const cw = this.closeAt(w, uc);
-                drawStairPlate(cw.bw, cw.gw, this.m, this.frameAt(w, uc, yp, 0.03), { n: stair, inverse: r.chance(0.3) });
+                drawStairPlate(cw.bw, cw.gw, this.m, this.frameAt(w, uc, yp, 0.03), { n: stair, inverse: r.chance(0.3), word: theCity().signage.stair });
                 this.addOcc(w, uc - 0.16, uc + 0.16, yp, yp + 0.2, 'misc');
                 this.stats.stair++;
-                this.item('stair', b.id, this.pos(w, uc, yp + 0.1), `Парадная № ${stair}`, w);
+                this.item('stair', b.id, this.pos(w, uc, yp + 0.1), `${theCity().signage.stair} № ${stair}`, w);
               }
             }
           }
@@ -1479,6 +1470,8 @@ class Placer {
  */
 export function plateHeights(w, h, yWant = null) {
   const belt = w.beltA;
+  // a city that hangs its plates lower than the pier of the zones says how high above the pavement
+  const own = theCity().signage.plateY;
   const out = [];
   const late = [];
   const sillAbove = (yy) => {
@@ -1486,7 +1479,7 @@ export function plateHeights(w, h, yWant = null) {
     return null;
   };
   const add = (yy) => {
-    if (!Number.isFinite(yy) || yy < PAVE + 2.9 || yy > PAVE + 5.0) return;
+    if (!Number.isFinite(yy) || yy < PAVE + (own ? 2.8 : 2.9) || yy > PAVE + 5.0) return;
     if (belt && yy < belt.y1 - 0.01 && yy + h > belt.y0 + 0.01) return;
     if (out.some((c) => Math.abs(c.y - yy) < 0.02)) return;
     let top = yy + h;
@@ -1500,10 +1493,13 @@ export function plateHeights(w, h, yWant = null) {
     out.push({ y: yy, top });
   };
   if (yWant !== null) add(yWant);
+  if (own) add(PAVE + own);
   add(w.plateY);
   if (belt) add(belt.y0 - h - 0.02);
   if (belt && belt.y1 > 2.9 && belt.y1 < 4.9) add(belt.y1);
   else if (w.groundTop > 2.9 && w.groundTop < 4.7) add(w.groundTop + 0.05);
+  // (over the shelf of a front door)
+  if (own) for (const g of w.ground) if (g.type === 'door') add(g.y1 + 0.52);
   return out.concat(late);
 }
 
@@ -1542,6 +1538,7 @@ export function groundPierFor(w, half, h, u) {
 /** Horizontal clearance between two kinds of things on a wall (street.md 3.5, 4.1, 5.1). */
 function gapOf(a, b) {
   if ((a === 'sign' && b === 'plaque') || (a === 'plaque' && b === 'sign')) return 2;
+  if (b === 'hood' || b === 'pipe') return 0.04;
   if (a === 'plate' || b === 'plate') return 0.3;
   if (b === 'ris') return 0.1;
   if (b === 'pil') return 0.05;

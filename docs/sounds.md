@@ -97,7 +97,7 @@ keeps a take out of the pack. In the crowd loops the recogniser found no sentenc
   comes from the head of its person. One to three talks at a time, by how many people there are, with pauses between them. A talk ends when its
   people are gone or 30 m away. In noise people speak up, by at most 9 dB.
 - Guides speak to their group, on foot and on the canal and Neva boats; barkers call at the piers and bridges, with a
-  megaphone when the figure holds one up; tour buses are advertised at the places in `src/audio/places.js` (`touts`).
+  megaphone when the figure holds one up; tour buses are advertised at the places in `src/cities/spb/sounds.js` (`touts`).
 - In a tram, trolleybus or bus a loudspeaker names the stop, warns of the doors and names the next stop; from outside one hears it
   through the open doors. Names of stops without a recording are left out.
 - `murmur.js` cross-fades the crowd beds by the number of people within 20 m, adds laughs, coughs and shouts from people who are

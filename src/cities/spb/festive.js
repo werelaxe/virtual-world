@@ -31,6 +31,7 @@ export default {
 
   /** Cables across Nevsky, wall to wall [E which]: e, n of both ends. Height of the anchors 12.4 m. */
   spans: {
+    figure: 'palms',
     y: 12.4,
     sag: 0.9,
     list: [

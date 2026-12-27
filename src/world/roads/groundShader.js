@@ -28,6 +28,7 @@ import { extendMaterial, worldPosExt } from '../../core/shader.js';
 import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 import { hexToRgb, PAVING_COLORS, ROAD_COLORS } from '../palette.js';
 import { MAT } from './surfaces.js';
+import { reliefMode } from '../relief.js';
 
 /** How the wear of the paving is drawn, one uniform for all ground materials: 0 none, 1 simple, 2 full (`roads.wear`). */
 export const GROUND_WEAR = { value: 2 };
@@ -590,5 +591,5 @@ export function createGroundMaterial(name, opts) {
   m.name = name;
   extendMaterial(m, worldPosExt);
   extendMaterial(m, groundExtension(opts));
-  return m;
+  return reliefMode(m, 'normal'); // on a hill the slope of the ground (nothing in a flat city)
 }

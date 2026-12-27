@@ -77,6 +77,7 @@ import { createConnection } from '../nav/graph.js';
 import { LIGHT, WALK, MOVER, DE, EDGE, NODE } from '../nav/const.js';
 import { Rng, seedFrom } from '../../core/rng.js';
 import { BODY, pickMovingVehicle, pickUrgentVehicle, rearAxleZ } from '../vehicles/catalog.js';
+import { theCity } from '../../cities/index.js';
 import { laneDensity, laneFlow, densityKind, densityShare, streetTier, carFactor, weatherFactor } from './clock.js';
 import { Roles, ROLE } from './roles.js';
 import { OnRoad } from './onroad.js';
@@ -1403,7 +1404,7 @@ export class TrafficSim {
       dayOfYear: this.dayOfYear,
       wetness: this.wetness,
       tier: streetTier(g, de >> 1),
-      nevsky: g.nameOf(de >> 1) === 'Невский проспект',
+      nevsky: theCity().streets.isMain(g.nameOf(de >> 1)),
     });
     // the one on a call comes in on a main street, from out of sight
     const call = this._urgentDue && !initial && forceDe < 0 && streetTier(g, de >> 1) <= 'B';
@@ -1635,7 +1636,7 @@ export class TrafficSim {
       const sTop = g.stopS(de) - this._setback(de) - 0.3;
       const sMin = g.laneStart(de) + 0.5;
       const tier = streetTier(g, de >> 1);
-      const nevsky = g.nameOf(de >> 1) === 'Невский проспект';
+      const nevsky = theCity().streets.isMain(g.nameOf(de >> 1));
       for (let lane = 0; lane < lanes; lane++) {
         let n = Math.floor(share + r.next());
         if (n <= 0) continue;

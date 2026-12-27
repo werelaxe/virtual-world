@@ -7,6 +7,7 @@
  */
 import { classifyTile } from '../../world/vegetation/classify.js';
 import { buildTreeGeometry } from '../../world/vegetation/treegeom.js';
+import { theCity } from '../../cities/index.js';
 
 const city = { tileSize: 250, curbHeight: 0.15, rules: null, parade: [], synth: 1 };
 const decoder = new TextDecoder();
@@ -47,5 +48,5 @@ export function tile(args) {
  * @param {{family: number, lod: number, seed?: number}} args
  */
 export function geometry(args) {
-  return buildTreeGeometry(args.family, args.lod, args.seed || 1);
+  return buildTreeGeometry(args.family, args.lod, args.seed || 1, !!(theCity().gardens && theCity().gardens.denseConifers));
 }

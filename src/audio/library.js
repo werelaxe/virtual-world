@@ -90,17 +90,34 @@ function phrases(count, start, t0 = 0) {
   return { notes, end: t };
 }
 
+/**
+ * A clock with bells of its own (`tune` of `sounds.chimes`, src/cities/<id>/sounds.js): one run down them for every quarter.
+ * @param {{bells: number[], runs: number[][], note: number, rest: number}} tune
+ */
+function runs(tune, count) {
+  const notes = [];
+  let t = 0;
+  for (let p = 0; p < count; p++) {
+    const run = tune.runs[p % tune.runs.length];
+    run.forEach((b, k) => notes.push([t + k * tune.note, 'bell.chime', tune.bells[b], k === run.length - 1 ? 1 : 0.8]));
+    t += run.length * tune.note + tune.rest;
+  }
+  return { notes, end: t };
+}
+
 /** The quarter chime: `count` 1, 2 or 3 phrases (4 is the full hour without the count). */
 export function scoreQuarter(o) {
   const count = Math.max(1, Math.min(4, Math.round(o.count ?? 1)));
+  if (o.tune) return runs(o.tune, count).notes;
   return phrases(count, [0, 1, 3, 1][count - 1]).notes;
 }
 
 /** The hour: four phrases, then the hour counted on a deeper bell, one stroke every 2.2 s. */
 export function scoreHour(o) {
   const hours = Math.max(1, Math.min(12, Math.round(o.hours ?? 12)));
-  const { notes, end } = phrases(4, 1);
-  for (let h = 0; h < hours; h++) notes.push([end + 1.2 + h * 2.2, 'bell.hour', B.BELL_BASE.hour, 1]);
+  const { notes, end } = o.tune ? runs(o.tune, 4) : phrases(4, 1);
+  const { hour, stroke } = o.tune || { hour: B.BELL_BASE.hour, stroke: 2.2 };
+  for (let h = 0; h < hours; h++) notes.push([end + 1.2 + h * stroke, 'bell.hour', hour, 1]);
   return notes;
 }
 
@@ -234,7 +251,7 @@ export const LIBRARY = {
   'bell.small': { kind: 'buffer', group: 'bells', recipe: B.bellSmall, sr: SR, variants: 3, level: 72, ref: 100, far: true, maxDistance: 1500, baseFreq: B.BELL_BASE.small, desc: 'one stroke of a small bell' },
   'bell.chime': { kind: 'buffer', group: 'bells', recipe: B.bellChime, sr: LOW, variants: 2, level: 78, ref: 100, far: true, maxDistance: 1800, baseFreq: B.BELL_BASE.chime, desc: 'a carillon bell (quarter chimes)' },
   'bell.hour': { kind: 'buffer', group: 'bells', recipe: B.bellHour, sr: 16000, variants: 1, level: 82, ref: 100, far: true, maxDistance: 2200, baseFreq: B.BELL_BASE.hour, desc: 'the bell that counts the hours' },
-  'chime.quarter': { kind: 'sequence', group: 'bells', score: scoreQuarter, level: 78, ref: 100, far: true, maxDistance: 1800, desc: 'Peter and Paul quarter chime, count 1-3' },
+  'chime.quarter': { kind: 'sequence', group: 'bells', score: scoreQuarter, level: 78, ref: 100, far: true, maxDistance: 1800, desc: 'quarter chime of a tower clock (Peter and Paul, or its `tune`), count 1-3' },
   'chime.hour': { kind: 'sequence', group: 'bells', score: scoreHour, level: 80, ref: 100, far: true, maxDistance: 2200, desc: 'four phrases and the hour count, hours 1-12' },
   carillon: { kind: 'sequence', group: 'bells', score: scoreCarillon, level: 78, ref: 100, far: true, maxDistance: 1800, desc: 'carillon, notes [[t, Hz]]' },
   'bells.blagovest': { kind: 'sequence', group: 'bells', score: scoreBlagovest, level: 85, ref: 100, far: true, maxDistance: 2500, desc: 'call to service: the big bell, duration s' },

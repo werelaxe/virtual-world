@@ -164,6 +164,9 @@ export function nevskySpan(S, W, sag = 0.6) {
   return balls;
 }
 
+/** The figures a city can hang on its cables (`spans.figure` in src/cities/<id>/festive.js). */
+export const SPANS = Object.freeze({ palms: nevskySpan });
+
 /** A five-pointed star about the frame's origin in the x-y plane, `r` metres to a point; `depth` gives it two faces. */
 export function star(S, r, style = LIGHT.ROPE, color = HUE.white, depth = 0, inner = 0.42) {
   const ring = (z) => {

@@ -12,6 +12,7 @@ import { fetchVwz } from '../../core/vwz.js';
 import { buildFarGroup } from '../../world/far/build.js';
 import { outerMap, edgeRuns } from '../../world/far/outer.js';
 import { remapOverview, packOverview, buildGroundMesh, averageLand } from '../../world/far/ground.js';
+import { fieldOfPatch } from '../../world/relief/field.js';
 
 /** url -> promise of the decoded far file */
 const farFiles = new Map();
@@ -138,7 +139,7 @@ export async function group(args) {
 /**
  * The far ground over the data.
  * @param {{url: string, rect: {minE: number, minN: number, maxE: number, maxN: number}, tileSize: number,
- *   tolerance?: number}} args
+ *   tolerance?: number, relief?: import('../../world/relief/field.js').ReliefPatch|null}} args `relief`: the hills under `rect`
  * @returns {Promise<{color: Uint8Array, cut: Uint8Array, width: number, height: number, lampWidth: number,
  *   lampHeight: number, mesh: Object, skirts: number, avgLand: number[]}>}
  */
@@ -149,7 +150,7 @@ export async function ground(args) {
   const alpha = new Uint8Array(W * H);
   for (let k = 0; k < alpha.length; k++) alpha[k] = pic.data[k * 4 + 3];
   const lamp = remapOverview(pic.data, W, H);
-  const g = buildGroundMesh({ rect: args.rect, alpha, width: W, height: H, tileSize: args.tileSize, tolerance: args.tolerance });
+  const g = buildGroundMesh({ rect: args.rect, alpha, width: W, height: H, tileSize: args.tileSize, tolerance: args.tolerance, relief: fieldOfPatch(args.relief) });
   const packed = packOverview(pic.data, W, H, lamp);
   return {
     color: packed.color,

@@ -187,6 +187,18 @@ One plane becomes a sheet per tile, made from the water polygons grown by 0.5 m 
 - Sight rays (`traffic/occlusion.js`) ignore hills: they only draw a little too much.
 - Tunnels and underpasses do not dip.
 
+### 4.11 As built (wave 1), where it differs from the text above
+
+- The two uniforms are `uRelief` (texture) and one `vec4 uReliefK` = (ref, 150, unit, 2.6). `ref` is H under the camera in the picture and 150 while shadow maps are drawn, so no `VW_RELIEF_SHADOW_PASS` is needed. `unit` = 0 switches the hills off for a picture: only the scene of the world is drawn with them; tree impostors, the sky cube, wakes and full-screen passes use the same materials in scenes of their own and stay flat (`relief.scenes`).
+- Two pieces of **fragment** code rebuild a world point from the view position and need its height over the ground: the sky seen past the houses (`render/sky/patches.js`) and the lamps (`world/lamps/light.js`). A varying `vVwReliefLift` carries what was added and `REBUILT` in `world/relief/shader.js` rewrites the two lines; a test fails when one of them changes in its file. The varying takes one of the free slots of every lit program.
+- `tile.h` holds 35 x 35 posts, 6.6 KB of base64.
+- A hand-written `ShaderMaterial` (class E below) includes `<vw_relief>` and adds `vwLift(world.xz)`; the uniforms come by themselves. Until it does so it is drawn at the height of the camera's ground.
+- `?relief=1` hills on, `?relief=0` off, `?relief=test` hills and the self-test panel. At every start with hills the card reckons 8 192 heights before a shader is patched; when it is wrong the city stays flat and says so.
+- The bake writes `manifest.relief` as soon as `relief.vwz` lies in `public/data/<city>/` (`tools/vw/manifest.py`); `"relief": {"on": true}` in `city.json` switches the hills on for everybody. `tools/relief.py all` was run once from the raw data: 200 s, the same heights as the delivered file at every post.
+- Checked (software renderer only, no real graphics card yet): Petersburg on Nevsky and in a lane has the same picture, draw calls and triangles with and without this code, and no shader source of its own. Culling: 120 views with a 9 degree lens from five places in the centre lose nothing, while culling put 60 m off on purpose loses something in 17. three's own culling loses nothing there either: the centre is too gentle, so that the correction is needed is shown only by the unit test. Shadows: 200 m up Vasilyevsky Spusk (4.9 m of climb) in the sun, old maps against fresh ones differ in one pixel of 129 600. Look at both again on the slope of Vorobyovy Gory when it is baked (wave 3).
+- Ground (1F): `cutPolygon(rings, step)` of `geom/clip.js` cuts a polygon before it is triangulated; `cut()` of `relief/field.js` finishes kerb faces, walls, decks, paint and banks. Neighbours get the same points on a common edge. The bed of the river lies at `waterY - 1.4`, river walls of `geom/terrain.js` go down to it, its `water` mesh lies at `waterY` in the default mode (not at -2.6 in the water mode). `embankments/build.js` is only cut: its feet are still at `waterLevel - 1.4` (2C); `simplifyLine(pts, tol, STEP)` gives every bank a vertex at each crossing, so a foot height per vertex is exact.
+- Far ground (1F): no skirts between tiles. Two tiles take the same posts of their common border, so a tile of 2 triangles beside one of 50 stays closed. Tolerance 2 m inside, 0.7 m in tiles with a shore, 0.5 m along borders, where a tile of the tile system may lie beside it (`HILL_TOLERANCE` in `far/ground.js`).
+
 ## 5. Every consumer of a height
 
 Counted by search over `src/` (appendix: each file and line). What each class needs:

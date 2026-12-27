@@ -6,6 +6,8 @@ import re
 
 from PIL import ImageColor
 
+from .geo import unit_hash
+
 _HEX3 = re.compile(r"^#?([0-9a-f])([0-9a-f])([0-9a-f])$")
 _HEX6 = re.compile(r"^#?([0-9a-f]{6})$")
 _RGB = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$")
@@ -165,6 +167,75 @@ def is_gilt(c: str) -> bool:
     return 36.0 <= h * 360.0 <= 62.0 and s > 0.55 and v > 0.7
 
 
+def _word(v) -> str:
+    """A colour value as the tables spell it: lower case, the first of a list, no spaces, "_" or "-"."""
+    return str(v).strip().lower().split(";")[0].strip().replace(" ", "").replace("_", "").replace("-", "")
+
+
+class CityPaint:
+    """The paint tables of a city: `paint` of city.json (docs/data-format.md, "City paints"). All keys are optional:
+
+        "paint": { "walls": {"yellow": "#e6c479", "#ec8859": "#a85c49"},   // word or hex of the map -> colour
+                   "wallsBrick": {"red": "#9b4a38"},                       // the same on a building of brick
+                   "roofs": {"green": "#5e7f6b"},
+                   "wallSatMax": 0.35,         // walls whose colour is not in the table: HSV saturation at most
+                   "roofGreen": [0.26, 0.5],   // green roofs not in the table: saturation and value at most
+                   "roofShares": {"pitched": {"#b3b8ba": 0.42, ...}, "flat": {...}} }   // roofs without a colour
+
+    A city without the key gets the paints of Petersburg (`PAINTS`) and its roofs as they are tagged."""
+
+    def __init__(self, cfg: dict | None = None):
+        cfg = cfg or {}
+        self.walls, self.brick, self.roofs = (
+            {_word(k): normalize_color(v) for k, v in (cfg.get(t) or {}).items()} for t in ("walls", "wallsBrick", "roofs"))
+        self.wall_sat_max = float(cfg["wallSatMax"]) if cfg.get("wallSatMax") is not None else None
+        self.roof_shares = {k: [(normalize_color(c), float(w)) for c, w in t.items()]
+                            for k, t in (cfg.get("roofShares") or {}).items()}
+        green = cfg.get("roofGreen")
+        self.roof_green = (float(green[0]), float(green[1])) if green else None
+        bad = [k for t in (self.walls, self.brick, self.roofs) for k, v in t.items() if v is None]
+        bad += [k for k, t in self.roof_shares.items() for c, _ in t if c is None]
+        if bad:
+            raise ValueError(f"city.json paint: not a colour: {', '.join(bad)}")
+
+    def wall(self, v, gilt_ok: bool = False, brick: bool = False) -> str | None:
+        if v is None:
+            return None
+        c = (self.brick.get(_word(v)) if brick else None) or self.walls.get(_word(v))
+        if c:
+            return c                            # `gold` in a city's table is a paint, on parts too: gilding is a roof colour
+        c = wall_paint(v, gilt_ok)
+        if c is None or self.wall_sat_max is None or (gilt_ok and is_gilt(c)) or _word(v) in _WALL_NAMES:
+            return c
+        h, s, val = _hsv(c)
+        return c if s <= self.wall_sat_max else _hex(h, self.wall_sat_max, val)
+
+    def guess_roof(self, oid: int, flat: bool) -> str | None:
+        """The roof of a building whose map entry has no colour, by the shares of the city: always the same for one id."""
+        table = self.roof_shares.get("flat" if flat else "pitched")
+        if not table:
+            return None
+        u = unit_hash("roof", oid) * sum(w for _, w in table)
+        for c, w in table:
+            u -= w
+            if u < 0:
+                break
+        h, s, val = _hsv(c)
+        return _hex(h, s, min(1.0, val * (0.94 + 0.12 * unit_hash("roofv", oid))))      # no two sheets weather alike
+
+    def roof(self, v) -> str | None:
+        if v is None:
+            return None
+        c = self.roofs.get(_word(v)) or normalize_color(v)
+        if c is None or self.roof_green is None or c in self.roofs.values():
+            return c
+        h, s, val = _hsv(c)
+        s_max, v_max = self.roof_green
+        if 70.0 <= h * 360.0 <= 170.0 and (s > s_max or (val > v_max and s > 0.12)):
+            return _hex(max(h, 140.0 / 360.0), min(s, s_max), min(val, v_max))      # towards the sheet green, off the lawn
+        return c
+
+
 def wall_paint(v, gilt_ok: bool = False) -> str | None:
     """An OSM wall colour as a facade paint: "#rrggbb", or None when the value is not a colour.
 
@@ -174,7 +245,7 @@ def wall_paint(v, gilt_ok: bool = False) -> str | None:
     """
     if v is None:
         return None
-    key = str(v).strip().lower().split(";")[0].strip().replace(" ", "").replace("_", "").replace("-", "")
+    key = _word(v)
     pid = _WALL_NAMES.get(key)
     c = normalize_color(v)
     if gilt_ok and c is not None and (key in _GILT_NAMES or (pid is None and is_gilt(c))):

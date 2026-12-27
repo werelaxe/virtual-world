@@ -1076,10 +1076,10 @@ export function planTile(tile, cityStyle) {
   for (const w of tile.ways || []) {
     const cls = w && WAY_CLASS[w.k];
     if (!cls || !Array.isArray(w.pl) || w.tn) continue;
-    // fronts on the parade streets and the Neva embankments are floodlit at night (life.md 10.2): 1, 2 on the Neva
+    // fronts on the parade streets and the great embankments are floodlit at night (life.md 10.2)
     const e = (tile.i || 0) * (tile.size || 250) + w.pl[0] / 100;
-    const flood = w.n ? floodKind(w.n, e) : 0;
-    ways.push({ cls, quay: /набережн/i.test(w.n || ''), flood, tierA: !!w.n && isTierA(w.n, e), pl: w.pl.map((c) => c / 100) });
+    const n = (tile.j || 0) * (tile.size || 250) + w.pl[1] / 100;
+    ways.push({ cls, quay: /набережн/i.test(w.n || ''), flood: floodKind(w.n, e, n, w.k), tierA: isTierA(w.n, e, n, w.k), pl: w.pl.map((c) => c / 100) });
   }
   const onSegment = (vp, x, y, tol, kinds) => {
     let best = null;

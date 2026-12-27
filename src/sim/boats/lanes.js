@@ -3,7 +3,7 @@
  * DOM-free.
  *
  * ```js
- * const input = fairwayInput(net, PLACES.spb, toWorld);       // centre lines, landings, ships, tiles wanted
+ * const input = fairwayInput(net, places, toWorld);       // centre lines, landings, ships, tiles wanted
  * const plan = await ctx.workers.call('boats.fairway', ...);  // fairway.js Fairway.plan(input)
  * const lanes = makeLanes(plan, input);                       // Lane[] by id
  * lanes.classic.at(s, d, out);                                // point and heading, d metres right of the lane
@@ -18,7 +18,7 @@ const TILE_REACH = 75;
 /**
  * Everything the survey needs, as plain arrays (it is sent to a worker).
  * @param {import('./network.js').WaterNet} net
- * @param {Object} places PLACES[cityId] @param {(lat: number, lon: number) => {x: number, z: number}} toWorld
+ * @param {Object} places where boats go in this city (`boats` of the city module) @param {(lat: number, lon: number) => {x: number, z: number}} toWorld
  * @param {{tileSize?: number}} [o]
  * @returns {{routes: Object[], landings: Object[], moored: Object[], flotilla: Object|null, tiles: number[][],
  *   failed: string[]}}
@@ -293,7 +293,7 @@ export function linkLane(a, b, bend = 0.42) {
 /**
  * The lanes of a plan with their definitions.
  * @param {Object} plan Fairway.plan result @param {Object} input what it was made from
- * @param {Object} places PLACES[cityId]
+ * @param {Object} places where boats go in this city (`boats` of the city module)
  * @returns {Object<string, {id: string, label: string, lane: Lane, types: string[], weights: number[], weight: number,
  *   night: boolean, def: Object}>}
  */

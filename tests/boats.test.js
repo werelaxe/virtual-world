@@ -24,7 +24,8 @@ import {
   steadyWind,
   weatherFactor,
 } from '../src/sim/boats/schedule.js';
-import { DRAW_TIMES, drawOpening } from '../src/world/bridges/schedule.js';
+import { drawOpening } from '../src/world/bridges/schedule.js';
+import { DRAW_TIMES } from '../src/cities/spb/bridges.js';
 import { WaterNet } from '../src/sim/boats/network.js';
 import { TYPE_LIST, TYPES, waterClass, WATER } from '../src/sim/boats/types.js';
 import { buildModel, CODE, CREW, LEVELS, PERSON_FROM } from '../src/sim/boats/models.js';
@@ -35,7 +36,7 @@ import { dubins } from '../src/sim/boats/links.js';
 import { fairway } from '../src/sim/boats/worker.js';
 import { pontoonSolids, onPontoon, PONTOON_DECK } from '../src/sim/boats/deck.js';
 import { Guide, News, sightLine } from '../src/sim/boats/guide.js';
-import { PLACES } from '../src/sim/boats/places.js';
+import PLACES from '../src/cities/spb/boats.js';
 import { BoatSim, MODE, waterwayPoints } from '../src/sim/boats/sim.js';
 
 const JULY = dayOfYear(7, 10);
@@ -126,7 +127,7 @@ describe('the other services and the guests of the river (life.md 8.1, 8.2, 8.5)
   });
 
   it('brings the grey ships for the last week before Navy Day, the last Sunday of July', () => {
-    const navy = PLACES.spb.moored.filter((m) => m.days);
+    const navy = PLACES.moored.filter((m) => m.days);
     expect(navy.length).toBeGreaterThanOrEqual(5);
     expect(new Set(navy.map((m) => m.type))).toEqual(new Set(['corvette', 'sweeper', 'submarine']));
     for (const m of navy) expect(m.days).toBe(NAVY_DAYS);
@@ -411,7 +412,7 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
     };
     const T = manifest.tileSize ?? 250;
     const C = manifest.chunkTiles ?? 4;
-    const input = fairwayInput(net, PLACES.spb, toWorld, { tileSize: T });
+    const input = fairwayInput(net, PLACES, toWorld, { tileSize: T });
     expect(input.failed).toEqual([]);
     const urls = {};
     for (const [i, j] of input.tiles) {
@@ -419,11 +420,11 @@ describe.skipIf(!have)('boats on the real water of Saint Petersburg', () => {
       if (existsSync(`${DIR}chunks/${k}.vwz`)) urls[k] = `file:${DIR}chunks/${k}.vwz`;
     }
     vi.stubGlobal('fetch', async (u) => new Response(readFileSync(String(u).slice(5))));
-    const res = await fairway({ input, places: PLACES.spb, urls, chunkTiles: C, tileSize: T });
+    const res = await fairway({ input, places: PLACES, urls, chunkTiles: C, tileSize: T });
     vi.unstubAllGlobals();
     expect(res.failed).toEqual([]);
     ({ plan, links } = res);
-    lanes = makeLanes(plan, input, PLACES.spb);
+    lanes = makeLanes(plan, input, PLACES);
   }, 300000);
   afterAll(() => vi.unstubAllGlobals());
 

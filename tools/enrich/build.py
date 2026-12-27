@@ -589,6 +589,9 @@ class Estimator:
 
 def main(city_dir: str):
     city = City(city_dir)
+    if city.local.get('gkhPlaceholderYears'):        # the fillers of another register region (tools/enrich/cities/<id>.json)
+        GKH_PLACEHOLDER_YEARS.clear()
+        GKH_PLACEHOLDER_YEARS.update(city.local['gkhPlaceholderYears'])
     osm = load_json(city.path('osm_buildings.json'))
     if not osm:
         log('run osm_extract.py first')

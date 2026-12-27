@@ -3,6 +3,7 @@
  * lights, poles, the people at its doors) and `drawVehicle`, which writes it into the section and part
  * batches (render.js). Used by the service simulation (sim.js) and the inspection line-up (transit.js).
  */
+import { theCity } from "../../cities/index.js";
 import {
   MODELS,
   PART,
@@ -62,7 +63,7 @@ export class TransitVehicle {
     this.c1 = hexToLinear(lv.c1, new Float32Array(3));
     this.c2 = hexToLinear(lv.c2, new Float32Array(3));
     this.seed = rnd();
-    this.whiteLed = rnd() < (this.def.retro ? 0 : 0.45);
+    this.whiteLed = rnd() < (this.def.retro ? 0 : theCity().transit.whiteBoards);
     /** people aboard, 0..1 */
     this.load = 0.4;
     /** door opening 0..1 */
@@ -93,7 +94,7 @@ export class TransitVehicle {
 
   /** Route lamps of a tram route number. */
   setRouteLamps(ref) {
-    if (this.def.mode !== "tram") {
+    if (this.def.mode !== "tram" || !theCity().transit.routeLamps) {
       this.lamps = 0;
       return;
     }

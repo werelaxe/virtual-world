@@ -10,35 +10,35 @@
  * day and evening headways come out as in the table), and stretched where many routes share a street, so that
  * the combined flow of a corridor stays at the observed 40-55 vehicles an hour each way (Nevsky) and a tram
  * every 4-6 minutes (Sadovaya).
+ *
+ * The hours of service, the headways and the flow a corridor bears are the city's (`transit` of the city module:
+ * `service`, `headway(route)`, `cap`; Petersburg: src/cities/spb/transit.js).
  */
+import { theCity } from '../../cities/index.js';
 import { hashFloat } from '../../core/rng.js';
-
-/** Share of the fleet in service by hour 0..23 (life.md §2.3); no service from 01:30 to 05:00. */
-export const SERVICE_BY_HOUR = Object.freeze([0.3, 0.05, 0, 0, 0, 0.15, 0.6, 0.9, 1, 1, 0.85, 0.8, 0.8, 0.8, 0.8, 0.85, 0.95, 1, 1, 0.95, 0.8, 0.65, 0.5, 0.4]);
 
 /** Below this share nothing runs. */
 export const SERVICE_MIN = 0.1;
 
-/** Peak headway range of one route, minutes (life.md §4.5). */
-export const PEAK_HEADWAY = Object.freeze({ bus: [6, 10], trolleybus: [5, 8], tram: [6, 10] });
-
 /** Average speed with stops, m/s (life.md §4.5: 12-16, 11-15, 10-14 km/h in the centre). */
 export const AVG_SPEED = Object.freeze({ bus: 14 / 3.6, trolleybus: 13 / 3.6, tram: 12 / 3.6 });
 
-/** Largest combined flow of a corridor, vehicles an hour each way at the peak. */
-export const CORRIDOR_CAP = Object.freeze({ road: 50, tram: 14 });
-
-/** Service share at a time of day (hours, wraps), interpolated between the hours. */
-export function serviceAt(hours) {
+/**
+ * Service share at a time of day (hours, wraps), interpolated between the hours.
+ * @param {number} hours @param {Object} [route] a night route of a city that has them keeps its own hours
+ */
+export function serviceAt(hours, route) {
+  const T = theCity().transit;
+  const table = route && T.isNight && T.isNight(route) ? T.nightService : T.service;
   const h = ((hours % 24) + 24) % 24;
   const i = Math.floor(h);
   const f = h - i;
-  return SERVICE_BY_HOUR[i] * (1 - f) + SERVICE_BY_HOUR[(i + 1) % 24] * f;
+  return table[i] * (1 - f) + table[(i + 1) % 24] * f;
 }
 
 /** Peak headway of a route, seconds: a stable draw from its mode's range. */
 export function peakHeadway(route) {
-  const r = PEAK_HEADWAY[route.type] || PEAK_HEADWAY.bus;
+  const r = theCity().transit.headway(route);
   const u = hashFloat('headway', route.id || route.index, route.ref || '');
   return (r[0] + (r[1] - r[0]) * u) * 60;
 }
@@ -81,10 +81,11 @@ export function corridorCrowding(transit) {
  * @param {number} [frequency] the frequency setting (1 = as in life)
  */
 export function headwayAt(route, hours, crowd, frequency = 1) {
-  const f = serviceAt(hours);
+  const f = serviceAt(hours, route);
   if (f < SERVICE_MIN || frequency <= 0) return Infinity;
   const peak = peakHeadway(route);
-  const cap = route.graph === 'tram' ? CORRIDOR_CAP.tram : CORRIDOR_CAP.road;
+  const caps = theCity().transit.cap;
+  const cap = route.graph === 'tram' ? caps.tram : caps.road;
   // the combined peak flow of the busiest corridor of the route may not pass the cap
   const minPeak = (3600 * Math.max(1, crowd)) / cap;
   return Math.max(peak, minPeak) / f / frequency;

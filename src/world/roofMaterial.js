@@ -34,6 +34,7 @@
 import { Color, Vector3, Vector4 } from 'three';
 import { extendMaterial } from '../core/shader.js';
 import { coverageMaterial, coverageUniform } from '../render/coverage.js';
+import { theCity } from '../cities/index.js';
 
 /** Id of the extension on the material. */
 export const ROOF_EXT_ID = 'vw-roof';
@@ -495,6 +496,15 @@ const FRAGMENT_IBL = /* glsl */ `
 if (roofOn) radiance *= roofEnv * 1.15;
 #endif`;
 
+/**
+ * In front of FRAGMENT_IBL where the city asks for it (`roofs.gildSky` of its module): wrinkled leaf mirrors half the city, not a
+ * pure blue sky, which turns the shaded side of a golden dome green (the landmark models do the same, landmark/glass.js).
+ */
+const gildIbl = (sky) => /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+if (roofOn && roofCode > 66.5 && roofCode < 67.5) radiance = mix(vec3(dot(radiance, vec3(0.3, 0.59, 0.11))), radiance, ${sky.toFixed(2)});
+#endif`;
+
 const FRAGMENT_OPAQUE = /* glsl */ `
 #ifndef USE_ENVMAP
 if (roofOn && roofEnv > 0.0) {
@@ -524,6 +534,7 @@ export function applyRoofMaterial(material, ctx) {
   const u = (ctx && ctx.env && ctx.env.uniforms) || {};
   const pick = (name, fallback) => u[name] || { value: fallback };
   const horizon = pick('uSkyHorizon', new Color(0.66, 0.78, 0.9));
+  const { gildSky = 1 } = theCity().roofs;
   return extendMaterial(coverageMaterial(material), {
     id: ROOF_EXT_ID,
     uniforms: {
@@ -549,7 +560,7 @@ export function applyRoofMaterial(material, ctx) {
       normal_fragment_maps: FRAGMENT_NORMAL,
       emissivemap_fragment: FRAGMENT_EMISSIVE,
       lights_physical_fragment: FRAGMENT_LIGHTS,
-      lights_fragment_maps: { after: FRAGMENT_IBL },
+      lights_fragment_maps: { after: gildSky < 1 ? gildIbl(gildSky) + FRAGMENT_IBL : FRAGMENT_IBL },
       opaque_fragment: { before: FRAGMENT_OPAQUE },
     },
   });

@@ -38,6 +38,8 @@ export const SYSTEMS = Object.freeze([
   { id: 'yards', path: './world/yards.js' },
   { id: 'signage', path: './world/signage.js' },
   { id: 'landmarks', path: './world/landmarks.js' },
+  // the stars and gilt flags of the towers, turned by the wind; empty in a city whose models name none
+  { id: 'vanes', path: './world/vanes.js' },
   { id: 'festive', path: './world/festive.js' },
   { id: 'player', path: './player/controller.js' },
   // the camera's flight at the start, over the controller's camera; after `player`, before whoever reads the camera
@@ -83,6 +85,7 @@ const loaders = import.meta.glob([
   './world/yards.js',
   './world/signage.js',
   './world/landmarks.js',
+  './world/vanes.js',
   './world/festive.js',
   './player/controller.js',
   './world/opening.js',

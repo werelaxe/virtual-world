@@ -19,7 +19,8 @@ import { ZONE, streetZone } from '../src/sim/people/demand.js';
 import { ROLE } from '../src/sim/people/roles.js';
 import { Riders } from '../src/sim/people/riders.js';
 import { FarDots } from '../src/sim/people/fardots.js';
-import { DRAW_SPANS, drawOpening } from '../src/world/bridges/schedule.js';
+import { drawOpening } from '../src/world/bridges/schedule.js';
+import { DRAW_SPANS } from '../src/cities/spb/bridges.js';
 
 const DATA = fileURLToPath(new URL('../public/data/spb/', import.meta.url));
 const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');

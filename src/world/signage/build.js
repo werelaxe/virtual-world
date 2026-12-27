@@ -28,6 +28,9 @@ export const COLORS = Object.freeze({
   flagRed: hex('#C8202E'),
   pharmacy: hex('#18A558'),
   metro: hex('#0A5DA8'),
+  metroRed: hex('#D8232A'),
+  cityBlue: hex('#2C66B8'),
+  cityBlueSide: hex('#16264F'),
   post: hex('#0055A6'),
   blockade: hex('#2D62B0'),
   blockadeText: hex('#F2F2EE'),
@@ -260,7 +263,7 @@ function numberPlateA(m, number) {
 /**
  * Size of a plate set before it is drawn, for the placement tests: `{w, h}` in metres, `h` from the frame origin
  * (the bottom edge) to the top.
- * @param {'A'|'B'|'C'|'D'|'E'|'F'} type
+ * @param {'A'|'B'|'C'|'D'|'E'|'F'|'MA'|'MB'} type
  * @param {import('./glyphs.js').AtlasMetrics} m
  * @param {Object} o the options the draw function will get
  * @returns {{w: number, h: number}}
@@ -284,6 +287,14 @@ export function plateSize(type, m, o) {
       return { w: 0.8, h: o.number ? 0.63 : 0.3 };
     case 'F':
       return { w: 0.6, h: 0.42 };
+    case 'MA': {
+      const d = discMA(o);
+      return { w: Math.max(bodyMA(m, o).W, o.number ? 2 * d.ra : 0), h: 0.37 + (o.number ? 2 * d.rb : 0) };
+    }
+    case 'MB': {
+      const b = barMB(m, o);
+      return { w: b.W + b.gap + b.Wn, h: 0.3 };
+    }
     default:
       return { w: 0.34, h: 0.24 };
   }
@@ -436,6 +447,116 @@ export function drawPlateC(bw, gw, m, f, o) {
   bw.frame(f).color(COLORS.rust).info(MAT.ENAMEL);
   const spots = o.spots || [];
   for (const [sa, sb, r] of spots) bw.disc(a0 + sa * (Wn + gap + Wd), sb * H, 0.0195, r, 6);
+  return H;
+}
+
+/** An oval or a circle of the number and its size: `{ra, rb}` (docs/style-msk/street.md 3, MA). */
+const discMA = (o) => (o.number.length > 3 || o.sub || o.street.name.length > 13 ? { ra: 0.275, rb: 0.19 } : { ra: 0.225, rb: 0.225 });
+
+/** Body width and the two lines of a plate MA: 0.36 + 0.06 a letter, never narrower than its words need. */
+function bodyMA(m, o) {
+  const W = Math.min(1.6, Math.max(0.6, 0.36 + 0.06 * o.street.name.length));
+  const l = fitLine(m, o.street.name, { face: FACE.serifBold, cap: 0.1, maxW: W - 0.13, minCap: 0.035, minSx: 0.72 });
+  const cap = l ? l.cap : 0.08;
+  const t = o.street.type ? fitLine(m, o.street.type, { face: FACE.serifBold, cap: Math.max(0.05, cap * 0.7), maxW: W * 0.72, minCap: 0.025, minSx: 0.75 }) : null;
+  return { W, l, t };
+}
+
+/** Outline of the street plate MA: a bar from 0.10 to 0.37 whose lower edge swings down into a belly in the middle. */
+export function bellyOutline(W, belly) {
+  const hw = W / 2;
+  const P = [[-hw, 0.1]];
+  if (belly > 0) {
+    const run = 0.08;
+    const h = Math.min(belly / 2, hw - run - 0.03);
+    for (let k = 0; k <= 5; k++) P.push([-h - run + (run * k) / 5, 0.05 + 0.05 * Math.cos((Math.PI * k) / 5)]);
+    for (let k = 0; k <= 5; k++) P.push([h + (run * k) / 5, 0.05 - 0.05 * Math.cos((Math.PI * k) / 5)]);
+  }
+  P.push([hw, 0.1], [hw, 0.37], [-hw, 0.37]);
+  return clean(P);
+}
+
+/**
+ * A flat blue box lit from inside (docs/style-msk/street.md 3): dark sides, the face, with `line` a white line 0.02 inside. `lit`:
+ * the light class of the face.
+ */
+function lightBox(bw, f, pts, depth, line, lit) {
+  bw.frame(f).color(COLORS.cityBlueSide).info(MAT.ENAMEL);
+  bw.prism(pts, 0.01, depth, { front: false });
+  bw.color(COLORS.cityBlue).info(MAT.ENAMEL, lit === LIT.NONE ? LIT.NONE : LIT.FACE);
+  bw.prism(pts, depth, depth, { sides: false });
+  if (line) {
+    bw.color(COLORS.plateText);
+    bw.band(inset(pts, 0.016), inset(pts, 0.024), depth + 0.0012);
+  }
+}
+
+/**
+ * Type MA: the "old Moscow" pair (docs/style-msk/street.md 3): the blue street plate with a belly for the kind of street, above
+ * it, touching, the disc with the number. White letters lit from inside at night (`dead`: the lamp is out). Frame origin: the
+ * bottom of the belly. Returns the height.
+ */
+export function drawPlateMA(bw, gw, m, f, o) {
+  const st = { col: COLORS.plateText, lit: o.dead ? LIT.NONE : LIT.NIGHT };
+  const depth = 0.1;
+  const cg = depth + 0.003;
+  const { W, l, t } = bodyMA(m, o);
+  lightBox(bw, f, bellyOutline(W, t ? Math.max(0.3, t.w + 0.06) : 0), depth, true, st.lit);
+  if (l) gw.line(f, l, centred(l, 0), 0.225 - l.cap / 2 + (t ? 0.015 : 0.01), cg, st);
+  if (t) gw.line(f, t, centred(t, 0), 0.04, cg, { ...st, bias: 4 });
+  if (!o.number) return 0.37;
+  const { ra, rb } = discMA(o);
+  const cb = 0.37 + rb;
+  lightBox(bw, f, ellipse(0, cb, ra, rb, 22), depth, true, st.lit);
+  const s = o.sub ? fitLine(m, o.sub, { face: FACE.sansBold, cap: 0.04, maxW: 0.17, minCap: 0.02, minSx: 0.8 }) : null;
+  const room = 2 * ra - 0.13 - (s ? s.w + 0.02 : 0);
+  const n = fitLine(m, o.number, { face: FACE.serifBold, cap: s ? 0.13 : 0.17, maxW: room, minCap: 0.05, minSx: 0.75 });
+  if (!n) return cb + rb;
+  const a0 = -(n.w + (s ? 0.02 + s.w : 0)) / 2;
+  gw.line(f, n, a0, cb - n.cap / 2, cg, st);
+  if (s) gw.line(f, s, a0 + n.w + 0.02, cb - n.cap / 2, cg, st);
+  return cb + rb;
+}
+
+/** Sizes and lines of a plate MB. */
+function barMB(m, o) {
+  const W = Math.min(1.7, 0.4 + 0.065 * o.street.name.length);
+  const l = fitLine(m, o.street.name, { face: FACE.sansBold, cap: 0.1, maxW: W - 0.1, minCap: 0.04, minSx: 0.8 });
+  const Wn = o.number ? Math.min(0.62, Math.max(0.3, 0.12 + 0.09 * o.number.length + (o.sub ? 0.13 : 0))) : 0;
+  return { W, l, Wn, gap: o.number ? 0.03 : 0 };
+}
+
+/**
+ * Type MB: the modern blue bar (docs/style-msk/street.md 3): the name in white sans-serif, the kind of street and the Latin line
+ * small under it; to the right a square with the number. Frame origin: bottom centre of the pair. Returns the height.
+ */
+export function drawPlateMB(bw, gw, m, f, o) {
+  const st = { col: COLORS.plateText, lit: o.dead ? LIT.NONE : LIT.NIGHT };
+  const H = 0.3;
+  const depth = 0.07;
+  const cg = depth + 0.003;
+  const { W, l, Wn, gap } = barMB(m, o);
+  const a0 = -(W + gap + Wn) / 2;
+  const at = (pts, a) => pts.map(([x, y]) => [x + a, y]);
+  lightBox(bw, f, at(roundRect(W, H, 0.012), a0 + W / 2), depth, false, st.lit);
+  const left = a0 + 0.05;
+  if (l) gw.line(f, l, left, 0.155, cg, st);
+  const small = { face: FACE.sansBold, maxW: W - 0.1, minCap: 0.02 };
+  const t = o.street.type ? fitLine(m, o.street.type.toLowerCase(), { ...small, cap: 0.045 }) : null;
+  if (t) gw.line(f, t, left, 0.09, cg, st);
+  const la = o.street.latin ? fitLine(m, o.street.latin, { ...small, face: FACE.sans, cap: 0.028, minCap: 0.014 }) : null;
+  if (la) gw.line(f, la, left, 0.035, cg, st);
+  if (o.number) {
+    const ac = a0 + W + gap + Wn / 2;
+    lightBox(bw, f, at(roundRect(Wn, H, 0.012), ac), depth, false, st.lit);
+    const s = o.sub ? fitLine(m, o.sub, { face: FACE.sansBold, cap: 0.035, maxW: 0.15, minCap: 0.018, minSx: 0.8 }) : null;
+    const n = fitLine(m, o.number, { face: FACE.sansBold, cap: 0.15, maxW: Wn - 0.07 - (s ? s.w + 0.015 : 0), minCap: 0.05, minSx: 0.8 });
+    if (n) {
+      const b0 = ac - (n.w + (s ? 0.015 + s.w : 0)) / 2;
+      gw.line(f, n, b0, H / 2 - n.cap / 2, cg, st);
+      if (s) gw.line(f, s, b0 + n.w + 0.015, H / 2 - n.cap / 2, cg, st);
+    }
+  }
   return H;
 }
 
@@ -902,6 +1023,20 @@ export function drawMetro(bw, gw, m, f, o) {
   const y = o.y;
   const ic = m.icons.metro;
   const st = { col: hex('#FFFFFF'), lit: LIT.ALWAYS };
+  if (o.look === 'letter') {
+    // Moscow (docs/style-msk/street.md 10.1): a red letter by itself, on a tall grey leg or on the wall
+    const red = { col: COLORS.metroRed, lit: LIT.ALWAYS, bias: 8 };
+    const sz = s / ic.adv;
+    if (o.pole) {
+      bw.frame(f).color(hex('#8E9296')).info(MAT.STEEL);
+      bw.tube([0, 0, 0], [0, y - s / 2 + 0.06, 0], 0.07, 8);
+    }
+    for (const ang of o.pole ? [0, Math.PI] : [0]) {
+      const ff = o.pole ? f.sub(0, 0, 0, ang) : f;
+      for (const c of o.pole ? [0.02, 0.045, 0.07] : [0.06, 0.1, 0.14]) gw.icon(ff, ic.cell, -s / 2, y - sz * 0.5, c, sz, red);
+    }
+    return;
+  }
   if (o.pole) {
     bw.frame(f).color(hex('#4A4D52')).info(MAT.STEEL);
     bw.tube([0, 0, 0], [0, y - s / 2, 0], 0.06, 8);
@@ -941,7 +1076,7 @@ export function drawStairPlate(bw, gw, m, f, o) {
   bw.prism(P, 0.005, 0.012, { front: false });
   bw.color(bg);
   bw.prism(P, 0.012, 0.012, { sides: false });
-  const a = layout(m, 'ПАРАДНАЯ', { face: FACE.sansBold, cap: 0.034 });
+  const a = layout(m, (o.word || 'Парадная').toUpperCase(), { face: FACE.sansBold, cap: 0.034 });
   const b = layout(m, `№ ${o.n}`, { face: FACE.sansBold, cap: 0.055 });
   gw.line(f, a, -a.w / 2, 0.125, 0.014, { col: fg });
   gw.line(f, b, -b.w / 2, 0.04, 0.014, { col: fg });

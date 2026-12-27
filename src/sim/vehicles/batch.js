@@ -45,6 +45,7 @@ import { extendMaterial } from '../../core/shader.js';
 import { BODY, MAT, LIVERY, TANDEM, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
 import { bodyInfo } from './build.js';
 import { hashFloat } from '../../core/rng.js';
+import { theCity } from '../../cities/index.js';
 
 /** Light bits of an instance (`add(..., lights)`). */
 export const LIGHTS = Object.freeze({
@@ -129,8 +130,11 @@ export function typeParams(bodies) {
   return { wheels, data, types: bodies.length };
 }
 
-/** Number-plate and livery-text atlas drawn on a canvas (life.md §3.2 plates, §3.3 texts). */
-export function makePlateAtlas(seed = 1) {
+/**
+ * Number-plate and livery-text atlas drawn on a canvas (life.md §3.2 plates, §3.3 texts).
+ * @param {number} [seed] @param {string[]} [regions] region codes, each as often as it stands in the list (`plates.regions` of the city)
+ */
+export function makePlateAtlas(seed = 1, regions = theCity().plates.regions) {
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = 512;
@@ -140,7 +144,6 @@ export function makePlateAtlas(seed = 1) {
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 512);
   const letters = 'АВЕКМНОРСТУХ';
-  const regions = ['78', '98', '178', '198', '47', '147', '78', '178'];
   for (let k = 0; k < 56; k++) {
     const x = (k % 4) * 128;
     const y = Math.floor(k / 4) * 28;

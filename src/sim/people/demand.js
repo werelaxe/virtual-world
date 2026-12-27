@@ -12,28 +12,33 @@
  * d.density(ZONE.N1)            // people per 100 m of one pavement right now
  * d.mix(ZONE.N1, out)           // shares of the kinds of people (life.md 6.1)
  * ```
+ *
+ * The names are the city's own (key `people` of its module, src/cities/index.js): which zone a named street belongs to, the rows
+ * of the table and the month factors where they differ from those below.
  */
+import { theCity } from '../../cities/index.js';
 import { KIND } from './look.js';
 
 /** Zones of the 6.2 table. */
 export const ZONE = Object.freeze({
   NONE: 0, // no one lingers: crossings, steps between levels
-  N1: 1, // Nevsky, Admiralty - Fontanka
-  N2: 2, // Nevsky, Fontanka - Vosstaniya
-  N3: 3, // Old Nevsky
+  N1: 1, // the show street, its busiest part
+  N2: 2, // the show street, the next part
+  N3: 3, // the show street, its quiet end
   A: 4, // other tier A streets
-  P: 5, // Malaya Sadovaya, Malaya Konyushennaya (per 100 m of the whole street)
-  GRIB: 6, // Griboyedov Canal, Nevsky -> the Saviour on the Blood (both banks together)
+  P: 5, // the pedestrian streets of tier A (per 100 m of the whole street)
+  GRIB: 6, // the walk from the show street to a great sight (both banks of a canal together)
   B: 7, // main streets
   C: 8, // ordinary streets
   NIGHT: 9, // nightlife streets (Fri, Sat; tier C otherwise)
   D: 10, // yards and lanes (per yard)
-  NEVA: 11, // Neva embankments, water side
+  NEVA: 11, // the great embankments, water side
   EMB: 12, // other embankments
   E: 13, // Soviet districts
   GARDEN: 14, // paths in gardens and parks
   SQUARE: 15, // paths and walks across squares
   PEDESTRIAN: 16, // other pedestrian streets
+  P2: 17, // pedestrian streets a city counts apart from those of P
 });
 
 /**
@@ -46,12 +51,12 @@ export function newYearCrowd(day, hour) {
   if (day <= 1 && h < 4) return h < 2 ? 3 : 2;
   return (day >= 354 || day <= 8) && h >= 15 && h < 23 ? 1.3 : 1;
 }
-const NEW_YEAR_ZONES = new Set([ZONE.N1, ZONE.P, ZONE.GRIB, ZONE.NEVA, ZONE.SQUARE, ZONE.PEDESTRIAN]);
+const NEW_YEAR_ZONES = new Set([ZONE.N1, ZONE.P, ZONE.P2, ZONE.GRIB, ZONE.NEVA, ZONE.SQUARE, ZONE.PEDESTRIAN]);
 
 /** Hour bands of the 6.2 table: 02-06, 06-08, 08-10, 10-13, 13-17, 17-20, 20-23, 23-02; values at the centres. */
 const BAND_CENTRES = [4, 7, 9, 11.5, 15, 18.5, 21.5, 24.5];
 
-/** life.md 6.2, people per 100 m of one pavement. */
+/** life.md 6.2, people per 100 m of one pavement (`people.table` of the city holds the rows that differ, by the key of `ZONE`). */
 const TABLE = {
   [ZONE.N1]: [3, 10, 40, 65, 90, 110, 80, 30],
   [ZONE.N2]: [2, 8, 35, 45, 55, 70, 50, 20],
@@ -71,7 +76,10 @@ const TABLE = {
   [ZONE.GARDEN]: [0.1, 0.6, 2, 5, 8, 9, 6, 0.6],
   [ZONE.SQUARE]: [0.5, 2, 6, 10, 14, 16, 12, 4],
   [ZONE.PEDESTRIAN]: [1, 2, 8, 20, 30, 35, 30, 10],
+  [ZONE.P2]: [1, 2, 8, 20, 30, 35, 30, 10],
 };
+
+const ZONE_KEY = Object.keys(ZONE);
 
 /**
  * Share of tourists in each zone at 15:00 in July (life.md 6.1: tourists, guided groups and half the
@@ -94,6 +102,7 @@ const TOURIST_SHARE = {
   [ZONE.GARDEN]: 0.5,
   [ZONE.SQUARE]: 0.6,
   [ZONE.PEDESTRIAN]: 0.4,
+  [ZONE.P2]: 0.4,
 };
 
 /** Zones where the White Nights floor of 0.10 applies (embankments and squares, life.md 2.3). */
@@ -128,7 +137,7 @@ export function hourly(table, hour) {
 
 /** The 6.2 table value of a zone at an hour, interpolated between the centres of the bands. */
 export function bandValue(zone, hour) {
-  const row = TABLE[zone];
+  const row = theCity().people.table[ZONE_KEY[zone]] || TABLE[zone];
   if (!row) return 0;
   let h = ((hour % 24) + 24) % 24;
   if (h < BAND_CENTRES[0]) h += 24;
@@ -144,9 +153,10 @@ export function bandValue(zone, hour) {
   return row[0];
 }
 
-/** Is the day within the White Nights (25 May - 17 July)? */
+/** Is the day within the White Nights of the city (it may have none)? */
 export function whiteNights(dayOfYear) {
-  return dayOfYear >= 145 && dayOfYear <= 198;
+  const nights = theCity().whiteNights;
+  return !!nights && dayOfYear >= nights[0] && dayOfYear <= nights[1];
 }
 
 /** life.md 2.1: deep winter 1 Dec - 15 Mar. */
@@ -236,10 +246,11 @@ export class Demand {
     this.month = month;
     if (c.weather) this.weather = c.weather;
     const w = this.weather;
-    let tm = MONTH_TOURISTS[month];
-    if (month === 0 && day <= 8) tm = 0.9;
-    if (month === 11 && day >= 25) tm = 0.7;
-    const rm = MONTH_RESIDENTS[month];
+    const own = theCity().people.months;
+    let tm = (own ? own.tourists : MONTH_TOURISTS)[month];
+    if (month === 0 && day <= 8) tm = Math.max(tm, 0.9);
+    if (month === 11 && day >= 25) tm = Math.max(tm, 0.7);
+    const rm = (own ? own.residents : MONTH_RESIDENTS)[month];
     this.figures = MONTH_FIGURES[month];
     this.sitting = w.sitting !== undefined ? w.sitting : 1;
     const resH = this.weekend ? hourly(RES_WE, c.hour) : hourly(RES_WD, c.hour);
@@ -255,7 +266,7 @@ export class Demand {
       let v = bandValue(z, c.hour);
       if (z === ZONE.NIGHT && !(this.weekday === 4 || this.weekday === 5)) {
         // nightlife streets are ordinary streets with busy evenings on other days
-        v = Math.max(bandValue(ZONE.C, c.hour), v * 0.35);
+        v = Math.max(bandValue(ZONE.C, c.hour), v * theCity().people.weeknight);
       }
       // the month: residents and tourists separately, relative to July
       let tShare = ts;
@@ -267,7 +278,7 @@ export class Demand {
       const tHJuly = touristHour(c.hour, 190, open);
       if (tHJuly > 0.02) tFactor *= Math.min(2, tH / tHJuly);
       let k = (1 - tShare) * rFactor * w.residents + tShare * tFactor * w.tourists;
-      if (open && whiteNights(c.dayOfYear) && (h >= 23 || h < 2)) k *= 2; // 6.2: x2 on the Neva in the White Nights
+      if (open && whiteNights(c.dayOfYear) && (h >= 23 || h < 2)) k *= 2; // 6.2: x2 on the embankments in the White Nights
       this.zone[z] = v * k * weekendK * (feast > 1 && NEW_YEAR_ZONES.has(z) ? feast : 1);
       const tNow = tShare * tFactor * w.tourists;
       this.tourists[z] = k > 0 ? tNow / k : 0;
@@ -304,7 +315,7 @@ export class Demand {
     out[KIND.CLEANER] = work * cleaner;
     out[KIND.COURIER] = work * courier;
     out[KIND.POLICE] = work * police;
-    out[KIND.CADET] = zone === ZONE.NEVA || zone === ZONE.EMB || zone === ZONE.A ? 0.4 : 0.05;
+    out[KIND.CADET] = !theCity().people.cadets ? 0 : zone === ZONE.NEVA || zone === ZONE.EMB || zone === ZONE.A ? 0.4 : 0.05;
     out[KIND.ELDERLY] = row[5] * (h >= 8 && h < 20 ? 1 : 0.25);
     out[KIND.PARENT] = row[6] * (day ? 1 : 0.08) * (this.month >= 4 && this.month <= 8 ? 1 : 0.6);
     let sum = 0;
@@ -343,6 +354,7 @@ const MIX_GROUP = {
   [ZONE.P]: 'centre',
   [ZONE.SQUARE]: 'centre',
   [ZONE.PEDESTRIAN]: 'centre',
+  [ZONE.P2]: 'centre',
   [ZONE.N2]: 'main',
   [ZONE.N3]: 'main',
   [ZONE.B]: 'main',
@@ -364,70 +376,18 @@ export const GROUP_MEAN = Object.freeze([1.4, 2.3, 2.4, 1.3, 2.3, 1, 1, 1, 2, 13
 
 /* ------------------------------------------------------------------------------------- zones of streets */
 
-/** Tier A names of street.md 2.1 (Nevsky is handled apart). */
-const TIER_A = new Set(
-  [
-    'Дворцовая площадь',
-    'Дворцовый проезд',
-    'Адмиралтейский проспект',
-    'Большая Морская улица',
-    'Малая Морская улица',
-    'Большая Конюшенная улица',
-    'Михайловская улица',
-    'Итальянская улица',
-    'площадь Искусств',
-    'Инженерная улица',
-    'Исаакиевская площадь',
-    'Сенатская площадь',
-    'площадь Островского',
-    'улица Зодчего Росси',
-    'Казанская площадь',
-    'Миллионная улица',
-    'Биржевая площадь',
-    'Соляной переулок',
-    'Конногвардейский бульвар',
-  ].map((s) => s.toLowerCase()),
-);
-const TIER_P = new Set(['малая садовая улица', 'малая конюшенная улица']);
-const NEVA_EMB = new Set(['дворцовая набережная', 'адмиралтейская набережная', 'английская набережная', 'университетская набережная']);
-const NIGHT_STREETS = new Set(['улица рубинштейна', 'улица некрасова', 'улица белинского', 'улица жуковского', 'улица ломоносова', 'думская улица']);
-
 /**
- * City-specific stretches by position (Saint Petersburg). World x of the Fontanka crossing (Anichkov Bridge)
- * and of Vosstaniya Square on Nevsky, and the reach of the Griboyedov Canal between Nevsky and the Saviour
- * on the Blood. Other cities: leave `stretches` empty and the names do the rest.
- */
-export const SPB_STRETCHES = Object.freeze({
-  nevskyFontankaX: 1534,
-  nevskyVosstaniyaX: 2492,
-  // the Griboyedov embankment between Nevsky (south end) and the Church of the Saviour (north end)
-  // (world z = -north: the church stands at z -120, Kazansky Bridge at z 410)
-  gribZ: [-175, 420],
-});
-
-/**
- * The zone of a street by its own attributes.
+ * The zone of a street by its own attributes: what the city says of its name (`people.zoneOf`), else its class.
  * @param {string} cls class (`primary`, `footway`, ...)
  * @param {string} name street name ('' when unnamed)
  * @param {number} lanes lanes both ways
  * @param {number} x world x of the edge's middle
  * @param {number} z world z
- * @param {Object} [stretches] SPB_STRETCHES or null
  */
-export function streetZone(cls, name, lanes, x, z, stretches = SPB_STRETCHES) {
-  const n = (name || '').toLowerCase();
-  if (n === 'невский проспект') {
-    if (!stretches) return ZONE.N1;
-    if (x < stretches.nevskyFontankaX) return ZONE.N1;
-    if (x < stretches.nevskyVosstaniyaX) return ZONE.N2;
-    return ZONE.N3;
-  }
-  if (TIER_P.has(n)) return ZONE.P;
-  if (TIER_A.has(n)) return ZONE.A;
-  if (NEVA_EMB.has(n)) return ZONE.NEVA;
-  if (n.includes('набережная канала грибоедова') && stretches && z >= stretches.gribZ[0] && z <= stretches.gribZ[1] && x < stretches.nevskyFontankaX) return ZONE.GRIB;
-  if (n.includes('набережная')) return ZONE.EMB;
-  if (NIGHT_STREETS.has(n)) return ZONE.NIGHT;
+export function streetZone(cls, name, lanes, x, z) {
+  const own = name ? theCity().people.zoneOf(name, cls, x, z) : '';
+  if (own) return ZONE[own];
+  if (name && name.toLowerCase().includes('набережная')) return ZONE.EMB;
   if (cls === 'pedestrian') return ZONE.PEDESTRIAN;
   if (cls === 'primary' || cls === 'secondary' || cls === 'trunk' || cls === 'primary_link' || cls === 'secondary_link' || cls === 'trunk_link' || lanes >= 4) return ZONE.B;
   if (cls === 'tertiary' || cls === 'residential' || cls === 'unclassified' || cls === 'road' || cls === 'tertiary_link') return ZONE.C;
@@ -436,12 +396,14 @@ export function streetZone(cls, name, lanes, x, z, stretches = SPB_STRETCHES) {
 }
 
 /**
- * Side factor of Nevsky (life.md 6.2): the north pavement is the sunny side, 1.3 x the table, the south 0.8 x.
+ * Side factor of the show street (life.md 6.2): one of its pavements is the sunny side (`people.sunny` of the city: the factors of
+ * the north and of the south one).
  * @param {number} zone @param {number} northSide 1 when the pavement lies north of the carriageway
  */
 export function sideFactor(zone, northSide) {
-  if (zone !== ZONE.N1 && zone !== ZONE.N2) return 1;
-  return northSide ? 1.3 : 0.8;
+  const { sunny } = theCity().people;
+  if (!sunny || (zone !== ZONE.N1 && zone !== ZONE.N2)) return 1;
+  return sunny[northSide ? 0 : 1];
 }
 
 /** Metro entrances (life.md 4.7, 6.2, 13 rule 3): a station doubles the foot traffic within about 150 m. */

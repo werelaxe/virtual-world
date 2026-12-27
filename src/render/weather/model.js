@@ -12,8 +12,9 @@
  *
  * No three.js, no DOM.
  */
-import { LOOKS, TEMP_MEAN, makeSample, monthOf, noise1 as hashNoise, sunshineOf, YEAR_HOURS } from './calendar.js';
+import { LOOKS, makeSample, monthOf, noise1 as hashNoise, sunshineOf, YEAR_HOURS } from './calendar.js';
 import { DEG2RAD } from '../../core/geo.js';
+import { theCity } from '../../cities/index.js';
 
 /** Modes: the calendar, hands off (the sky's own settings rule), or a pinned look of `LOOKS`. */
 export const MODES = Object.freeze(['auto', 'sky', ...Object.keys(LOOKS)]);
@@ -150,7 +151,7 @@ export function lookSample(look, t, out = makeSample()) {
   out.wetTarget = L.wet;
   out.wetMinutes = L.wetMin;
   out.sunshine = sunshineOf(out.cloud);
-  const season = TEMP_MEAN[monthOf(t)];
+  const season = theCity().climate.tempMean[monthOf(t)];
   out.temp = Math.min(L.tmax, Math.max(L.tmin, season));
   // Wet weather comes from the gulf; a clear day has a light northerly.
   out.windFrom = L.rain > 0 || L.snow > 0 || L.state === 'overcast' ? 255 : 320;

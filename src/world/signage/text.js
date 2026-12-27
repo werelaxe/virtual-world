@@ -7,6 +7,7 @@
  * glyph for a cap height of 8.5 cm; `glyph quad = [x − ox·em, x + (cellEm − ox)·em] × [base − oy·em, ...]` with
  * the metrics of `glyphs.js`. Every worker gets the metrics of the atlas built at start (`signage.setup`).
  */
+import { theCity } from '../../cities/index.js';
 import { CHARSET } from './glyphs.js';
 
 const CHAR_INDEX = new Map(Array.from(CHARSET, (c, i) => [c, i]));
@@ -166,6 +167,7 @@ export const STREET_TYPES = Object.freeze({
  * @property {string} street street name as in the data (`Невский проспект`)
  * @property {string} number house number as the plate writes it (`28`, `50Б`, `25/14`, `26-28`)
  * @property {string} [korpus] building number of a block (`к6` → `6`)
+ * @property {string} [stroenie] number of a building of the plot (`с1` → `1`), in a city that counts them (`signage.parts`)
  * @property {string} [litera] letter of the cadastral unit (`литА` → `А`)
  * @property {string} [extra] what else followed the number (`соор1`)
  * @property {number} n numeric part of the number (NaN when it does not start with a digit)
@@ -181,7 +183,10 @@ export function parseAddress(ad) {
   const cut = ad.lastIndexOf(',');
   if (cut <= 0) return null;
   const street = ad.slice(0, cut).trim();
-  const rest = ad.slice(cut + 1).trim();
+  let rest = ad.slice(cut + 1).trim();
+  // a city whose numbers name the parts of a house (`12с1`, `5к2`): `parts` sets them apart
+  const { parts } = theCity().signage;
+  if (parts) rest = parts(rest);
   if (!street || !rest) return null;
   const tokens = rest.split(/\s+/);
   const out = { street, number: '', n: NaN };
@@ -190,6 +195,7 @@ export function parseAddress(ad) {
     let m;
     if ((m = /^лит\.?([А-ЯЁA-Z]+)$/i.exec(t))) out.litera = m[1].toUpperCase();
     else if ((m = /^(?:к|корп\.?)(\d+[А-ЯЁа-яё]?)$/i.exec(t))) out.korpus = m[1];
+    else if (parts && (m = /^(?:с|стр\.?)(\d+(?:[-/]\d+)?[А-ЯЁа-яё]?)$/i.exec(t))) out.stroenie = m[1];
     else if (!out.number) out.number = t;
     else extra.push(t);
   }
@@ -394,12 +400,14 @@ export const INVENTED_TRADES = Object.freeze([
 export const SIGN_POI = /^(shop|craft|amenity:(cafe|restaurant|bar|pub|fast_food|bank|pharmacy|ice_cream|food_court|bureau_de_change|post_office|cinema|theatre|nightclub|dentist|doctors|clinic|veterinary|hookah_lounge)|tourism:(hotel|hostel|museum|gallery|guest_house)|office:(notary|travel_agent|estate_agent|insurance)|leisure:fitness_centre)/;
 
 /**
- * Generic words for a Poi kind.
+ * Generic words for a Poi kind: the city's own (`signage.words`), else those of the table.
  * @param {string} kind `Poi.k`
  * @returns {string[]}
  */
 export function wordsFor(kind) {
   const k = String(kind || '');
+  const own = theCity().signage.words;
+  if (own && own[k]) return own[k];
   if (SIGN_WORDS[k]) return SIGN_WORDS[k];
   const key = k.split(':')[0];
   return SIGN_WORDS[key] || [];

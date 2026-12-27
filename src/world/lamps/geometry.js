@@ -698,6 +698,22 @@ function buildWirePole(near) {
   return s;
 }
 
+/** The low path lamp: a straight steel post, a flat round LED head on a short neck. */
+function buildPath(near) {
+  const s = new Soup();
+  if (near) {
+    lathe(s, [[0.1, 0], [0.1, 0.02], [0.065, 0.05], [0.062, 0.9], [0.055, 0.93]], 10, MAT.STEEL);
+    lathe(s, [[0.055, 0.93], [0.05, 4.2], [0.035, 4.22], [0.035, 4.3]], 8, MAT.STEEL);
+    lathe(s, [[0.05, 4.285], [0.23, 4.285]], 14, MAT.LENS);
+    lathe(s, [[0.23, 4.285], [0.26, 4.29], [0.265, 4.33], [0.2, 4.39], [0.0, 4.42]], 14, MAT.HOUSING);
+  } else {
+    lathe(s, [[0.07, 0], [0.05, 4.29]], 4, MAT.STEEL);
+    lathe(s, [[0.05, 4.285], [0.25, 4.285]], 5, MAT.LENS);
+    lathe(s, [[0.25, 4.285], [0.26, 4.33], [0.0, 4.42]], 5, MAT.HOUSING);
+  }
+  return s;
+}
+
 const BUILDERS = [
   buildNevsky,
   buildCrook,
@@ -714,6 +730,7 @@ const BUILDERS = [
   buildFlood,
   buildAnchor,
   buildWirePole,
+  buildPath,
 ];
 
 /**

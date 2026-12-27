@@ -12,7 +12,9 @@ import { buildNav } from '../src/sim/nav/build.js';
 import { createNav } from '../src/sim/nav.js';
 import { Crowd, MODE } from '../src/sim/people/crowd.js';
 import { Places, PLACE, BLOCK } from '../src/sim/people/places.js';
-import { SITES, sitesOf } from '../src/sim/people/sites.js';
+import { sitesOf } from '../src/sim/people/sites.js';
+import { useCity } from '../src/cities/index.js';
+import SITES from '../src/cities/spb/sites.js';
 import { ROLE, roleKind, roleFemale, applyRole, wearTop } from '../src/sim/people/roles.js';
 import { GEAR, VARIANT, DOG, buildGear, buildAllGear } from '../src/sim/people/gear.js';
 import { ACT, BIKE, SCOOTER, hipDrop, sitWeight, lowSeat } from '../src/sim/people/rig.js';
@@ -27,7 +29,7 @@ const have = existsSync(DATA + 'nav.vwz') && existsSync(DATA + 'manifest.json');
 const gunzipText = (bytes) => (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8'));
 
 describe('the site table', () => {
-  const S = SITES.spb;
+  const S = SITES;
   const unit = (v) => Math.abs(Math.hypot(v[0], v[1]) - 1) < 0.02;
 
   it('names every place once and gives finite points and unit directions', () => {
@@ -51,7 +53,7 @@ describe('the site table', () => {
     }
   });
 
-  it('holds the places of life.md 6.5', () => {
+  it('holds the places of life.md 6.5', async () => {
     const ids = (l) => l.map((s) => s.id);
     // the musicians' spots: the arch of the General Staff, Palace Square, the metro doors, Singer, the Strelka
     expect(ids(S.music)).toEqual(expect.arrayContaining(['arch', 'palace', 'msad', 'mkon', 'singer', 'anichkov', 'strelka']));
@@ -65,7 +67,9 @@ describe('the site table', () => {
     // the barkers: the four corners of the three bridges of Nevsky
     for (const b of ['green', 'kazan', 'anichkov']) expect(S.barkers.filter((x) => x.id.startsWith(b + '-'))).toHaveLength(4);
     // an unknown city has empty lists, not an error
-    const none = sitesOf('nowhere');
+    await useCity('_test');
+    const none = sitesOf();
+    await useCity('spb');
     expect(none.music).toEqual([]);
     expect(none.watch).toEqual({});
   });
@@ -629,7 +633,7 @@ describe.skipIf(!have)('the scenes on the real city', () => {
 
   it('finds room at every place of the table', () => {
     // a place without a layout is a figure nobody ever sees
-    const S = SITES.spb;
+    const S = SITES;
     const day = 171; // a Saturday: weddings and open museums
     const open = (at, prefix, r = 0) => {
       const { crowd } = scene(at[0], at[1], 15, day);

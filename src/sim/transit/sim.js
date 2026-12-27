@@ -39,6 +39,7 @@ import { OnRoad } from '../traffic/onroad.js';
 import { depthOf, probeHits } from '../traffic/probe.js';
 import { createConnection } from '../nav/graph.js';
 import { createPath } from '../nav/route.js';
+import { theCity } from '../../cities/index.js';
 
 /** Vehicle states. */
 export const STATE = Object.freeze({ DRIVE: 0, DWELL: 1, END: 2 });
@@ -560,12 +561,12 @@ export class TransitSim {
     return Math.max(0.05, Math.min(1, f * (v.busy ? 0.75 : 0.55) + (k - 0.5) * 0.35));
   }
 
-  /** Is this a street where the dwell is longer (Nevsky)? Cached per edge name. */
+  /** Is this a street where the dwell is longer (the show street of the city: Nevsky)? Cached per edge name. */
   _busy(g, de) {
     const name = g.nameOf(de >> 1) || '';
     let b = this._busyName.get(name);
     if (b === undefined) {
-      b = /Невский/.test(name);
+      b = theCity().streets.isMain(name);
       this._busyName.set(name, b);
     }
     return b;

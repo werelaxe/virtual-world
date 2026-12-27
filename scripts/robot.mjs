@@ -8,26 +8,28 @@
  *   npm run robot -- --at=640,700 --radius=250        the surroundings of one place
  *   npm run robot -- --part=1/3                       one of three parts, to run at the same time as the others
  *
+ *   npm run robot -- --city=msk                       another city than Petersburg
+ *
  * Options: `--jobs=<threads>` (2) `--share=<0..1>` of the lanes (1) `--wanders=<n>` random walkers in a busy block of
  * 500 m (40) `--seed=<text>` `--walk=<0..1>` share at walking speed (0.15) `--out=<path without extension>`
  * (.shots/robot/report) `--top=<n>` clusters printed (40) `--compare=<earlier report.json>`.
  * `--all=1` walks the ways of src/cities/<id>/closedWays.js too; `--close=1` (after a walk over the whole city, does the
  * same) writes that list anew: the ways that still lead through a wall. Fix what can be fixed before. `--close=2` walks
- * without the ways of the list and adds what is found then.
+ * without the ways of the list and adds what is found then. (A city's first list has to be named in `CLOSED_WAYS` of src/sim/nav.js.)
  * Writes `<out>.json` and `<out>.txt`. The same seed gives the same report whatever the number of threads.
  * What the kinds of trouble mean: scripts/robot/walker.mjs; what is left out of the world: scripts/robot/world.mjs.
  */
 import './robot/hooks.mjs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BLOCK = 500;
 
 function options(argv) {
-  const o = { jobs: 2, share: 1, wanders: 40, seed: 'robot', walk: 0.15, out: '.shots/robot/report', top: 40, radius: 250, all: 0, close: 0 };
+  const o = { city: 'spb', jobs: 2, share: 1, wanders: 40, seed: 'robot', walk: 0.15, out: '.shots/robot/report', top: 40, radius: 250, all: 0, close: 0 };
   for (const a of argv) {
     const m = /^--([a-z]+)=(.*)$/.exec(a);
     if (!m) throw new Error(`robot: cannot read "${a}"; see the head of scripts/robot.mjs`);
@@ -47,7 +49,7 @@ async function work() {
   const o = workerData;
   const { RobotWorld } = await import('./robot/world.mjs');
   const { Robot, lanesByBlock, runBlock, runSquares } = await import('./robot/walker.mjs');
-  const world = await new RobotWorld({ root }).init();
+  const world = await new RobotWorld({ root, id: o.city }).init();
   const nav = world.nav(!!o.all || o.close === 1);
   let blocks = lanesByBlock(nav, BLOCK);
   if (o.box) {
@@ -131,17 +133,18 @@ async function main() {
   });
   stats.wallSeconds = Math.round((performance.now() - t0) / 1000);
   if (o.close && !o.box && !o.part && o.share === 1) {
-    const { CLOSED_WAYS } = await import('../src/cities/spb/closedWays.js');
+    const file = resolve(root, 'src/cities', o.city, 'closedWays.js');
+    const { CLOSED_WAYS } = existsSync(file) ? await import(pathToFileURL(file).href) : { CLOSED_WAYS: [] };
     const kept = o.close === 2 ? Array.from({ length: CLOSED_WAYS.length / 5 }, (_, k) => CLOSED_WAYS.slice(5 * k, 5 * k + 5).join(', ')) : [];
     const rows = [...new Set([...kept, ...found.filter((f) => f.ends).map((f) => f.ends.join(', '))])].sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || (a < b ? -1 : 1));
-    const file = resolve(root, 'src/cities/spb/closedWays.js');
     writeFileSync(file, `/** Written by \`npm run robot -- --close=1\`; see \`closeWays\` in src/sim/nav/build.js. */\nexport const CLOSED_WAYS = [\n${rows.map((r) => `  ${r},\n`).join('')}];\n`);
     console.log(`${rows.length} closed ways: ${file}`);
   }
   const out = resolve(root, o.out);
   mkdirSync(dirname(out), { recursive: true });
   const before = o.compare ? JSON.parse(readFileSync(resolve(root, o.compare), 'utf8')) : null;
-  const r = report(found, stats, { origin: { lat: 59.93903, lon: 30.31577 }, before, seed: o.seed });
+  const { origin } = JSON.parse(readFileSync(resolve(root, 'public/data', o.city, 'manifest.json'), 'utf8'));
+  const r = report(found, stats, { origin, before, seed: o.seed });
   writeFileSync(`${out}.json`, JSON.stringify(r.json, null, 1));
   writeFileSync(`${out}.txt`, r.text(1e9));
   console.log(r.text(o.top));

@@ -6,6 +6,8 @@
  * «ёлочки» for quotes, a decimal comma.
  */
 
+import { theCity } from '../cities/index.js';
+
 export const NBSP = ' ';
 
 /** The 14 style classes of the field `ar` (docs/style/architecture.md §3.2–3.15) in Russian. */
@@ -250,6 +252,8 @@ export function fmtTemp(celsius) {
 const STREET_TYPES = [
   'проспект', 'улица', 'переулок', 'набережная', 'площадь', 'бульвар', 'линия', 'шоссе', 'проезд', 'мост',
   'аллея', 'тупик', 'дорога', 'остров', 'канал', 'сад', 'парк', 'сквер', 'спуск', 'тракт', 'дорожка',
+  // Moscow has these as well
+  'просек', 'просека', 'тропа', 'тоннель', 'эстакада',
 ];
 
 /**
@@ -285,15 +289,28 @@ export function shortAddress(ad) {
 }
 
 /**
- * An address as it is printed: a range of house numbers takes an en dash (`"18-20"` -> `"18–20"`).
+ * An address as it is printed: a range of house numbers takes an en dash (`"18-20"` -> `"18–20"`), and in a city that says so
+ * (`address.long` of its module) the parts of a house are written out: `"13 к2 с1"` -> `"13, корп. 2, стр. 1"`.
  * @param {string} ad
  */
 export function tidyAddress(ad) {
-  return String(ad || '')
+  const { long } = theCity().address;
+  return (long ? longParts(String(ad || '')) : String(ad || ''))
     .replace(/(\d)\s?-\s?(\d)/g, '$1–$2')
     .replace(/(\d)\s*лит\.?\s*([А-ЯЁA-Z])(?![а-яёa-z])/g, '$1, литера $2')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Corpus, building and ownership in the number, which follows the last comma; OSM writes some of them with Latin letters. */
+function longParts(ad) {
+  const at = ad.lastIndexOf(',') + 1;
+  const number = ad
+    .slice(at)
+    .replace(/(^|\s)вл\.?\s*(?=\d)/, '$1вл. ')
+    .replace(/([\dА-ЯЁA-Z])\s*[кk](?=\d)/g, '$1, корп. ')
+    .replace(/([\dА-ЯЁA-Z])\s*[сc](?=\d)/g, '$1, стр. ');
+  return ad.slice(0, at) + number;
 }
 
 // `\b` knows only Latin letters, so word boundaries are spelled out for Cyrillic.

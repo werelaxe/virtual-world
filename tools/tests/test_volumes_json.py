@@ -8,9 +8,10 @@ from vw.config import ROOT
 
 FILES = sorted((ROOT / "cities").glob("*/volumes.json"))
 HEX = re.compile(r"#[0-9a-f]{6}")
-FIELDS = {"h", "mh", "rs", "rh", "lv", "nw", "k", "c", "rc", "drop", "church", "split", "add"}
+FIELDS = {"h", "mh", "rs", "rh", "lv", "nw", "k", "c", "rc", "drop", "church", "split", "add",
+          "repaint", "domeRc", "parts"}
 CHURCH = {"at", "az", "walls", "rs", "rh", "d", "drum", "dome", "cap", "rc", "domes", "off", "small", "smallDrum",
-          "smallDome", "belfry"}
+          "smallDome", "smallRc", "belfry"}
 
 
 def entries(path):
@@ -26,6 +27,8 @@ def test_fields_and_colours_are_known(path):
         for v in (o, o.get("church") or {}, *o.get("add", ()), *o.get("split", ())):
             for key in ("c", "rc"):
                 assert key not in v or HEX.fullmatch(v[key]), (oid, v[key])
+        assert all(HEX.fullmatch(c) for c in (o.get("repaint") or {}).values()), oid
+        assert o.get("parts") in (None, False, "measured"), oid
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.parent.name)

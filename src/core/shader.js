@@ -59,6 +59,17 @@ import { hashString } from './rng.js';
 /** @type {WeakMap<object, {exts: MaterialExtension[], hashes: string[], key: string, base: Function|null, baseKey: Function|null}>} */
 const STATE = new WeakMap();
 const warned = new Set();
+/** What a hilly city does to every compiled shader (src/world/relief/shader.js), or null. */
+let shared = null;
+
+/**
+ * A last word on every shader, called with it after its extensions: the uniforms that patched three.js chunks read. Built-in
+ * materials without extensions have their own way to them; a material with extensions hides the prototype's `onBeforeCompile`.
+ * @param {((shader: {uniforms: Object, vertexShader: string, fragmentShader: string}) => void)|null} fn
+ */
+export function setSharedPatch(fn) {
+  shared = fn;
+}
 
 function warnOnce(msg) {
   if (warned.has(msg)) return;
@@ -235,6 +246,7 @@ function applyExtensions(shader, exts) {
   }
   shader.vertexShader = inject(shader.vertexShader, exts, 'vertex', 'vertexHeader', 'vertex');
   shader.fragmentShader = inject(shader.fragmentShader, exts, 'fragment', 'fragmentHeader', 'fragment');
+  if (shared) shared(shader);
 }
 
 /* ---------------------------------------------------------------------------------- shared extensions */
@@ -270,6 +282,12 @@ export const worldPosExt = Object.freeze({
 });
 
 /* --------------------------------------------------------------------------------------- shared chunks */
+
+/**
+ * `#include <vw_relief>`: `float vwLift(vec2 xz)`, what a hilly city adds to y at a world point, for hand-written vertex shaders. This
+ * is the flat city's; `src/world/relief/shader.js` puts the real one in its place (and explains the names).
+ */
+defineChunk('vw_relief', 'float vwRelief(vec2 xz) { return 0.0; }\nfloat vwLift(vec2 xz) { return 0.0; }\nvec2 vwReliefGrad(vec2 xz) { return vec2(0.0); }\n#define VW_ABS_Y(y, xz) (y)');
 
 /**
  * `#include <vw_noise>`: cheap hashes and value noise for procedural detail.

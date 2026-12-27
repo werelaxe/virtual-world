@@ -9,7 +9,9 @@ import {
   overviewMapper, OVERVIEW_PAIRS, remapOverview, packOverview, buildGroundMesh, bilinear, GROUND_Y, SKIRT_BOTTOM,
   GROUND_TOP, GROUND_SKIRT, GROUND_EDGE,
 } from '../src/world/far/ground.js';
-import { outerWater, waterRaster, outerHeight, outerAxis, buildOuterLand, outerMap, LAKHTA, edgeRuns } from '../src/world/far/outer.js';
+import { outerWater, waterRaster, outerHeight, outerAxis, buildOuterLand, outerMap, edgeRuns } from '../src/world/far/outer.js';
+import { LAKHTA } from '../src/cities/spb/outer.js';
+import { useCity } from '../src/cities/index.js';
 
 const finite = (arr) => Array.prototype.every.call(arr, (v) => Number.isFinite(v));
 
@@ -408,5 +410,27 @@ describe('far: beyond the data', () => {
     for (let v = 1; v < P.length; v += 3) top = Math.max(top, P[v]);
     expect(top).toBeGreaterThan(450);
     expect(windingAgrees(res.mesh).bad).toBe(0);
+  });
+
+  it('Moscow has a river and a city round it, no gulf and no Lakhta Center', async () => {
+    await useCity('msk');
+    try {
+      const box = { minE: -2750, minN: -3250, maxE: 2750, maxN: 2500 };
+      expect(outerWater(-20000, 0, [], box)).toBe(0); // no bay in the west
+      expect(outerWater(-3798, -91, [], box)).toBe(1); // the Moskva by the Kievsky station
+      expect(outerWater(5710, -8081, [], box)).toBe(1); // and by Kolomenskoye
+      const res = outerMap({ rect: box, size: 256, runs: [], towers: 0.8 });
+      let water = 0;
+      for (let k = 0; k < res.map.length; k += 4) water += res.map[k] > 0;
+      expect(water / (256 * 256)).toBeLessThan(0.03);
+      expect(res.towers).toBeGreaterThan(2000);
+      let top = 0;
+      const P = res.mesh.attributes.position;
+      for (let v = 1; v < P.length; v += 3) top = Math.max(top, P[v]);
+      expect(top).toBeLessThan(90);
+      expect(outerMap({ rect: box, size: 64, runs: [], towers: 0 }).mesh).toBe(null);
+    } finally {
+      await useCity('spb');
+    }
   });
 });

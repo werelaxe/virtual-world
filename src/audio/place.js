@@ -9,12 +9,13 @@
  * so it can run several times a second.
  */
 
+import { theCity } from '../cities/index.js';
+
 export const CELL = 2; // metres
 export const BIT = Object.freeze({ BUILDING: 1, WATER: 2, GREEN: 4, SQUARE: 8, NEVA: 16 });
 
 const GREEN_KINDS = new Set(['grass', 'park', 'garden', 'forest', 'scrub', 'flowerbed', 'cemetery', 'playground', 'pitch']);
 const SQUARE_KINDS = new Set(['pedestrian']);
-const NEVA = /Нева/;
 
 /**
  * Traffic level at the kerb by street class, dB(A) (life.md §11.2: Nevsky 72-76, tier B 70, tier C 50-62).
@@ -24,7 +25,8 @@ const NEVA = /Нева/;
 export function wayLevel(w) {
   const k = w.k || '';
   const base = k.replace(/_link$/, '');
-  if (w.n && /Невский проспект/.test(w.n)) return 75;
+  const main = theCity().sounds.main;
+  if (main && w.n && main.name.test(w.n)) return main.level;
   if (base === 'trunk' || base === 'primary') return (w.ln || 2) >= 4 ? 73 : 70;
   if (base === 'secondary') return (w.ln || 2) >= 4 ? 71 : 68;
   if (base === 'tertiary') return 63;
@@ -93,9 +95,10 @@ export function summarize(data, T) {
   const j = data.j | 0;
   const ox = i * T;
   const on = j * T;
+  const { river } = theCity().sounds;
   for (const w of data.water || []) {
     if (!w || !w.p) continue;
-    fill(grid, G, w.p, BIT.WATER | (w.n && NEVA.test(w.n) ? BIT.NEVA : 0));
+    fill(grid, G, w.p, BIT.WATER | (w.n && river && river.test(w.n) ? BIT.NEVA : 0));
   }
   for (const a of data.areas || []) {
     if (!a || !a.p) continue;

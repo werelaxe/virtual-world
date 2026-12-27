@@ -17,6 +17,7 @@ import { rng as makeRng } from '../../core/rng.js';
 import { EDGE, NODE, DE } from '../nav/const.js';
 import { BODY, BODY_INDEX, LIVERY, LIVERY_COLOURS, coachSeason, pickCoach, pickParkedVehicle, pickRankTaxi, pickWeddingCar, policeLook } from '../vehicles/catalog.js';
 import { streetTier, kerbOccupancy } from './clock.js';
+import { theCity } from '../../cities/index.js';
 import { swept } from './sweep.js';
 import { PARK } from '../../world/roads/lanes.js';
 
@@ -334,21 +335,12 @@ const RANK_SHARE = 0.35;
 /** A railway station's rank reaches this far, a square's this far beyond its edge, metres. */
 const RANK_STATION = 125;
 const RANK_SQUARE = 25;
-/** The stations people arrive at with luggage: the termini (the baked list also holds halts and goods yards). */
-const RANK_TERMINUS = /вокзал|^Санкт-Петербург-/i;
-
-/**
- * Where tourist coaches wait (life.md §3.3), as far as the streets there have a parking strip in the data: the south
- * side of St Isaac's, the Strelka (the drive round the Exchange), the fortress (Troitskaya square). The other places
- * of that list (Konyushennaya and Senate squares, the Palace embankment) have no strip: a coach would stand in a lane.
- */
-const COACH_STREETS = /^(Исаакиевская площадь|Биржевой проезд|Троицкая площадь( П\.С\.)?|Конюшенная площадь|Дворцовый проезд)$/;
 /** They come and go with the museums. */
 export const COACH_HOURS = Object.freeze([9, 20.5]);
 
-/** Is edge `e` one where coaches wait: by its name, and with a strip along the right kerb? */
+/** Is edge `e` one where coaches wait: by its name (key `parking` of the city module), and with a strip along the right kerb? */
 export function coachStand(g, e) {
-  return COACH_STREETS.test(g.nameOf(e)) && g.edgeWidth[e] >= 7.4 && g.edgeLen[e] >= 40 && g.className(e) !== 'service' && g.edgeParkR[e] > 0;
+  return theCity().parking.coach(g.nameOf(e)) && g.edgeWidth[e] >= 7.4 && g.edgeLen[e] >= 40 && g.className(e) !== 'service' && g.edgeParkR[e] > 0;
 }
 
 /**
@@ -358,7 +350,7 @@ export function coachStand(g, e) {
  * @param {RegExp} [terminus] which station names are termini
  * @returns {{x: number, z: number, r: number}[]}
  */
-export function taxiRanks(nav, terminus = RANK_TERMINUS) {
+export function taxiRanks(nav, terminus = theCity().parking.terminus) {
   const out = [];
   for (const st of (nav && nav.stations) || []) if (Number.isFinite(st.x + st.z) && terminus.test(st.name || '')) out.push({ x: st.x, z: st.z, r: RANK_STATION });
   for (const sq of (nav && nav.squares) || []) {
@@ -370,36 +362,27 @@ export function taxiRanks(nav, terminus = RANK_TERMINUS) {
 }
 
 /**
- * Where a patrol car stands (life.md §3.3: one at each end of Palace Square, one at площадь Восстания): a street
- * with cars at its kerb, or one where nobody else may stop (Адмиралтейский проезд: no stopping on the map), the piece of
- * it nearest to `by` when that is given. Where nobody can stand on the street
- * itself (the square is all lanes), the piece of the street `or` nearest to it.
- */
-const POLICE_AT = [
-  { street: /^Адмиралтейский проезд$/, by: /^Дворцовая площадь$/ },
-  { street: /^набережная реки Мойки$/, by: /^Дворцовая площадь$/ },
-  { street: /^площадь Восстания$/, by: null, or: /^улица Восстания$/ },
-];
-
-/**
- * The edges on which one of the parked cars is a patrol car on its post. For `parkedOnEdge(..., { posts })`.
+ * The edges on which one of the parked cars is a patrol car on its post (`parking.police` of the city module: `street` a street
+ * with cars at its kerb, the piece nearest to `by` when that is given; where nobody can stand there, of the street `or`). For `parkedOnEdge(..., { posts })`.
  * @param {import('../nav/graph.js').NavGraph} g
  * @param {ReturnType<typeof stopGrid>} [stops]
  * @param {import('../nav/graph.js').NavGraph} [rails] the tram graph (see `parkedOnEdge`)
  * @returns {number[]}
  */
 export function policePosts(g, stops, rails) {
+  const { police } = theCity().parking;
   const out = [];
+  if (!police.length) return out;
   const tmp = new Float32Array(REC * 64);
   // the edges of the streets asked for, in one pass (a name is looked at once)
   const known = new Map();
-  const of = new Map(POLICE_AT.flatMap((at) => [at.street, at.by, at.or]).filter(Boolean).map((re) => [re, []]));
+  const of = new Map(police.flatMap((at) => [at.street, at.by, at.or]).filter(Boolean).map((re) => [re, []]));
   for (let e = 0; e < g.edgeCount; e++) {
     let hits = known.get(g.edgeName[e]);
     if (!hits) known.set(g.edgeName[e], (hits = [...of].filter(([re]) => re.test(g.nameOf(e))).map(([, l]) => l)));
     for (const l of hits) l.push(e);
   }
-  for (const at of POLICE_AT) {
+  for (const at of police) {
     if (at.by && !of.get(at.by).length) continue;
     let e = postOn(of.get(at.street), at.by ? of.get(at.by) : null);
     if (e < 0 && at.or && of.get(at.street).length) e = postOn(of.get(at.or), of.get(at.street));

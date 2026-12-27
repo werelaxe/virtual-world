@@ -8,6 +8,7 @@
  *   tile that appeared round the body). After RESCUE_S seconds of pushing the body is set back to the last free place
  *   it came along.
  */
+import { Vector3 } from 'three';
 
 /** Furthest step to the side round an obstacle, metres. */
 export const ASIDE = 0.9;
@@ -29,9 +30,10 @@ const HOP = 1.1;
 const TRAIL_GAP = 4;
 const TRAIL_N = 12;
 
-const _from = { x: 0, y: 0, z: 0 };
-const _to = { x: 0, y: 0, z: 0 };
-const _out = { x: 0, y: 0, z: 0 };
+// vectors, not plain points: the collision contract may copy into them
+const _from = new Vector3();
+const _to = new Vector3();
+const _out = new Vector3();
 
 /** Can the body go straight from a to b, both at the height of the feet? */
 function clear(motion, ax, az, bx, bz, feet) {

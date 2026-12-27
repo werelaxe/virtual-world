@@ -35,13 +35,14 @@ import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
 import { clearOfLanes } from '../nav/pavement.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
 import { FEAT, REGION } from './model.js';
-import { Demand, ZONE, streetZone, SPB_STRETCHES, metroFactor } from './demand.js';
+import { Demand, ZONE, streetZone, sideFactor, metroFactor } from './demand.js';
+import { theCity } from '../../cities/index.js';
 import { PLACE, BLOCK, createPlaceHit } from './places.js';
 import { sitesOf } from './sites.js';
 import { Scenes, GHOST_MAX } from './scenes.js';
 import { ROLE, applyRole, roleKind, roleFemale, wearTop } from './roles.js';
 import { Dogs, dogShare, WHY_DOG } from './dogs.js';
-import { DRAW_SPANS, drawClosed, drawOpening } from '../../world/bridges/schedule.js';
+import { cityDraw, drawClosed, drawOpening } from '../../world/bridges/schedule.js';
 
 /**
  * The lifting parts of the drawbridges as boxes along their axis. The barriers stand `SPAN_GATE` metres before
@@ -49,7 +50,7 @@ import { DRAW_SPANS, drawClosed, drawOpening } from '../../world/bridges/schedul
  * span is shut (5 min before the leaves rise until they are down, life.md 10.4).
  */
 const SPAN_GATE = 14;
-const SPAN_BOXES = DRAW_SPANS.map((s) => {
+const spanBoxes = () => cityDraw().spans.map((s) => {
   const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1;
   return { name: s.name, x0: s.x0, z0: s.z0, ux: (s.x1 - s.x0) / len, uz: (s.z1 - s.z0) / len, len, hw: s.hw, mx: (s.x0 + s.x1) * 0.5, mz: (s.z0 + s.z1) * 0.5 };
 });
@@ -61,7 +62,7 @@ export const WHY = { NONE: 0, WINDOW: 1, PHOTO: 2, PHONE: 3, TALK: 4, GUIDE: 5, 
 /** Ground underfoot by zone, for the footsteps (the names of the audio library's surfaces). */
 const STEP_SURFACE = [];
 STEP_SURFACE[ZONE.N1] = STEP_SURFACE[ZONE.N2] = STEP_SURFACE[ZONE.N3] = STEP_SURFACE[ZONE.A] = 'granite';
-STEP_SURFACE[ZONE.P] = STEP_SURFACE[ZONE.PEDESTRIAN] = STEP_SURFACE[ZONE.NEVA] = STEP_SURFACE[ZONE.GRIB] = 'granite';
+STEP_SURFACE[ZONE.P] = STEP_SURFACE[ZONE.P2] = STEP_SURFACE[ZONE.PEDESTRIAN] = STEP_SURFACE[ZONE.NEVA] = STEP_SURFACE[ZONE.GRIB] = 'granite';
 STEP_SURFACE[ZONE.SQUARE] = 'setts';
 STEP_SURFACE[ZONE.GARDEN] = 'gravel';
 /** Most people leaning on the railings and parapets of the embankments at once. */
@@ -104,10 +105,14 @@ const NEAR_BOOST = 1.45;
 const BENCH_R = 120;
 const _seats = [];
 
-/** Squares where the tourists of 6.2 crowd (people per 1 000 m2 at the peak). */
-const BUSY_SQUARES = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
-/** Squares known by the landmark standing on them (their outline often has no name): people per 1 000 m². */
-const BUSY_SQUARE_LM = { 'alexander-column': 15, 'bronze-horseman': 10, isaac: 8, kazan: 15 };
+/**
+ * People per 1 000 m² of a square at the peak (life.md 6.2): by its name or by the landmark standing on it (its outline often
+ * has no name), as the city module says (key `people`), 3 on any other.
+ */
+const squarePeak = (name, lm) => {
+  const { squares, squareLandmarks } = theCity().people;
+  return squares[name] || (lm && squareLandmarks[lm.id]) || 3;
+};
 
 /** Length of (a, b). Math.hypot is not inlined by V8 and boxes its result: an allocation per call in a hot loop. */
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
@@ -243,7 +248,8 @@ export class Crowd {
     this.squeezeT = new Float32Array(cap);
     /** How far the hindmost follower is behind their place, metres (written by the followers, read by the leader). */
     this.lag = new Float32Array(cap);
-    /** Draw spans near the player whose barriers are down now (entries of `SPAN_BOXES`). */
+    /** The draw spans of the city, and those near the player whose barriers are down now. */
+    this._spanBoxes = spanBoxes();
     this._shut = [];
     /** Held up by the player standing in the way (set by `_avoid`). */
     this.byPlayer = new Uint8Array(cap);
@@ -524,20 +530,19 @@ export class Crowd {
     const drivable = ((g.deFlags[e * 2] | g.deFlags[e * 2 + 1]) & DE.DRIVE) !== 0;
     const cls = g.className(e);
     const name = g.nameOf(e) || '';
-    const stretch = this.ctx.city && this.ctx.city.id === 'spb' ? SPB_STRETCHES : null;
     let zone = ZONE.C;
     let cache = true;
     let north = -1; // for footways beside a street: 1 north of it, 0 south
     if (f & (EDGE.GATED | EDGE.PRIVATE)) zone = ZONE.D;
     else if (this.walk.squareAt(mx, mz) >= 0) zone = ZONE.SQUARE;
     else if (drivable) {
-      zone = cls === 'service' || cls === 'living_street' ? (name ? ZONE.C : ZONE.D) : streetZone(cls, name, (g.deLanes[e * 2] || 0) + (g.deLanes[e * 2 + 1] || 0), mx, mz, stretch);
+      zone = cls === 'service' || cls === 'living_street' ? (name ? ZONE.C : ZONE.D) : streetZone(cls, name, (g.deLanes[e * 2] || 0) + (g.deLanes[e * 2 + 1] || 0), mx, mz);
       if (zone === ZONE.C && this._mainStreet(e, mx, mz)) zone = ZONE.B;
       // pavement sides: side 1 is left of a -> b, which is north when the edge runs east
-      this.edgeSideK[e * 3 + 1] = sideK(zone, hx > 0 ? 1 : 0);
-      this.edgeSideK[e * 3 + 2] = sideK(zone, hx > 0 ? 0 : 1);
+      this.edgeSideK[e * 3 + 1] = sideFactor(zone, hx > 0 ? 1 : 0);
+      this.edgeSideK[e * 3 + 2] = sideFactor(zone, hx > 0 ? 0 : 1);
     } else if (cls === 'pedestrian' || (name && !(f & EDGE.SIDEWALK))) {
-      zone = streetZone(cls, name, 0, mx, mz, stretch);
+      zone = streetZone(cls, name, 0, mx, mz);
       if (zone === ZONE.C || zone === ZONE.B) zone = ZONE.PEDESTRIAN;
     } else {
       const sidewalk = (f & EDGE.SIDEWALK) !== 0;
@@ -545,7 +550,7 @@ export class Crowd {
       if (e2 >= 0 && !((g.edgeFlags[e2] & (EDGE.GATED | EDGE.PRIVATE)) !== 0)) {
         const c2 = g.className(e2);
         const n2 = g.nameOf(e2) || '';
-        zone = c2 === 'service' || c2 === 'living_street' ? (n2 ? ZONE.C : ZONE.D) : streetZone(c2, n2, (g.deLanes[e2 * 2] || 0) + (g.deLanes[e2 * 2 + 1] || 0), mx, mz, stretch);
+        zone = c2 === 'service' || c2 === 'living_street' ? (n2 ? ZONE.C : ZONE.D) : streetZone(c2, n2, (g.deLanes[e2 * 2] || 0) + (g.deLanes[e2 * 2 + 1] || 0), mx, mz);
         if (zone === ZONE.C && n2 && this._mainStreet(e2, _hit.x, _hit.z)) zone = ZONE.B;
         north = mz < _hit.z ? 1 : 0;
         if (!sidewalk && zone !== ZONE.D) zone = zone === ZONE.N1 || zone === ZONE.N2 || zone === ZONE.A ? zone : ZONE.C;
@@ -582,7 +587,7 @@ export class Crowd {
         this.edgeIndoor[e] = inB >= n * 0.4 || (runMax * len) / n >= 3 ? 1 : 0;
       }
     }
-    if (north >= 0) this.edgeSideK[e * 3] = sideK(zone, north);
+    if (north >= 0) this.edgeSideK[e * 3] = sideFactor(zone, north);
     // kept once the ground under the edge is read (till then whether it runs indoors is not known; the far
     // specks ask about edges whose tiles never were read)
     if (cache && (!this.places || this.places.hasTile(mx, mz))) this.edgeZone[e] = zone;
@@ -674,7 +679,7 @@ export class Crowd {
       if (dd < this.radius) {
         const name = (sq[i].name || '').toLowerCase();
         const lm = this._squareLandmark(i);
-        const per = BUSY_SQUARES[name] || (lm && BUSY_SQUARE_LM[lm.id]) || 3;
+        const per = squarePeak(name, lm);
         // the share of the square inside the circle, roughly
         const sw = b[2] - b[0];
         const sh = b[3] - b[1];
@@ -1848,11 +1853,11 @@ export class Crowd {
     const sq = this.walk.squares[i];
     const name = ((sq && sq.name) || '').toLowerCase();
     const lm = this._squareLandmark(i);
-    return BUSY_SQUARES[name] || (lm && BUSY_SQUARE_LM[lm.id]) || 3;
+    return squarePeak(name, lm);
   }
 
   /**
-   * The landmark standing on square `i` that makes it busy (BUSY_SQUARE_LM), or null: it goes to every square of
+   * The landmark standing on square `i` that makes it busy (`people.squareLandmarks`), or null: it goes to every square of
    * more than 4 000 m² round it (Palace Square is an outer ring and a central circle round the Column; the
    * monument itself stands in a hole, its fence).
    */
@@ -1862,7 +1867,7 @@ export class Crowd {
       this._sqLm = new Array(sq.length).fill(null);
       const P = this.places;
       for (const l of (P && P.landmarks) || []) {
-        if (!BUSY_SQUARE_LM[l.id]) continue;
+        if (!theCity().people.squareLandmarks[l.id]) continue;
         for (let k = 0; k < sq.length; k++) {
           const b = sq[k].bbox;
           if (sq[k].area < 4000 || l.x < b[0] || l.x > b[2] || l.z < b[1] || l.z > b[3]) continue;
@@ -3236,7 +3241,7 @@ export class Crowd {
   _readDraw() {
     const shut = this._shut;
     shut.length = 0;
-    for (const b of SPAN_BOXES) {
+    for (const b of this._spanBoxes) {
       if (hyp(b.mx - this.px, b.mz - this.pz) > this.radius + 150) continue;
       if (drawClosed(b.name, this.hour, this.day)) shut.push(b);
     }
@@ -3836,12 +3841,6 @@ function setGain(h, v) {
   else if (h.gain && 'value' in h.gain) h.gain.value = v;
   else if ('gain' in h && typeof h.gain === 'number') h.gain = v;
   else if ('volume' in h) h.volume = v;
-}
-
-/** Nevsky's sides (life.md 6.2): the north pavement is the sunny one. */
-function sideK(zone, north) {
-  if (zone !== ZONE.N1 && zone !== ZONE.N2) return 1;
-  return north ? 1.3 : 0.8;
 }
 
 /** Turn the body yaw of agent `i` towards `target` by at most `rate` radians. */

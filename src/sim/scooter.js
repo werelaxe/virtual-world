@@ -19,6 +19,7 @@
  */
 import { buildScooterModel } from './scooter/model.js';
 import { ScooterRide, STAND } from './scooter/ride.js';
+import { theCity } from '../cities/index.js';
 import { ScooterRules, inSeason } from './scooter/rules.js';
 import { ScooterView } from './scooter/view.js';
 import { defineSounds } from './scooter/sound.js';
@@ -37,21 +38,22 @@ const STEP_ON = 0.45;
 const LOOK_DOWN = -0.2;
 
 function defineSettings(settings) {
+  const { limit, texts } = theCity().scooter;
   const def = (d) => settings.define({ category: CATEGORY, ...d });
-  def({ key: 'scooter.enabled', label: 'Поездки на самокате', description: 'Прокатные самокаты на тротуарах можно брать: с мая по октябрь', type: 'bool', default: true });
+  def({ key: 'scooter.enabled', label: 'Поездки на самокате', description: `Прокатные самокаты на тротуарах можно брать: ${texts.season}`, type: 'bool', default: true });
   def({ key: 'scooter.hint', label: 'Подсказка у самоката', description: 'Напоминать клавишу рядом с припаркованным самокатом', type: 'bool', default: true });
   def({
     key: 'scooter.speed',
     label: 'Самокат: наибольшая скорость',
-    description: 'В Петербурге прокатные самокаты едут не быстрее 20 км/ч',
+    description: `${texts.place} прокатные самокаты едут не быстрее ${limit} км/ч`,
     type: 'range',
     min: 10,
     max: 25,
     step: 1,
     unit: 'км/ч',
-    default: 20,
+    default: limit,
   });
-  def({ key: 'scooter.zones', label: 'Самокат: медленные зоны', description: 'На Невском и в других тесных местах самокат сам едет медленнее, а на закрытых площадях мотор выключается', type: 'bool', default: true });
+  def({ key: 'scooter.zones', label: 'Самокат: медленные зоны', description: `${texts.slow} и в других тесных местах самокат сам едет медленнее, а на закрытых площадях мотор выключается`, type: 'bool', default: true });
   def({ key: 'scooter.sound', label: 'Самокат: звук', type: 'bool', default: true });
 }
 
@@ -327,6 +329,8 @@ export default {
 
   async init(ctx) {
     defineSettings(ctx.settings);
+    const load = theCity().scooter.zones;
+    const zones = load ? await load() : null;
     let data = null;
     try {
       data = await ctx.workers.call('scooter.build', {}, { timeout: 60000, priority: 1 });
@@ -337,7 +341,7 @@ export default {
       ctx,
       view: new ScooterView(ctx, data && data.body ? data : buildScooterModel()),
       ride: null,
-      rules: new ScooterRules({ cityId: ctx.city && ctx.city.id, nav: ctx.world.nav, ground: ctx.world.ground }),
+      rules: new ScooterRules({ zones, nav: ctx.world.nav, ground: ctx.world.ground }),
       on: false,
       leaving: false,
       keep: true,

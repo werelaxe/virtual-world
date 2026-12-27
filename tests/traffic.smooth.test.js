@@ -114,7 +114,7 @@ describe('a turn nobody can drive', () => {
 });
 
 describe('a collector whose second lane is parked up', () => {
-  const g = (lf, lanes, k = 'tertiary') => ({ nameOf: () => 'улица Некрасова', className: () => k, edgeA: [0], nodeX: [0], edgeLf: [lf], edgeLb: [0], deLanes: [lanes, 0] });
+  const g = (lf, lanes, k = 'tertiary') => ({ nameOf: () => 'улица Некрасова', className: () => k, edgeA: [0], nodeX: [0], nodeZ: [0], edgeLf: [lf], edgeLb: [0], deLanes: [lanes, 0] });
   it('carries more in the lane that is left than a street of one lane, less than both lanes would', () => {
     expect(laneDensity(g(2, 1), 0)).toBeGreaterThan(laneDensity(g(1, 1), 0) * 1.3);
     expect(laneDensity(g(2, 1), 0)).toBeLessThan(laneDensity(g(2, 2), 0) * 2);

@@ -1,15 +1,8 @@
 /**
- * The city-specific rules of the ground, by city id (see src/cities/spb/ground.js for what a city provides).
- * A city without rules gets plain streets: no parade pavements, no plaza pattern.
+ * The rules of the ground of the city this page shows (key `ground` of its module, src/cities/index.js; what it holds:
+ * src/cities/spb/ground.js). A city without rules gets plain streets: no parade pavements, no plaza pattern.
  */
-import spb from '../../cities/spb/ground.js';
+import { theCity } from '../../cities/index.js';
 
-const CITIES = { spb };
-
-/**
- * @param {string} id city id
- * @returns {{ground: import('../geom/terrain.js').GroundSpecial|null, plazaGlsl: string}}
- */
-export function cityGround(id) {
-  return CITIES[id] || { ground: null, plazaGlsl: '' };
-}
+/** @returns {{ground: import('../geom/terrain.js').GroundSpecial|null, plazaGlsl: string}} */
+export const cityGround = () => theCity().ground;

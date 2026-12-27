@@ -1,12 +1,13 @@
 /**
  * The weather calendar: one deterministic year of weather, built from the tables of docs/style/life.md
- * (§9.4 states and spells, §9.5 months in numbers, §9.6 wind, §9.7 intensities and visibility).
+ * (§9.4 states and spells, §9.5 months in numbers, §9.6 wind, §9.7 intensities and visibility). What differs from city
+ * to city is the `climate` of its module (src/cities/<id>/climate.js, docs/design/scale.md §4).
  *
  * The year is a list of *spells* (clear, broken cloud, overcast, fog, drizzle, rain, shower, snow), generated
  * once from a seed. It is built month by month so that the numbers of the document hold by construction:
  *
- * - every state takes its share of the month (`MONTHLY`, whose seasonal means are the table of §9.4);
- * - precipitation falls on as many days as §9.5 counts (`PRECIP_DAYS`), in runs of wet days;
+ * - every state takes its share of the month (`climate.monthly`, whose seasonal means are the table of §9.4);
+ * - precipitation falls on as many days as §9.5 counts (`climate.precipDays`), in runs of wet days;
  * - spells last as long as §9.4 says, and follow each other only as it allows: clear <-> broken cloud <->
  *   overcast <-> precipitation; only the summer shower comes out of broken cloud and goes back to it.
  *
@@ -19,6 +20,7 @@
  */
 import { Rng, seedFrom, hash32 } from '../../core/rng.js';
 import { sunPosition, DEG2RAD } from '../../core/geo.js';
+import { theCity } from '../../cities/index.js';
 
 export const YEAR_HOURS = 8760;
 export const MONTH_DAYS = Object.freeze([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
@@ -37,47 +39,6 @@ export const MONTH_START = Object.freeze(
 export const STATES = Object.freeze(['clear', 'broken', 'overcast', 'fog', 'drizzle', 'rain', 'shower', 'snow']);
 /** States that count as precipitation (§9.5 "days with precipitation"). */
 export const PRECIP_STATES = Object.freeze(['drizzle', 'rain', 'shower', 'snow']);
-
-/**
- * Share of each state by month, percent, January..December. Every column sums to 100. The means over
- * Dec-Feb, Mar-May, Jun-Aug and Sep-Nov are exactly the table of §9.4; inside a season the months are tilted
- * by the sunshine hours and the precipitation days of §9.5 (February is far sunnier than December, the March
- * snow and the wet November snow are the "2 %" and "3 %" of their seasons, August and September carry the
- * fog over the water).
- */
-export const MONTHLY = Object.freeze({
-  clear: Object.freeze([6, 14, 17, 22, 27, 26, 26, 23, 16, 9, 5, 4]),
-  broken: Object.freeze([10, 18, 24, 28, 32, 36, 35, 34, 27, 21, 12, 8]),
-  overcast: Object.freeze([60, 51, 46, 38, 30, 28, 28, 28, 38, 48, 58, 63]),
-  fog: Object.freeze([2, 2, 2, 2, 2, 1, 1, 4, 4, 3, 2, 2]),
-  drizzle: Object.freeze([4, 2, 4, 5, 3, 3, 2, 4, 7, 10, 10, 6]),
-  rain: Object.freeze([0, 0, 1, 5, 6, 3, 4, 5, 8, 8, 5, 0]),
-  shower: Object.freeze([0, 0, 0, 0, 0, 3, 4, 2, 0, 0, 0, 0]),
-  snow: Object.freeze([18, 13, 6, 0, 0, 0, 0, 0, 0, 1, 8, 17]),
-});
-
-/** The table of §9.4 itself: percent by season (Dec-Feb, Mar-May, Jun-Aug, Sep-Nov). For the tests. */
-export const SEASONAL = Object.freeze({
-  clear: [8, 22, 25, 10],
-  broken: [12, 28, 35, 20],
-  overcast: [58, 38, 28, 48],
-  fog: [2, 2, 2, 3],
-  drizzle: [4, 4, 3, 9],
-  rain: [0, 4, 4, 7],
-  shower: [0, 0, 3, 0],
-  snow: [16, 2, 0, 3],
-});
-
-/** Days with precipitation by month (§9.5, Pulkovo 2011-2020). */
-export const PRECIP_DAYS = Object.freeze([22, 17, 12, 13, 11, 12, 14, 13, 13, 15, 16, 21]);
-/** Share of daylight hours with direct sun by month, percent (§9.4, last paragraph). For checking. */
-export const SUNSHINE_SHARE = Object.freeze([10, 21, 34, 41, 49, 49, 48, 44, 34, 23, 12, 7]);
-/** Mean air temperature by month, °C (§9.5). */
-export const TEMP_MEAN = Object.freeze([-4.8, -5.0, -1.0, 5.2, 11.5, 16.1, 19.1, 17.4, 12.4, 6.2, 0.9, -2.5]);
-/** Half the mean daily range by month, °C (§9.5: maximum minus minimum). */
-const TEMP_SWING = Object.freeze([2.35, 2.6, 3.15, 3.9, 4.55, 4.15, 4.0, 3.75, 3.25, 2.3, 1.85, 2.0]);
-/** Mean snow depth by month, cm (§9.5). The snow model is tuned towards it; for checking. */
-export const SNOW_DEPTH = Object.freeze([25, 31, 30, 10, 0, 0, 0, 0, 0, 3, 11, 18]);
 
 /**
  * How each kind of weather looks (§9.4 cloud cover, §9.7 intensities, visibility and wetting).
@@ -257,12 +218,13 @@ function mayTouch(a, b) {
  * @param {Rng} r
  * @param {Array} out receives `{ t0, t1, look, state, thunder }` in order
  * @param {Object} notes generator diagnostics, accumulated
+ * @param {Object} climate
  */
-function buildMonth(m, r, out, notes) {
+function buildMonth(m, r, out, notes, climate) {
   const days = MONTH_DAYS[m];
   const H = days * 24;
   const h0 = MONTH_START[m];
-  const share = (s) => (MONTHLY[s][m] / 100) * H;
+  const share = (s) => (climate.monthly[s][m] / 100) * H;
   const deepWinter = m === 11 || m <= 1;
 
   /* --- precipitation events ------------------------------------------------------------------ */
@@ -312,7 +274,7 @@ function buildMonth(m, r, out, notes) {
   }
 
   /* --- which days they fall on ---------------------------------------------------------------- */
-  const wet = pickWetDays(days, PRECIP_DAYS[m], r);
+  const wet = pickWetDays(days, climate.precipDays[m], r);
   const wetIdx = [];
   for (let d = 0; d < days; d++) if (wet[d]) wetIdx.push(d);
   // Every wet day needs something falling on it: split the longest spells until there are enough.
@@ -721,8 +683,10 @@ export class WeatherCalendar {
    * @param {number} [opts.lat] for the sun (drying, the daily temperature curve)
    * @param {number} [opts.lon]
    * @param {number} [opts.timezoneOffsetHours]
+   * @param {Object} [opts.climate] tables of a city, by default those of the city shown
    */
   constructor(opts = {}) {
+    this.climate = opts.climate || theCity().climate;
     this.seed = seedFrom('weather-year', opts.seed !== undefined ? opts.seed : 'spb');
     this.lat = opts.lat !== undefined ? opts.lat : 59.94;
     this.lon = opts.lon !== undefined ? opts.lon : 30.32;
@@ -731,7 +695,7 @@ export class WeatherCalendar {
     this.notes = { squeezed: 0, fogLost: 0 };
 
     const raw = [];
-    for (let m = 0; m < 12; m++) buildMonth(m, new Rng(seedFrom(this.seed, 'month', m)), raw, this.notes);
+    for (let m = 0; m < 12; m++) buildMonth(m, new Rng(seedFrom(this.seed, 'month', m)), raw, this.notes, this.climate);
     /** The year as spells in order; the first starts at 0, the last ends at 8760. @type {Spell[]} */
     this.spells = [];
     for (const p of raw) {
@@ -782,7 +746,7 @@ export class WeatherCalendar {
       }
       wt.push(t);
       wd.push(dir);
-      ws.push(windSpeed(wr, state));
+      ws.push(windSpeed(wr, state) * this.climate.wind);
       t += wr.range(3, 9);
     }
     this._wt = Float64Array.from(wt);
@@ -889,10 +853,10 @@ export class WeatherCalendar {
     // Temperature: the month's mean, the day's swing (flattened by cloud), weather of a few days' scale;
     // then kept below zero while dry snow falls and above it while it rains.
     const hour = t % 24;
-    const mean = monthly(TEMP_MEAN, t);
+    const mean = monthly(this.climate.tempMean, t);
     const amp = 4.5 + 3 * sstep((8 - mean) / 8); // winter air masses differ more than summer ones
     const synoptic = (noise1(t / 70, this._noiseSeed + 977) - 0.5) * 2 * amp + (noise1(t / 17, this._noiseSeed + 3301) - 0.5) * 3;
-    let temp = mean + synoptic - Math.cos(((hour - 3.5) / 24) * Math.PI * 2) * monthly(TEMP_SWING, t) * (1.5 - out.cloud);
+    let temp = mean + synoptic - Math.cos(((hour - 3.5) / 24) * Math.PI * 2) * monthly(this.climate.tempSwing, t) * (1.5 - out.cloud);
     if (temp < tmin) temp = tmin;
     if (temp > tmax) temp = tmax;
     out.temp = temp;

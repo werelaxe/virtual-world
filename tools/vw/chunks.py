@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from . import FORMAT
-from .config import CHUNK_TILES, City
+from .config import City
 from .geo import chunk_of
 from .store import Cache
 from .tiles import TILE_FIELDS, TileLayer, layer_names
@@ -63,7 +63,7 @@ def run(city: City, cache: Cache, log=print) -> dict:
                 tile[f] = fields[f]
                 counts[f] += len(fields[f])
         if len(tile) > 2:
-            chunks[chunk_of(i, j, CHUNK_TILES)][f"{i}_{j}"] = tile
+            chunks[chunk_of(i, j, city.chunk_tiles)][f"{i}_{j}"] = tile
     out = city.out_dir / "chunks"
     out.mkdir(parents=True, exist_ok=True)
     keys = []
