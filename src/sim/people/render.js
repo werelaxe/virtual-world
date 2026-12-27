@@ -47,7 +47,7 @@ import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
-import { buildPerson } from './near.js';
+import { buildPerson, FINGERS } from './near.js';
 import { SIZE_COL, LINE_COL, CAP } from './shapes.js';
 import { CUT, LEGS, MARK, QUILTED } from './outfit.js';
 import { PERSON_FRAG_HEADER, PERSON_PAINT, PERSON_GLOSS } from './paint.js';
@@ -179,6 +179,20 @@ float pedFin(int code) {
   if (code == 12) return -0.6;
   if (code == 0) return -0.13;
   return 0.0;
+}
+
+// How far a hand is closed (x: 0 flat .. 1 a fist) and how much of that is a hook (y: the knuckles straight and the fingers bent, as round the handle of
+// a bag): by what the arm does. bag: a bag hangs from this hand; q: this person's own share (0..1).
+vec2 pedGrip(int code, bool bag, float q) {
+  if (code == 3 || code == 7 || code == 11) return vec2(1.0, 0.0);  // an umbrella, a flag, a broom
+  if (code == 12) return vec2(0.46, 0.0);                           // round a paper cup
+  if (code == 1 || code == 2 || code == 8) return vec2(0.03, 0.0);  // flat behind the phone
+  if (code == 5 || (bag && (code == 0 || code == 13))) return vec2(0.92, 1.0); // the handle of a bag
+  if (code == 6) return vec2(0.5, 0.3);                             // another hand
+  if (code == 14) return vec2(0.12, 0.0);                           // speaking with the hands
+  if (code == 15) return vec2(0.55, 0.0);                           // a bow, a rod, a lead
+  if (code == 9 || code == 10) return vec2(0.4, 0.0);
+  return vec2(0.2 + 0.22 * q, 0.2);                                 // hanging: loosely bent, everyone a little differently
 }
 
 // The sitting weight carried by iB.z, which also carries the low seats, the riders and the acts (rig.js ACT)
@@ -541,6 +555,16 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     grip = act == ${ACT.PUSH} || act >= ${ACT.REINS};
     tgt = pelvisPos + pedActHand(act, side, t) * kH;
   }
+  // a hand that holds a thing upright before the chest: the handle of the umbrella where pedestrians.js writeUmbrella puts it (the wrist behind it,
+  // the handle across the palm), a paper cup; the forearm level, the thumb up
+  bool hold = false;
+  if (!reach && code == 3 && !left) {
+    reach = hold = true;
+    tgt = vec3(0.07 * kH + 0.02, 1.2 * kH - 0.05, -0.3 * kH + 0.066);
+  } else if (!reach && code == 12) {
+    reach = hold = true;
+    tgt = sh + Rt * (vec3(-side * 0.085, -0.27, -0.25) * kH);
+  }
   float armYaw = 0.0;
   if (reach) {
     vec3 v = (tgt - sh) * Rt;
@@ -558,6 +582,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     float ck = clamp((Lu * Lu + Lf * Lf - d * d) / (2.0 * Lu * Lf), -1.0, 1.0);
     a = vec4(al - acos(cb), 3.14159265 - acos(ck), fwd ? 0.0 : asin(clamp(dx / max(d, 0.1), -0.5, 0.9)), 0.0);
     if (grip) a.w = clamp(0.72 - a.x - a.y, -1.0, 0.3);
+    if (hold) a.w = clamp(1.5708 - a.x - a.y, -0.7, 0.7);
   }
   mat3 Rua = Rt * pedRz(side * a.z) * pedRy(-side * armYaw) * pedRx(a.x);
   if (bone == ${BONE.UARM_L} || bone == ${BONE.UARM_R}) {
@@ -566,7 +591,7 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     sc = vec3(limb * mix(1.0, 0.88, fem), armS, limb * mix(1.0, 0.88, fem));
     return;
   }
-  mat3 Rfa = Rua * pedRz(-side * pedFin(code)) * pedRx(a.y) * pedRy(-side * (code == 2 ? -0.11 : 0.25 * clamp(a.y, 0.0, 1.0)));
+  mat3 Rfa = Rua * pedRz(-side * (hold ? 0.0 : pedFin(code))) * pedRx(a.y) * pedRy(-side * (hold ? 0.0 : code == 2 ? -0.11 : 0.25 * clamp(a.y, 0.0, 1.0)));
   vec3 elbow = sh + Rua * vec3(0.0, -${SKEL.uarm} * armS, 0.0);
   if (bone == ${BONE.FARM_L} || bone == ${BONE.FARM_R}) {
     R = Rfa;
@@ -745,6 +770,16 @@ function poseCode(lod, depth = false) {
   }` : ''}
   // (at the ear the phone lies in the palm, between the fingers and the head)
   if (pedMask == ${FEAT.PHONE} && mod(iD.z, 16.0) > 1.5 && mod(iD.z, 16.0) < 2.5) pedP.x -= 0.026;
+  // read or held up for a photograph it lies on the palm, not in it
+  else if (pedMask == ${FEAT.PHONE} && pedBone == ${BONE.HAND_R}) pedP.x -= 0.019;
+  // a bag hangs from the bent fingers, not from the wrist
+  if (pedMask == ${FEAT.HANDBAG} && pedBone == ${BONE.HAND_L}) pedP += vec3(0.011, -0.1, 0.0);
+  // a cup stands upright in the hand that is closed round it (the model has it along the hand)
+  if (pedMask == ${FEAT.CUP} && pedBone == ${BONE.HAND_L} && floor(iD.z / 16.0) == 12.0) {
+    vec3 pedCr = pedP - vec3(0.0, -0.075, -0.04);
+    pedP = vec3(0.048, -0.071, -0.012) + vec3(pedCr.x, pedCr.z, -pedCr.y);
+    pedNor = vec3(pedNor.x, pedNor.z, -pedNor.y);
+  }
   // under the peaked service cap the bun is worn low, at the nape (look.js serviceHair)
   if (pedPeak && pedMask == ${FEAT.HAIR_BUN}) pedP += vec3(0.0, -0.112, 0.018);
   // a jacket that covers the hips (the hips slot carries the top's colour and there is no coat tail): its hem
@@ -799,8 +834,49 @@ function poseCode(lod, depth = false) {
     pedR = mat3(1.0);
     pedSc = vec3(pedKc);
   }
+  vec3 pedPc = pedP;
+  ${lod === 0 ? `// the fingers (near.js FINGERS: numbered, straight, the joints at 0.45 and 0.75 of each): bent at the three joints by what the hand does; the
+  // paint keeps the straight place (vPedLoc)
+  if ((pedBone == ${BONE.HAND_L} || pedBone == ${BONE.HAND_R}) && pedMask == 0 && pedExt.z > 0.5) {
+    bool pedHl = pedBone == ${BONE.HAND_L};
+    float pedHk = pedHl ? 1.0 : -1.0; // the side the palm looks to
+    int pedHc = int((pedHl ? floor(iD.z / 16.0) : mod(iD.z, 16.0)) + 0.5);
+    vec2 pedGr = pedGrip(pedHc, pedHl && (pedFlags & ${FEAT.HANDBAG}) != 0, fract(iE.y * 23.7 + (pedHl ? 0.37 : 0.0)));
+    int pedFi = int(pedExt.z + 0.5);
+    float pedFx = pedHk * pedP.x - 0.004; // towards the palm, from the middle of the finger
+    float pedPhi = 0.0;
+    if (pedFi < 5) {
+      float pedFl = pedFi == 1 ? ${FINGERS[0][1]} : pedFi == 2 ? ${FINGERS[1][1]} : pedFi == 3 ? ${FINGERS[2][1]} : ${FINGERS[3][1]};
+      // (the little finger closes a little more than the index)
+      vec3 pedFa = pedGr.x * mix(vec3(1.35, 1.7, 1.0), vec3(0.3, 1.75, 0.8), pedGr.y) * (0.88 + 0.05 * float(pedFi));
+      float pedFs = -0.084 - pedP.y;
+      float pedS1 = 0.45 * pedFl; float pedS2 = 0.75 * pedFl;
+      float pedT1 = pedFa.x; float pedT2 = pedT1 + pedFa.y; float pedT3 = pedT2 + pedFa.z;
+      vec2 pedD1 = vec2(sin(pedT1), -cos(pedT1)); vec2 pedD2 = vec2(sin(pedT2), -cos(pedT2)); vec2 pedD3 = vec2(sin(pedT3), -cos(pedT3));
+      vec2 pedFc;
+      if (pedFs < pedS1) { pedFc = pedFs * pedD1; pedPhi = mix(0.5 * pedT1, 0.5 * (pedT1 + pedT2), clamp(pedFs / pedS1, 0.0, 1.0)); }
+      else if (pedFs < pedS2) { pedFc = pedS1 * pedD1 + (pedFs - pedS1) * pedD2; pedPhi = mix(0.5 * (pedT1 + pedT2), 0.5 * (pedT2 + pedT3), (pedFs - pedS1) / (pedS2 - pedS1)); }
+      else { pedFc = pedS1 * pedD1 + (pedS2 - pedS1) * pedD2 + (pedFs - pedS2) * pedD3; pedPhi = mix(0.5 * (pedT2 + pedT3), pedT3, clamp((pedFs - pedS2) / (pedFl - pedS2), 0.0, 1.0)); }
+      float pedCp = cos(pedPhi); float pedSp = sin(pedPhi);
+      pedPc.x = pedHk * (0.004 + pedFc.x + pedFx * pedCp);
+      pedPc.y = -0.084 + pedFc.y + pedFx * pedSp;
+      vec2 pedFn = vec2(pedHk * pedNor.x, pedNor.y);
+      pedNor.x = pedHk * (pedFn.x * pedCp - pedFn.y * pedSp);
+      pedNor.y = pedFn.x * pedSp + pedFn.y * pedCp;
+    } else {
+      // the thumb comes round before the palm, over what the fingers hold
+      pedPhi = (0.12 + 0.95 * pedGr.x * (1.0 - 0.7 * pedGr.y)) * (1.0 - smoothstep(-0.045, -0.004, pedP.y));
+      float pedCp = cos(pedPhi); float pedSp = sin(pedPhi);
+      float pedFz = pedP.z + 0.018;
+      pedPc.x = pedHk * (0.004 + pedFx * pedCp - pedFz * pedSp);
+      pedPc.z = -0.018 + pedFx * pedSp + pedFz * pedCp;
+      vec2 pedFn = vec2(pedHk * pedNor.x, pedNor.z);
+      pedNor.x = pedHk * (pedFn.x * pedCp - pedFn.y * pedSp);
+      pedNor.z = pedFn.x * pedSp + pedFn.y * pedCp;
+    }
+  }` : ''}
   vec3 pedN = normalize(pedNor / pedSc);
-  vec3 pedLocal = pedP * pedSc;
+  vec3 pedLocal = pedPc * pedSc;
   float pedSitW = pedSitOf(iB.z);
   ${
     lod > 0
@@ -961,7 +1037,7 @@ function poseCode(lod, depth = false) {
   // a sleeve and a trouser leg are one piece each: the lower half counts on in the frame of the upper one
   if (pedMask == 0 && (pedBone == ${BONE.FARM_L} || pedBone == ${BONE.FARM_R})) vPedLu.y -= ${SKEL.uarm};
   if (pedMask == 0 && (pedBone == ${BONE.SHIN_L} || pedBone == ${BONE.SHIN_R})) vPedLu.y -= ${SKEL.thigh};
-  vPedCu.w = pedMask == ${FEAT.COLLAR} ? 0.5 : pedExt.z;
+  vPedCu.w = pedMask == ${FEAT.COLLAR} ? 0.5 : pedBone == ${BONE.HAND_L} || pedBone == ${BONE.HAND_R} ? 0.0 : pedExt.z;
   vPedLu.w = pedMask == ${FEAT.COLLAR} ? 0.0 : pedExt.w;
   if (pedHead && !pedStrand) { vPedCu.w = pedLn.x; vPedLu.w = pedLn.y; }
   vPedSk.w = float(pedCut);

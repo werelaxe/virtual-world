@@ -6,6 +6,7 @@
 import { SURF_WINDOW, SURF_PLAIN, SURF_TRIM, SURF_STONE, SURF_DOOR, SURF_CUT, SURF_IRON, SURF_METAL, TRIM_PLAIN, TRIM_MOULD } from '../writer.js';
 import { MAT_PLASTER, MAT_PASSAGE, GLZ_SHOP, HEAD_FLAT } from '../styles.js';
 import { COL_DOOR, COL_ARCH, COL_SHOP, COL_SHOPDOOR, LIT_SHOP } from '../plan.js';
+import { SHOP_DOOR_RECESS, SHOP_GLASS_RECESS } from '../trades.js';
 import { IRON } from '../colors.js';
 import { sheetLeaf } from './modern.js';
 import { jambs } from './window.js';
@@ -64,7 +65,7 @@ export function doorRelief(E, seg, op, gTop) {
   const o = op.o;
   const { x0, x1, y0, y1 } = op;
   const shop = o.type === COL_SHOPDOOR;
-  const depth = shop ? 0.18 : o.back ? 0.12 : 0.32;
+  const depth = shop ? SHOP_DOOR_RECESS : o.back ? 0.12 : 0.32;
   const wallCol = seg.front ? (vp.wallMat === MAT_PLASTER ? lin.ground : lin.wall) : lin.court;
   reveals(E, x0, x1, y0, y1, depth, wallCol, 0.7);
   W.surf(SURF_STONE, 1).col(STEP);
@@ -176,11 +177,11 @@ export function shopRelief(E, seg, op) {
   const { W, vp, lin } = E;
   const { x0, x1, y0, y1 } = op;
   const wallCol = vp.wallMat === MAT_PLASTER ? lin.ground : lin.wall;
-  reveals(E, x0, x1, y0, y1, 0.14, wallCol, 0.68);
-  shopGlass(E, seg, op, -0.14);
+  reveals(E, x0, x1, y0, y1, SHOP_GLASS_RECESS, wallCol, 0.68);
+  shopGlass(E, seg, op, -SHOP_GLASS_RECESS);
   W.target(E.detail);
   W.surf(SURF_STONE, 1).cell().win().col(lin.plinth, 1.05);
-  W.box(x0 - 0.05, x1 + 0.05, y0 - 0.07, y0, -0.14, 0.09, 1 | 8 | 16);
+  W.box(x0 - 0.05, x1 + 0.05, y0 - 0.07, y0, -SHOP_GLASS_RECESS, 0.09, 1 | 8 | 16);
 }
 
 /** The opening filled in the wall plane (flat level). */

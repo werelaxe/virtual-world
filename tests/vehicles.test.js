@@ -26,7 +26,7 @@ import { build as workerBuild } from '../src/workers/tasks/vehicles.js';
 
 describe('vehicle catalog', () => {
   it('has the body types with sane dimensions', () => {
-    expect(BODY.length).toBe(28);
+    expect(BODY.length).toBe(29);
     for (const b of BODY) {
       expect(BODY_INDEX[b.id]).toBe(BODY.indexOf(b));
       // the motorcycles, working machines and coaches of special.js: tests/traffic.special.test.js

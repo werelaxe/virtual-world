@@ -128,7 +128,7 @@ marble, bronze, patina, roof, gold, glass, iron, lamp, glazed, wood, brick, flat
 by the shader, fades out with distance so it never shimmers): `flutes` (param = number, round a lathe),
 `rustic` (course cm), `ashlar` (course cm; 200 + course: rough blocks, dark open joints, stones of differing tone), `brick` (course mm / 2; 200 + that: wide raked joints), `seams` (spacing cm), `scales` (size cm),
 `ribs` (number, round a lathe), `coffers` (size dm), `planks` (width cm), `dentils` (pitch cm), `windows`
-(far level, written by `facade`). `k.withPattern(M.plaster('#E8D08C'), 'rustic', 50)`.
+(far level, written by `facade`), `photo` (a photograph, written by `g.photo`, §3.9). `k.withPattern(M.plaster('#E8D08C'), 'rustic', 50)`.
 
 ### 3.3 Solids (kit/solids.js)
 
@@ -536,6 +536,46 @@ depth })`. Flatten a figure into a high relief with `g.push().scale(1, 1, 0.3)`.
 The worker reserves a quad; the main thread draws the letters (system fonts, `\n` for lines, pre-reform letters
 welcome) and the clock hands (simulated time, every minute) into a small canvas atlas: one extra draw call per
 model. Text is near only, and mid when the letters are at least 0.4 m high.
+
+### 3.9 Photo surfaces (kit/photo.js)
+
+A mosaic, a painted panel, a relief, an old door or a plaque that code cannot draw may be a real photograph
+(rules, sources and how to add one: **`docs/photos.md`**; only free licences, only such surfaces, never a whole front).
+The packer (`scripts/pack-photos.py`) makes one atlas a landmark; the model says where each panel is:
+
+```js
+export const meta = { ..., photos: true };       // this model has panels in data/<city>/photos/index.json
+                                                 // (a string: the id of another landmark whose atlas it shares)
+// in build(), in the frame of the wall (its plane z = 0, facing +z):
+const p = g.photo('west-crucifixion', { x: 0, y: 1.5, z: 0.06 });
+if (!p) mosaic(g, { ... });                      // no panel, the setting off, the far level: your stand-in, drawn by code
+else g.extrude({ pts: frame, holes: [p.outline], z0: 0, z1: 0.2 });   // a frame round its real outline
+```
+
+`g.photo(id, { x, y, z, w, h, bend, kind, glint })`: `x` = middle, `y` = foot, `z` = its plane; the size is the real
+one of the index unless `w` or `h` is given (the other follows the proportions); `bend` = radius in metres of a wall
+curving about an upright axis (positive bulges towards the viewer, negative hollows; the panel keeps its width along
+the curve); `kind` and `glint` (0..1, gold smalt) replace what the index says. Returns `{ id, w, h, outline }`
+(`outline`: `[[x, y], ...]` in the current frame, counter-clockwise, the shape the picture was cut to) or `null`.
+In a mirrored frame (`mirrorX`) the picture is not mirrored.
+
+What you get, without doing anything more:
+
+- the panel is part of the model's one mesh (**no draw call**, 40 to 120 triangles near), cut to its shape;
+- its vertices carry a coarse grid of the picture's own colours, so it looks right before the file is there and when
+  it cannot be had;
+- **`g.photo` returns null at the far level, and at every level while the setting «Фотоповерхности» is off** ("low")
+  **or the index has not come yet** (the start of the city): then the model shows your stand-in, so write one that
+  can be looked at (a flat one at the far level, or nothing: the wall behind). The system builds the level again
+  when the panels may be shown. The far levels are part of the start of the city and never depend on photographs;
+- the atlas is fetched when the player is within «Дальность фотоповерхностей» (250 m on "high") and the photograph
+  fades in over those colours; it is given back when he leaves. Nothing is fetched during the start of a city;
+- it is a lit surface: sun, shade, night, floodlight (`g.flood()` applies as to any wall), fog, rain and snow work.
+  A mosaic has a sheen and its gold flashes tessera by tessera (estimate, material.js);
+- do not draw relief over it, do not put it on glass (`KIND.glass` is refused), keep it 5 cm off the wall behind.
+
+`buildLandmark` reads the index by itself in Node (tests); in the game the system hands the model's entry to the
+worker, and builds the near and mid levels once more when the index arrives after the start. `tests/landmark.photo.test.js` checks every panel of the index of Petersburg.
 
 ## 4. Levels of detail and budget
 

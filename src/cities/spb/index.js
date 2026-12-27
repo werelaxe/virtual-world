@@ -49,5 +49,5 @@ export default {
     zones: () => import('./scooterZones.js').then((m) => m.SCOOTER_ZONES),
     texts: { season: 'с мая по октябрь', place: 'В Петербурге', slow: 'На Невском' },
   },
-  plates: { regions: ['78', '98', '178', '198', '47', '147', '78', '178'] },
+  plates: { regions: ['78', '98', '178', '198', '47', '147', '78', '178'], guests: ['77', '750', '53', '10'], guestShare: 0.06 },
 };

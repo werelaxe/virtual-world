@@ -26,6 +26,8 @@ export default {
     { id: 'mkon', at: [439, -235], find: 8, acts: 'vgda', crowd: [4, 10] },
     { id: 'singer', at: [592, -346], find: 6, acts: 'sv', crowd: [2, 6] },
     { id: 'italian', at: [662, -160], find: 6, acts: 'ga', crowd: [3, 8] },
+    // among the visitors on the canal bank before the Church of the Saviour (life.md 6.5; the place on the bank is an estimate)
+    { id: 'saviour', at: [702, 62], find: 8, acts: 'gv', crowd: [3, 8] },
     { id: 'anichkov', at: [1502, -655], find: 8, acts: 'sv', crowd: [3, 8] },
     // (the open slabs by the southern rostral column; not beside the wedding parties; `fire` a fire show after dark)
     { id: 'strelka', at: [-479, 500], find: 8, acts: 'gs', crowd: [5, 12], fire: [10, 60], notWithWeddings: true },
@@ -56,7 +58,10 @@ export default {
     { id: 'hermitage-yard', at: [-141, 187.4], dir: [-0.807, -0.59], n: [30, 160], shut: 0, hours: [10.5, 17] },
     { id: 'kunstkamera', at: [-606, 292], dir: [-0.55, -0.83], n: [30, 100], shut: 0, hours: [10.5, 17] },
     { id: 'isaac', at: [-471, -546], dir: [0.7, 0.7], n: [20, 60], shut: 2, hours: [10.5, 17] },
-    { id: 'saviour', at: [698, 122], dir: [0, -1], n: [20, 50], shut: 2, hours: [10.5, 17] },
+    // (the museum lets the last visitors in at 17:30, life.md 6.5)
+    // (the head on the open passage between the bell tower and the canal railing; only some eight people find room there before the fence of the
+    // lawn: where the ticket office really stands was not found, life.md 6.5)
+    { id: 'saviour', at: [700, 118], dir: [-0.04, -1], n: [20, 50], shut: 2, hours: [10.5, 17.5] },
   ],
   /** Cafes with a queue out of the door, by name (the doughnut cafe of Bolshaya Konyushennaya 25). */
   queueNames: [{ match: 'пышечная', near: [400, -260], within: 400, n: [10, 30], hours: [10, 19] }],
@@ -128,13 +133,16 @@ export default {
   ],
   /**
    * "Peter I" and "Catherine II", a pair at each place, their backs to the monument (life.md 6.5: 2-4 pairs on
-   * Palace Square, by the Kutuzov monument at the Kazan Cathedral, at St Isaac's, at the Bronze Horseman).
+   * Palace Square, by the Kutuzov monument at the Kazan Cathedral, at St Isaac's, at the Bronze Horseman; two pairs at the
+   * Church of the Saviour, one on the canal side and one behind it on the square: where exactly they stand is an estimate).
    */
   costumes: [
     { id: 'palace-1', at: [23, -24], face: [0.5, -0.85] },
     { id: 'palace-2', at: [-27, -24], face: [-0.5, -0.85] },
     { id: 'palace-3', at: [14, -72], face: [0.3, -0.95] },
     { id: 'kazan', at: [571, -440], face: [0.245, 0.97] },
+    { id: 'saviour-canal', at: [713, 79], face: [-0.4, -0.92] }, // (on the walk, south of the fence round the church's lawn)
+    { id: 'saviour-square', at: [744, 146], face: [0.4, 0.92] },
     { id: 'isaac', at: [-536, -617], face: [0, -1] },
     { id: 'horseman', at: [-785, -272], face: [-0.8, 0.6] },
   ],

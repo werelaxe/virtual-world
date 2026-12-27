@@ -9,6 +9,7 @@ import { plateOutline, plateSize, drawPlateA, drawLanternB, drawPlateC, drawFlag
 import { plateType, onPetrogradSide } from '../src/cities/spb/signs.js';
 import { wayTier, placeTile, plaqueFacts, plaqueDateLine } from '../src/world/signage/place.js';
 import { rng } from '../src/core/rng.js';
+import { drawDoorHours, drawHoursPlate, drawDoorCard, drawOpenSign, drawAllDay, drawMenuCase, menuRows, drawTub, drawBoard, drawShutter, glassWords, boardWords } from '../src/world/signage/shopfront.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const M = defaultMetrics();
@@ -357,6 +358,97 @@ describe.skipIf(!existsSync(CHUNK))('signage: a real tile (Nevsky at the Kazan C
     expect(lean.stats.invented).toBe(0);
     expect(lean.stats.stair).toBe(0);
     expect(lean.body.triangles).toBeLessThan(out.body.triangles);
+  });
+  it('dresses the shop doors of a real street: hours, cards, mats, and nothing of it on the low preset (street.md 4.5)', () => {
+    const s = out.stats;
+    // a tile of Nevsky: most shop doors say when the shop is open, on the sheet of the door or on a plate
+    expect(s.shopHours + s.shopPlates).toBeGreaterThan(15);
+    expect(s.shopHours).toBeGreaterThan(5);
+    expect(s.shopPlates).toBeGreaterThan(2);
+    expect(s.shopCards).toBeGreaterThan(4);
+    expect(s.shopMats).toBeGreaterThan(4);
+    expect(s.shopWords).toBeGreaterThan(2);
+    // boards on the pavement are against the rules of street.md 4.1: few
+    expect(s.shopBoards).toBeLessThan(8);
+    // the small things are close things: the far part of the tile grows by little
+    const low = placeTile(tile, zones, { metrics: M, tileSize: 250, density: 0.4 });
+    for (const k of Object.keys(low.stats)) if (/^shop[A-Z]/.test(k)) expect(low.stats[k]).toBe(0);
+    // the plates beside the doors stand clear of every opening
+    for (const r of out.rects) {
+      if (r.k !== 'misc') continue;
+      const w = zones.walls[r.wi];
+      for (const g of w.ground) {
+        if (g.type !== 'shop' && g.type !== 'shopdoor') continue;
+        expect(r.u0 < g.u1 && r.u1 > g.u0 && r.y0 < g.y1 && r.y1 > g.y0).toBe(false);
+      }
+    }
+    // flowers stand in the tubs only in the warm months: winter builds no more than summer
+    const winter = placeTile(tile, zones, { metrics: M, tileSize: 250, density: 1, summer: false });
+    expect(winter.stats.shopTubs).toBeLessThanOrEqual(s.shopTubs);
+    expect(winter.stats.shopHours).toBe(s.shopHours);
+  }, 30000);
+});
+
+describe('what follows the clock at a shop door (writer.js hours, shopfront.js)', () => {
+  const code = { o: 8, c: 10 }; // 10:00-22:00
+  it('adds the hours of the shop to the light and the visibility byte, the classes stay in the low bits', () => {
+    const bw = new BodyWriter();
+    bw.fadeClass = 1;
+    bw.frame(new Frame([0, 0, 0], [1, 0, 0], [0, 0, 1])).hours(code).info(MAT.PLASTIC, LIT.OPEN, 0, VIS.SHOP_SHUT);
+    bw.rect(-1, 1, -1, 1, 0);
+    bw.hours(null).info(MAT.PLASTIC, LIT.NIGHT, 0, VIS.ALWAYS);
+    bw.rect(-1, 1, -1, 1, 0);
+    const I = bw.data().attributes.aInfo;
+    expect(I[1] % 8).toBe(LIT.OPEN);
+    expect(I[1] >> 3).toBe(code.c);
+    expect(I[3] % 8).toBe(VIS.SHOP_SHUT);
+    expect((I[3] >> 3) & 1).toBe(1);
+    expect(I[3] >> 4).toBe(code.o);
+    expect(I[16 + 1]).toBe(LIT.NIGHT);
+    expect(I[16 + 3]).toBe(8);
+    for (let k = 0; k < I.length; k++) expect(I[k]).toBeLessThan(256);
+  });
+  it('draws both sides of the door card and shows one by the hours', () => {
+    const bw = new BodyWriter();
+    const gw = new GlyphWriter(M);
+    drawDoorCard(bw, gw, M, new Frame([0, 1.5, 0], [1, 0, 0], [0, 0, 1]), { code });
+    const g = gw.data();
+    const vis = [];
+    for (let k = 0; k < g.count; k++) vis.push(g.iInfo[k * 4 + 3] % 8);
+    expect(vis.filter((v) => v === VIS.SHOP_OPEN).length).toBe(7);
+    expect(vis.filter((v) => v === VIS.SHOP_SHUT).length).toBe(7);
+    for (let k = 0; k < g.count; k++) expect(g.iInfo[k * 4 + 3] >> 4).toBe(code.o);
+    // the writers are clean afterwards
+    expect(bw.hb).toEqual([0, 0]);
+    expect(gw.hb).toEqual([0, 0]);
+  });
+  it('builds every thing of the kit with finite vertices and words of the charset', () => {
+    const bw = new BodyWriter();
+    const gw = new GlyphWriter(M);
+    const f = new Frame([3, 0.15, -4], [0.6, 0, 0.8], [0.8, 0, -0.6]);
+    const r = rng('test.shopfront');
+    drawDoorHours(gw, M, f, { days: 'ежедневно', open: '10:00', close: '22:00', all: false, note: 'без выходных' });
+    drawHoursPlate(bw, gw, M, f, { w: 0.3, h: 0.4, style: 1, name: 'Кофейня', days: 'ежедневно', hours: '08:00–23:00', note: 'без выходных' });
+    drawOpenSign(bw, gw, M, f, { code, ring: [45, 107, 255], col: [255, 59, 48] });
+    drawAllDay(bw, gw, M, f, { col: [24, 165, 88], fg: [246, 244, 238] });
+    drawMenuCase(bw, gw, M, f, { frame: [42, 36, 32], code, lit: true, rows: menuRows(r, 7) });
+    drawTub(bw, f, { s: 0.4, h: 0.45, round: false, plant: 'thuja', ph: 1.1, col: [58, 44, 34], leaf: [47, 74, 42], bloom: [194, 55, 122] });
+    drawTub(bw, f, { s: 0.4, h: 0.45, round: true, plant: 'flowers', ph: 1.1, col: [58, 44, 34], leaf: [47, 74, 42], bloom: [194, 55, 122] });
+    drawTub(bw, f, { s: 0.4, h: 0.45, round: true, plant: 'ball', ph: 1.1, col: [58, 44, 34], leaf: [47, 74, 42], bloom: [194, 55, 122] });
+    drawBoard(bw, gw, M, f, { code, lines: boardWords('amenity:cafe')[0], col: [30, 33, 31], fg: [241, 239, 232], frame: [107, 74, 46] });
+    drawShutter(bw, f, { w: 2, h: 2.6, depth: 0.14, col: [184, 188, 190], code });
+    const b = bw.data();
+    const P = b.attributes.position;
+    for (let k = 0; k < P.length; k++) expect(Number.isFinite(P[k])).toBe(true);
+    const N = b.attributes.normal;
+    for (let k = 0; k < N.length; k += 3) expect(Math.abs(N[k]) + Math.abs(N[k + 1]) + Math.abs(N[k + 2])).toBeGreaterThan(60);
+    expect(b.triangles).toBeLessThan(700);
+    for (const k of ['amenity:cafe', 'shop:gift', 'shop:bakery', 'craft:electronics_repair']) {
+      for (const word of glassWords(k)) for (const ch of word) expect(charIndex(ch)).toBeGreaterThanOrEqual(0);
+    }
+    expect(glassWords('amenity:bank')).toBe(null);
+    expect(boardWords('amenity:bank')).toBe(null);
+    expect(menuRows(rng('m', 1), 7).length).toBe(7);
   });
 });
 

@@ -207,6 +207,14 @@ the same mix without the taxi and service rows.
 | small van | 2 | 4.47 | 1.75 | 1.85 | 2.90 | Lada Largus van, VW Caddy |
 | medium truck | 1 | 7.5 | 2.5 | 3.4 | 4.2 | box trucks supplying shops, mostly 05:00–10:00; none in the daytime on N1 |
 
+An old Zhiguli now and then [E]: 0.8 % of the moving and of the parked cars, taken from the small sedans (which
+are then 25.2 %), so about one car in 125. The classic three-box saloon of the 1980s, 4.14 × 1.62 × 1.44, wheelbase
+2.42 [N], upright and square, plain glass lamps without a strip of diodes, a whip aerial on the wing, mud flaps;
+solid paint only, in the colours of its years: white `#E9E7DD` (two in nine), beige `#CBB994`, cherry `#6E1218`,
+blue `#23466E`, sea green `#1F5A52`, dark green `#2F4A3A`, red `#A41E1C`, pale grey-blue `#8F9AA0` [E]. Reason: the
+owner asked on 2026-12-27 for the classes really seen, an old Zhiguli among them; the share is a guess from street
+photographs of the centre, where one turns up in a long row, and may be tuned.
+
 Add in May–September: motorcycles 1 % (2.1 × 0.8 × 1.2, loud: §11.2) and mopeds of food couriers 1 %
 (1.8 × 0.7 × 1.1 with a 0.45 m cube box behind the rider).
 
@@ -239,7 +247,13 @@ centre of Petersburg has a newer fleet than the country, so the table leans slig
 
 Finish and state [E]:
 
-- 70 % metallic (roughness 0.25–0.35, clear-coat highlight), 30 % solid.
+- 70 % metallic (roughness 0.25–0.35, clear-coat highlight), 30 % solid. Near the camera the paint is two
+  layers: the colour coat (roughness 0.42 metallic, 0.55 solid) under a lacquer of roughness 0.08, reflectance 0.06
+  at a right angle (0.04 is the physical value; 0.06 reads better against the small reflection map), which mirrors
+  the sky, a line of fronts either side of the car and the roadway. What it mirrors is drawn 1.9 times brighter
+  when seen square on, falling to 1 at a grazing angle [E, 2026-12-27: the real sky and sunlit fronts are many
+  times brighter than paint, our tone-mapped ones are not, and at 1 the lacquer did not show by day]. One car in six is old and its lacquer has gone
+  dull (roughness 0.16); road dirt takes the lacquer away where it lies.
 - **Dirt.** From 1 November to 31 March and for a day after any rain, 80 % of cars carry a grey-brown film on the
   lower body: blend the albedo towards `#6B655C` by 0.3–0.7 below the window line and by 0.1–0.3 above it,
   roughness 0.8; rear panel and number plate worst. In summer 30 % carry pale dust (`#8D877C`, 0.15).
@@ -250,7 +264,10 @@ Finish and state [E]:
   `#D01818`, indicators `#FF9A1A` at 1.5 Hz.
 - **Plates** [N]: front and rear, 0.52 × 0.112, white `#F4F4F2` with black characters in the pattern
   `А 123 ВС` and a region box at the right (`78`, `98`, `178`, `198` for the city; `47`, `147` for the region)
-  over `RUS` and a small flag. Buses carry yellow plates `#F2C200` in the pattern `АВ 123` + region. Trams and
+  over `RUS` and a small flag. Each car has its own number, the same front and rear; only the twelve letters with
+  a Latin twin are used (`А В Е К М Н О Р С Т У Х`). Shares [E]: the city 70 %, the region 24 %, visitors 6 %
+  (`77`, `750`, `53`, `10`: Moscow and its region, Novgorod, Karelia). A police car carries a blue plate
+  `#264C95` with white characters, a letter and four digits [N: the pattern; the shade E]. Buses carry yellow plates `#F2C200` in the pattern `АВ 123` + region. Trams and
   trolleybuses have no plates: a four-digit fleet number is painted in black or white on the front, both sides
   and the rear.
 
@@ -693,6 +710,18 @@ stops for 20–90 s.
 | benches (`Prop.bench`) | 70 % occupied in gardens by day, each by 1–3 people | elderly by day, couples in the evening |
 | lawns of the Field of Mars, New Holland | §6.2 | circles of 3–8 |
 | cafe terraces (street.md §10.13) | 60–90 % of chairs taken 13:00–23:00 in dry weather | blankets over shoulders when under 15 °C |
+
+**The walk from the Kazan Cathedral along the Griboyedov Canal to the Church of the Saviour** (looked up in December 2026; the
+places of the figures on the ground are [E], they live in `src/cities/spb/sites.js`):
+
+| what | fact | source |
+|---|---|---|
+| costumed pairs | two pairs at the Church of the Saviour, one on the canal side and one behind the church on the square; a pair by the Kutuzov monument at the Kazan Cathedral, still at work in January 2024; over twenty such performers in the centre on a day, the "Peters" about two metres tall | [S:F24R] |
+| souvenir rows by the church | the stalls on the embankment were a fair of matryoshkas, fur hats, Soviet badges and chess sets, open 09:00–22:00. **The city began to pull them down on 21 January 2025** (the lease had ended in 2023); what stands there now was not found. The simulator keeps the rows as the place was known for decades: an open question for the owner, like the rental scooters | [S:DP25S] [S:IYP] |
+| artists | the artists' row by the Catholic church on Nevsky (since the early 1990s) kept its place in court when the souvenir carts beside it lost theirs in February 2025 | [S:DP25S] |
+| musicians | at the Italian Bridge musicians play in the evenings among visitors, sellers and artists; musicians play among the visitors at the church; since 2025 the city permits and raids "shadow" concerts | guides, [S:PTV]; which evenings [E] |
+| queue at the church | the museum is open 10:30–18:00, the last visitors go in at 17:30, closed on Wednesdays; the line of 20–50 is [E], where its head stands is [E] | [S:SP8C] |
+| glances | a passer-by looks at whoever comes within two steps before them, visitors look up at the church as they walk, anyone may look into a shop window; a glance of one to two seconds, not by those who read a phone | [E] |
 
 ---
 
@@ -1670,6 +1699,9 @@ it; the fact is probably right but I did not read the original.
 | TUR | Tourdom, Fontanka 25.12.2025, Peterburg2.ru | summary | 12.5 (12.4) million visitors in 2025; 433 000 from the CIS, 341 000 from other countries |
 | PTV | Piter.TV via news.mail.ru, 13.12.2025 | page | permits for street musicians, about 2 000 applications, amplifier rule, "shadow" concerts |
 | F24R | Fontanka 11.01.2024, 02.10.2017, 31.05.2019 | summary | costumed Peter and Catherine: places and prices; doves for photographs |
+| DP25S | Delovoy Peterburg 21.01.2025 (`dp.ru/a/2025/01/21/v-peterburge-nachali-snosit`) and 07.02.2025; Peterburg2.ru news 169050, 169078 | page | the souvenir rows at the Church of the Saviour pulled down from 21.01.2025; the carts at the Catholic church on Nevsky off the list of trading places, the artists stay |
+| IYP | In Your Pocket, "Souvenirs Fair" (наб. канала Грибоедова 2) | page | what the fair behind the church sold, open 09:00–22:00 |
+| SP8C | Sputnik8, ticket page of the Church of the Saviour | summary | open 10:30–18:00, last entry 17:30, closed on Wednesdays |
 | KICK | Fontanka and Delovoy Peterburg, March–April 2026 | summary | scooter fleets of 17 000, 13 500 and 12 000; season from March; parking ban in the centre; switch-off on event days |
 | DPB | Delovoy Peterburg 10–13.06.2022 (`dp.ru/a/2022/06/10/Ih_mnogo_i_u_nih_est_kril`) | page | 260 bird species; crows 300 000–350 000; pigeons 300 000–500 000; rats 400 000; 10 000 wintering mallards; tufted duck and coot now common; a mandarin duck in 2022; crows on gilded domes |
 | F25B | Fontanka 01.12.2025 | page | fouled monuments and where; pigeons nest in attics; who feeds them; 10 300 ducks counted; herring gulls as newcomers |

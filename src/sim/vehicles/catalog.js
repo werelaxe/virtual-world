@@ -105,6 +105,9 @@ export const LIVERY = Object.freeze({
  * @property {number[][]} [bottom] @property {number[][]} [width]
  * @property {string[]} [extras] @property {Object} [near] @property {Object} [mid]
  * @property {boolean} [cladding] black plastic arches and sills (crossovers)
+ * @property {boolean} [old] an old car: solid paint of its years (`OLD_COLOURS`)
+ * @property {boolean} [whip] a whip aerial on the wing instead of the fin on the roof (close-up level)
+ * @property {boolean} [flaps] mud flaps behind the wheels (close-up level)
  * @property {string} cls class used by the shares: `car`, `van`, `truck`, `bus`, `moto`
  * @property {string} [build] builder of special.js @property {number} [wx] @property {boolean} [tandem]
  */
@@ -366,6 +369,7 @@ export const BODY = [
   },
   {
     id: 'gazelle',
+    flaps: true,
     name: 'газель',
     cls: 'truck',
     L: 6.0,
@@ -392,6 +396,7 @@ export const BODY = [
   },
   {
     id: 'niva',
+    flaps: true,
     name: 'нива',
     cls: 'car',
     L: 3.74,
@@ -557,6 +562,34 @@ const STRETCH = 4.05;
     mid: { step: 3.4 },
   });
 }
+/* An old Zhiguli now and then (life.md §3.1): the classic three-box saloon of the 1980s, upright and square, solid
+   paint, a whip aerial on the wing and mud flaps. It comes last, so that the indices above stay. */
+BODY.push({
+  id: 'zhiguli',
+  name: 'старые «Жигули»',
+  cls: 'car',
+  L: 4.14,
+  W: 1.62,
+  H: 1.44,
+  wb: 2.42,
+  fo: 0.64,
+  rw: 0.288,
+  ww: 0.175,
+  gc: 0.17,
+  hw: 0.8,
+  roofW: 0.83,
+  nose: 0.1,
+  tail: 0.09,
+  top: [[0, 0.7], [0.04, 0.84], [0.3, 0.885], [1.2, 0.915, 1], [1.45, 1.2], [1.66, 1.4], [1.85, 1.44], [2.72, 1.435], [2.9, 1.36], [3.27, 0.97, 1], [4.0, 0.95], [4.1, 0.93], [4.14, 0.84]],
+  belt: [0.92, 0.95],
+  side: [1.28, 3.2],
+  bp: [[2.2, 0.09]],
+  doors: [1.22, 2.2, 3.1],
+  lamps: lamps(0.72, 0.77, 0.45, 0.77, 0.8, { headH: 0.065, headX0: 0.43, headX1: 0.74, tailH: 0.075, tailX0: 0.4, tailX1: 0.77, grilleY: 0.72, grilleH: 0.065, grilleW: 0.4 }),
+  old: true,
+  whip: true,
+  flaps: true,
+});
 Object.freeze(BODY);
 
 /** Index of a body type by id. @type {Readonly<Record<string, number>>} */
@@ -570,7 +603,8 @@ export const BODY_COUNT = BODY.length;
  * third of the hatchbacks, the Niva 1 in 25 crossovers; van rows split between panel vans and box GAZelles.
  */
 export const MOVING_SHARES = Object.freeze({
-  sedan: 26,
+  sedan: 25.2,
+  zhiguli: 0.8,
   hatch: 8,
   citycar: 4,
   crossover: 28.8,
@@ -604,6 +638,9 @@ export const COLOURS = Object.freeze([
   { name: 'orange', w: 1.5, hex: [0xd9531e, 0xe0b01c] },
   { name: 'other', w: 4, hex: [0x6fa8c8, 0x2e8c8c, 0x4d3b6b] },
 ]);
+
+/** The solid paints of an old Zhiguli [E]: white, beige, cherry, the blues and greens of its years, red. */
+export const OLD_COLOURS = Object.freeze([0xe9e7dd, 0xe9e7dd, 0xcbb994, 0x6e1218, 0x23466e, 0x1f5a52, 0x2f4a3a, 0xa41e1c, 0x8f9aa0]);
 
 const COLOUR_W = COLOURS.map((c) => c.w);
 const WHITE = 0;
@@ -663,6 +700,7 @@ function pickWeighted(rng, table) {
  */
 export function pickColour(rng, bodyId) {
   const cls = BODY[BODY_INDEX[bodyId]] ? BODY[BODY_INDEX[bodyId]].cls : 'car';
+  if (BODY[BODY_INDEX[bodyId]] && BODY[BODY_INDEX[bodyId]].old) return OLD_COLOURS[rng.int(0, OLD_COLOURS.length - 1)];
   let g;
   if ((cls === 'van' || cls === 'truck') && bodyId !== 'minivan' && rng.next() < 0.6) g = WHITE;
   else if ((bodyId === 'bigsedan' || bodyId === 'suv') && rng.next() < 0.4) g = BLACK;
@@ -768,7 +806,7 @@ export function pickMovingVehicle(rng, opts = {}) {
     const id = pickWeighted(rng, shares);
     look.type = BODY_INDEX[id];
     look.colour = pickColour(rng, id);
-    look.metallic = rng.next() < 0.7 && BODY[look.type].cls === 'car';
+    look.metallic = rng.next() < 0.7 && BODY[look.type].cls === 'car' && !BODY[look.type].old;
     const cls = BODY[look.type].cls;
     if ((id === 'van' || id === 'smallvan' || id === 'gazelle') && hour >= 8 && hour < 21 && rng.next() < 0.35) {
       look.livery = LIVERY.PARCEL;
@@ -931,7 +969,7 @@ export function pickParkedVehicle(rng, opts = {}) {
   const id = pickWeighted(rng, PARKED_SHARES);
   look.type = BODY_INDEX[id];
   look.colour = pickColour(rng, id);
-  look.metallic = rng.next() < 0.7 && BODY[look.type].cls === 'car';
+  look.metallic = rng.next() < 0.7 && BODY[look.type].cls === 'car' && !BODY[look.type].old;
   if ((opts.tier === 'B' || opts.tier === 'C') && (id === 'sedan' || id === 'crossover') && rng.next() < 0.08) {
     look.livery = LIVERY.CARSHARING;
     look.colour = 0xf1f2f0;

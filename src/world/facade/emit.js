@@ -310,7 +310,10 @@ function rows(E, seg) {
     if (front) {
       if (st.attic) {
         W.surf(SURF_PLAIN, wallMatOf(vp, seg, lv - 1)).col(lin.wall);
+        // (the blind band under the cornice is where its soot and its drips show most)
+        if (relief) wear(W, sp.x0, sp.x1, st.friezeY, [], true);
         W.face(sp.x0, st.attic.y0, sp.x1, st.friezeY, 0);
+        W.cell().win();
       }
       crownCornice(E, seg, sp, m0, m1);
     } else courtCornice(E, seg, sp, wallTop, m0, m1);
@@ -353,8 +356,9 @@ function panelParams(E, seg, win, fi, ya) {
  * into the parameters of `SURF_PLAIN`: `aCell` = start of the piece along the wall modulo 5.12 m in 2 cm, its width
  * in 2 cm, its top modulo 10.24 m in 4 cm, and bits: 1 a window sill is its top edge, 2 a ledge (belt, cornice) is,
  * 4 and 8 a window stands at its left and right side, 16 a pier of the ground floor in a courtyard, where cable
- * boxes hang (wear.js `facFittings`); `aWin.x` = the height of the sills of those windows like the
- * top. All zero: nothing is known, no streaks.
+ * boxes hang (wear.js `facFittings`), 32 a pier of the ground floor of a street front off the parade streets, where
+ * notices are pasted (wear.js `facNotices`, on the yard piers too); `aWin.x` = the height of the sills of those windows
+ * like the top. All zero: nothing is known, no streaks.
  */
 function wear(W, xa, xb, y1, wins, ledge, place = 0) {
   let bits = (ledge ? 2 : 0) | place;
@@ -391,7 +395,17 @@ function floorRow(E, seg, sp, fi, ya, yb) {
     W.surf(SURF_PLAIN, mat).col(col).cell().win();
     const ledge = fi === vp.stack.lv - 1;
     wallAround(sp.x0, sp.x1, ya, yb, wins, (xa, xb, y0, y1) => {
-      wear(W, xa, xb, y1, wins, ledge && y1 > yb - 1e-3);
+      // the piece over a window carries on the wash of the sill of the window above it, across the line of the floor
+      let over = null;
+      if (!ledge && !seg.bay && y1 > yb - 1e-3 && y0 > ya + 1e-3) {
+        for (const w of wins) {
+          if (Math.abs(w.x0 - xa) > 0.02 || (seg.bayAt && seg.bayAt(fi + 1, w.k))) continue;
+          const up = windowAt(vp, seg, w.k, fi + 1);
+          if (up && !up.door && Math.abs(up.x0 - xa) < 0.25 && up.y0 > y1 && up.y0 - y1 < 1.6) over = up;
+        }
+      }
+      if (over) wear(W, xa, xb, over.y0, [{ x0: xa, x1: xb, y0: over.y0 }], false);
+      else wear(W, xa, xb, y1, wins, ledge && y1 > yb - 1e-3);
       W.face(xa, y0, xb, y1, 0);
     });
     W.cell().win();
@@ -471,7 +485,9 @@ function groundBand(E, seg, sp, gTop) {
     }
     W.surf(SURF_PLAIN, mat).col(col);
     // (a belt runs over the ground floor of a street front only: a yard wall goes on without a ledge)
-    if (relief) wear(W, xa, xb, y1, sills, ((front && st.beltA) || st.lv === 1) && y1 > gTop - 1e-3, !front && y0 < 0.05 && y1 > gTop - 1e-3 ? 16 : 0);
+    // (a pier that stands from the pavement to the top of the ground floor: cable boxes in a yard, pasted notices on both sides)
+    const pier = y0 < 0.05 && y1 > gTop - 1e-3;
+    if (relief) wear(W, xa, xb, y1, sills, ((front && st.beltA) || st.lv === 1) && y1 > gTop - 1e-3, !pier ? 0 : !front ? 16 : seg.kind === KIND_STREET && !seg.tierA && !vp.sacral && !vp.palace ? 32 : 0);
     W.face(xa, y0, xb, y1, 0);
     if (relief) W.cell().win();
   };

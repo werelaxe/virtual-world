@@ -15,7 +15,11 @@
 import earcut from 'earcut';
 
 /** Material classes of the body (`aInfo.x`): roughness and metalness are looked up by the material. */
-export const MAT = Object.freeze({ ENAMEL: 0, STONE: 1, MARBLE: 2, BRONZE: 3, GLASS: 4, FABRIC: 5, STEEL: 6, GOLD: 7, PLASTIC: 8, PAINT: 9 });
+export const MAT = Object.freeze({
+  ENAMEL: 0, STONE: 1, MARBLE: 2, BRONZE: 3, GLASS: 4, FABRIC: 5, STEEL: 6, GOLD: 7, PLASTIC: 8, PAINT: 9,
+  /** the slats of a roller shutter: the material draws them 8 cm apart (shopfront.js `drawShutter`) */
+  SHUTTER: 10,
+});
 /** Light classes (`aInfo.y`, `iInfo.y`). */
 export const LIT = Object.freeze({
   NONE: 0,
@@ -31,9 +35,21 @@ export const LIT = Object.freeze({
   HALO: 5,
   /** the coloured face of a box lit from inside: deeper than its white letters (body only) */
   FACE: 6,
+  /** an «Открыто» sign: shines while its shop trades (the hours ride in the upper bits, `hours`), by day too */
+  OPEN: 7,
 });
 /** Visibility classes (`aInfo.w`, `iInfo.w`). */
-export const VIS = Object.freeze({ ALWAYS: 0, AWNING_OPEN: 1, AWNING_SHUT: 2, HOLIDAY: 3 });
+export const VIS = Object.freeze({
+  ALWAYS: 0, AWNING_OPEN: 1, AWNING_SHUT: 2, HOLIDAY: 3,
+  /** shown while the shop trades (the «Открыто» side of a door card, the board on the pavement), and while it does not */
+  SHOP_OPEN: 4, SHOP_SHUT: 5,
+});
+/**
+ * The hours of a shop (facade/hours.js `hoursCode`) as the bits both writers add to what they write until `hours(null)`:
+ * the closing code in the eights of the light byte, the opening code in the sixteens of the visibility byte (whose
+ * eight is the fade class). Read by `sigOpen` of the materials.
+ */
+const hoursBits = (code) => (code ? [8 * (code.c & 31), 16 * (code.o & 15)] : [0, 0]);
 /** Glyph modes (`iInfo.x`). */
 export const MODE = Object.freeze({
   FILL: 0, SIDE: 1, HALO: 2, TUBE: 3, ENGRAVED: 4,
@@ -121,6 +137,7 @@ export class BodyWriter {
     this.i = [0, 0, 0, 0];
     /** Fade class added to the visibility byte as `8 * fadeClass`: 1 = a close thing (material `uSigFadeClose`). */
     this.fadeClass = 0;
+    this.hb = [0, 0];
     /** @type {Frame} */
     this.f = null;
     this.min = [Infinity, Infinity, Infinity];
@@ -144,6 +161,11 @@ export class BodyWriter {
   /** Material class, light class, wave weight, visibility class. */
   info(mat = 0, lit = 0, wave = 0, vis = 0) {
     this.i = [mat, lit, wave, vis];
+    return this;
+  }
+  /** The hours of the shop whose things follow (for `VIS.SHOP_OPEN`, `VIS.SHOP_SHUT`, `LIT.OPEN`); null ends it. */
+  hours(code) {
+    this.hb = hoursBits(code);
     return this;
   }
   wave(w) {
@@ -175,9 +197,9 @@ export class BodyWriter {
     C[this.col.n++] = this.c[2];
     const I = this.inf.a;
     I[this.inf.n++] = this.i[0];
-    I[this.inf.n++] = this.i[1];
+    I[this.inf.n++] = this.i[1] + this.hb[0];
     I[this.inf.n++] = this.i[2];
-    I[this.inf.n++] = this.i[3] + 8 * this.fadeClass;
+    I[this.inf.n++] = this.i[3] + 8 * this.fadeClass + this.hb[1];
     return k;
   }
   /** Add a vertex at local (a, b, c) with a local normal. */
@@ -362,8 +384,14 @@ export class GlyphWriter {
     this.count = 0;
     /** Fade class added to the visibility byte as `8 * fadeClass` (see BodyWriter). */
     this.fadeClass = 0;
+    this.hb = [0, 0];
     this.min = [Infinity, Infinity, Infinity];
     this.max = [-Infinity, -Infinity, -Infinity];
+  }
+  /** The hours of the shop whose letters follow (see `BodyWriter.hours`); null ends it. */
+  hours(code) {
+    this.hb = hoursBits(code);
+    return this;
   }
   /**
    * One glyph quad in world vectors.
@@ -392,9 +420,9 @@ export class GlyphWriter {
     this.col.a[this.col.n++] = col[2];
     this.col.a[this.col.n++] = col.length > 3 ? col[3] : 255;
     this.inf.a[this.inf.n++] = info[0] || 0;
-    this.inf.a[this.inf.n++] = info[1] || 0;
+    this.inf.a[this.inf.n++] = (info[1] || 0) + this.hb[0];
     this.inf.a[this.inf.n++] = info[2] === undefined ? 128 : info[2];
-    this.inf.a[this.inf.n++] = (info[3] || 0) + 8 * this.fadeClass;
+    this.inf.a[this.inf.n++] = (info[3] || 0) + 8 * this.fadeClass + this.hb[1];
     this.count++;
   }
   /**

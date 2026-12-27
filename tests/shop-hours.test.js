@@ -1,6 +1,6 @@
 /** Opening hours of the shops after dark (src/world/facade/hours.js): shares of lit windows by the hour and the trade. */
 import { describe, it, expect } from 'vitest';
-import { DISPLAY, HOURS_GLSL, STANDBY, shopHour, shopLamp, shopOn } from '../src/world/facade/hours.js';
+import { DISPLAY, DOOR_SHEET, HOURS_GLSL, STANDBY, doorSheet, hoursCode, hoursText, shopClock, shopHour, shopHours, shopLamp, shopOn } from '../src/world/facade/hours.js';
 import { INTERIOR_GLSL } from '../src/world/facade/interior.js';
 import { GLASS_GLSL } from '../src/world/landmark/glass.js';
 
@@ -62,10 +62,66 @@ describe('shop hours', () => {
     expect(STANDBY).toBeLessThan(DISPLAY / 5);
   });
   it('has the same table in the shaders of the houses and the landmarks', () => {
-    expect(HOURS_GLSL).toContain('vec4 FAC_HOURS[13]');
-    expect((HOURS_GLSL.match(/vec4\(-?\d+\.\d{3}/g) || []).length).toBe(26);
+    expect(HOURS_GLSL).toContain('vec4 FAC_HOURS[15]');
+    expect((HOURS_GLSL.match(/vec4\(-?\d+\.\d{3}/g) || []).length).toBe(30);
     expect(INTERIOR_GLSL).toContain('float facShopOn(int trade, float ten, float first)');
     expect(GLASS_GLSL).toContain('facShopOn(trade, ten, 1.0)');
-    for (let t = 0; t < 13; t++) expect(shopLamp(t, 0.5)).toBeGreaterThan(0xe00000);
+    for (let t = 0; t < 15; t++) expect(shopLamp(t, 0.5)).toBeGreaterThan(0xe00000);
+  });
+});
+
+describe('the hours on the door (street.md 4.5)', () => {
+  it('opens and closes every shop on a half hour, and the lamps switch at those very times', () => {
+    for (let t = 0; t < 15; t++) {
+      for (let k = 1; k < 256; k += 3) {
+        for (const first of [0, 1]) {
+          const h = shopHours(t, k / 255, first);
+          if (h.never || h.all) continue;
+          expect(h.open * 2).toBe(Math.round(h.open * 2));
+          expect(h.close * 2).toBe(Math.round(h.close * 2));
+          expect(h.close).toBeGreaterThan(h.open);
+          expect(h.close).toBeLessThanOrEqual(24);
+          const lamp = shopOn(t, k / 255, h.open, first);
+          expect(shopOn(t, k / 255, h.close - 0.01, first)).toBe(lamp);
+          expect(shopOn(t, k / 255, h.close, first)).toBeLessThan(lamp);
+          if (h.open > 0.01) expect(shopOn(t, k / 255, h.open - 0.01, first)).toBeLessThan(lamp);
+        }
+      }
+    }
+  });
+  it('prints the hours as a plate does', () => {
+    expect(shopClock(0)).toBe('06:00');
+    expect(shopClock(4.5)).toBe('10:30');
+    expect(shopClock(20)).toBe('02:00');
+    expect(hoursText({ open: 4, close: 16, all: false })).toBe('10:00–22:00');
+    expect(hoursText({ open: 0, close: 24, all: true })).toBe('Круглосуточно');
+    expect(shopHours(LOBBY, 0.3).all).toBe(true);
+    expect(shopHours(VACANT, 0.3).never).toBe(true);
+  });
+  it('packs the hours into the bits the signage shader reads', () => {
+    for (let t = 0; t < 15; t++) {
+      for (let k = 1; k < 256; k += 5) {
+        const h = shopHours(t, k / 255, 1);
+        const c = hoursCode(h);
+        expect(c.o).toBeGreaterThanOrEqual(0);
+        expect(c.o).toBeLessThan(16);
+        expect(c.c).toBeGreaterThanOrEqual(0);
+        expect(c.c).toBeLessThan(32);
+        if (h.never) expect(c.c).toBe(30);
+        else if (h.all) expect(c.c).toBe(31);
+        else {
+          // the shader's reading: open from o / 2, closed from 11 + c / 2 (hours since 06:00)
+          expect(c.o / 2).toBe(h.open);
+          expect(11 + c.c / 2).toBe(h.close);
+          expect(c.c).toBeLessThan(30);
+        }
+      }
+    }
+  });
+  it('puts the sheet with the hours on about half the doors', () => {
+    let n = 0;
+    for (let k = 1; k < 256; k++) if (doorSheet(k / 255)) n++;
+    expect(n / 255).toBeGreaterThan(DOOR_SHEET.share - 0.1);
+    expect(n / 255).toBeLessThan(DOOR_SHEET.share + 0.1);
   });
 });

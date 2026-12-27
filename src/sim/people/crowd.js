@@ -227,6 +227,10 @@ export class Crowd {
     this.arms = new Uint8Array(cap);
     this.head = new Float32Array(cap);
     this.headT = new Float32Array(cap);
+    // what catches a walker's eye for a moment (a sight, a shop window): a point, and whether there is one
+    this.lookX = new Float32Array(cap);
+    this.lookZ = new Float32Array(cap);
+    this.lookK = new Uint8Array(cap);
     this.why = new Uint8Array(cap);
     this.tx = new Float32Array(cap);
     this.tz = new Float32Array(cap);
@@ -2347,8 +2351,39 @@ export class Crowd {
           const S = strideOf(this.rec[i * STRIDE + L.H], v, this.rec[i * STRIDE + L.SEED]);
           this.phase[i] = (this.phase[i] + (dtI * v) / S) % 1;
         }
-        // head
-        this.head[i] += (this.headT[i] - this.head[i]) * Math.min(1, dtI * 2.5);
+        // head: the eyes are caught by the player who comes close, by the sight, by a shop window; else the thoughts wander.
+        // (Not those who read a phone, play or paint. A glance at the player lasts a moment and not everyone gives one, but
+        // nobody ignores a person who stands within two steps before them.)
+        let ht = this.headT[i];
+        let rate = 2.5;
+        if (this.act[i] === 0 && (this.arms[i] & 15) !== ARM.PHONE) {
+          let lx = 0;
+          let lz = 0;
+          let on = 0;
+          if (this._hasPlayer) {
+            const dx = this.px - this.x[i];
+            const dz = this.pz - this.z[i];
+            const d2 = dx * dx + dz * dz;
+            if (d2 < GLANCE_FAR2 && d2 > 0.04 && (d2 < GLANCE_SURE2 || hash01(i * 7919 + this.gen[i], Math.floor(this._time * 0.6 + i * 0.37)) < (d2 < 12 ? 0.45 : 0.22))) {
+              lx = dx;
+              lz = dz;
+              on = 2;
+            }
+          }
+          if (on === 0 && m2 === MODE.WALK && this.lookK[i] === 1) {
+            lx = this.lookX[i] - this.x[i];
+            lz = this.lookZ[i] - this.z[i];
+            on = 1;
+          }
+          if (on !== 0) {
+            const rel = headTurn(lx, lz, this.yaw[i]);
+            if (rel === rel) {
+              ht = rel;
+              rate = on === 2 ? 5 : 3;
+            }
+          }
+        }
+        this.head[i] += (ht - this.head[i]) * Math.min(1, dtI * rate);
       }
     }
   }
@@ -3315,10 +3350,39 @@ export class Crowd {
     return g.inWell === true && g.wellLeft < 0.55;
   }
 
+  /**
+   * What catches a walker's eye for the next moment (life.md 6.3): visitors look up at the sight they walk past, anyone may look into a
+   * shop window beside the way. The head turns there while they walk on (`update`); it takes none of the crowd's random numbers.
+   */
+  _lookFor(i, k) {
+    this.lookK[i] = 0;
+    const P = this.places;
+    if (!P) return;
+    // (a turned head is seen from near only: nobody further off is asked)
+    if ((this.x[i] - this.px) ** 2 + (this.z[i] - this.pz) ** 2 > LOOK_SEEN2) return;
+    const h = hash01(i * 7919 + this.gen[i], Math.floor(this._time * 1.3));
+    const visitor = k === KIND.TOURIST || k === KIND.GUIDE || k === KIND.CHILD;
+    if (h < (visitor ? 0.5 : 0.1)) {
+      const lm = P.landmarkNear(this.x[i], this.z[i], 170);
+      if (lm) {
+        this.lookX[i] = lm.x;
+        this.lookZ[i] = lm.z;
+        this.lookK[i] = 1;
+        return;
+      }
+    }
+    if (h > 0.72 && P.nearest(PLACE.SHOP, this.x[i], this.z[i], 8, _phit)) {
+      this.lookX[i] = _phit.x;
+      this.lookZ[i] = _phit.z;
+      this.lookK[i] = 1;
+    }
+  }
+
   /** Occasional decisions of a walker: stop at a shop window, take a photograph, look around. */
   _decide(i, c) {
     const rng = this.rng;
     const k = this.kind[i];
+    this._lookFor(i, k);
     if (this.leader[i] >= 0) {
       this.headT[i] = (rng.next() - 0.5) * 0.5;
       return;
@@ -3841,6 +3905,35 @@ function setGain(h, v) {
   else if (h.gain && 'value' in h.gain) h.gain.value = v;
   else if ('gain' in h && typeof h.gain === 'number') h.gain = v;
   else if ('volume' in h) h.volume = v;
+}
+
+/** Within this of the player or the camera the heads of walkers turn to sights and shop windows (metres, squared). */
+const LOOK_SEEN2 = 45 * 45;
+
+/** A glance at the player: from how far anyone may give one, and within which nobody fails to (metres, squared; estimates). */
+const GLANCE_FAR2 = 5.5 * 5.5;
+const GLANCE_SURE2 = 1.8 * 1.8;
+
+/** A number 0..1 from two whole numbers (who and when): for what must not use up the crowd's random numbers. */
+export function hash01(a, b) {
+  let h = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b)) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39) >>> 0;
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * How far the head turns (radians, the way the body's yaw counts) to look at a point `(dx, dz)` away from a body that faces `yaw`: most of the way,
+ * the eyes do the rest; NaN when the point lies behind the shoulder, where nobody turns the head to while walking on.
+ */
+export function headTurn(dx, dz, yaw) {
+  let rel = Math.atan2(-dx, -dz) - yaw;
+  rel -= Math.round(rel / (2 * Math.PI)) * 2 * Math.PI;
+  if (!(rel > -1.3 && rel < 1.3)) return NaN;
+  return Math.max(-1.05, Math.min(1.05, rel * 0.9));
 }
 
 /** Turn the body yaw of agent `i` towards `target` by at most `rate` radians. */

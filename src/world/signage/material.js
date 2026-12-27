@@ -20,6 +20,7 @@ import {
 import { extendMaterial, defineChunk } from '../../core/shader.js';
 import { geometryFromMeshData } from '../meshdata.js';
 import { GLOW_EDGE } from './writer.js';
+import { SHOP_UNIFORMS } from '../facade/hours.js';
 
 defineChunk(
   'vw_signage',
@@ -36,9 +37,23 @@ float sigFade(vec3 world, vec2 fade) {
   float d = length(world - cameraPosition);
   return 1.0 - clamp((d - fade.x) / max(fade.y - fade.x, 1.0), 0.0, 1.0);
 }
-// the visibility byte carries the fade class in its eights: 0 the draw distance, 1 a close thing
+// the visibility byte carries the fade class in its eight: 0 the draw distance, 1 a close thing
 float sigClass(float vis) {
-  return floor(vis / 8.0 + 0.01);
+  float c = floor(vis / 8.0 + 0.01);
+  return c - 2.0 * floor(c * 0.5 + 0.01);
+}
+// the class of a light or visibility byte: its lowest three bits
+float sigLow(float v) {
+  return v - 8.0 * floor(v / 8.0 + 0.01);
+}
+// 1 while a shop trades: its hours ride in the upper bits of the light and the visibility byte (writer.js \`hours\`,
+// facade/hours.js \`hoursCode\`); hour: hours since 06:00
+float sigOpen(float litByte, float visByte, float hour) {
+  float c = floor(litByte / 8.0 + 0.01);
+  float o = floor(visByte / 16.0 + 0.01);
+  if (c > 30.5) return 1.0;
+  if (c > 29.5) return 0.0;
+  return step(o * 0.5, hour) * (1.0 - step(11.0 + c * 0.5, hour));
 }
 `,
 );
@@ -58,6 +73,8 @@ export function makeUniforms(envUniforms) {
     uSigAtlas: { value: null },
     uSigAtlasInfo: { value: new Vector3(32, 1 / 32, 1 / 36) },
     uLampsOn: u.uLampsOn || u.uNight || { value: 0 },
+    /** Hours since 06:00 (facade/hours.js): the door cards and «Открыто» signs of the shops follow it. */
+    uShopHour: SHOP_UNIFORMS.uShopHour,
     uTime: u.uTime || { value: 0 },
     uWind: u.uWind || { value: new Vector3() },
   };
@@ -72,24 +89,28 @@ export function makeBodyMaterial(U) {
   mat.name = 'signage.body';
   extendMaterial(mat, {
     id: 'signage-body',
-    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uSigFlags: U.uSigFlags, uLampsOn: U.uLampsOn, uTime: U.uTime, uWind: U.uWind },
+    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uSigFlags: U.uSigFlags, uLampsOn: U.uLampsOn, uShopHour: U.uShopHour, uTime: U.uTime, uWind: U.uWind },
     vertexHeader: /* glsl */ `
 attribute vec4 aInfo;
 uniform float uSigAwning;
 uniform float uSigFlags;
+uniform float uShopHour;
 uniform float uTime;
 uniform vec3 uWind;
 varying vec4 vSigInfo;
-varying vec3 vSigWorld;`,
+varying vec3 vSigWorld;
+#include <vw_signage>`,
     vertex: {
       begin_vertex: /* glsl */ `
 vSigInfo = aInfo;
 {
-  float vis = aInfo.w - 8.0 * floor(aInfo.w / 8.0 + 0.01);
+  float vis = sigLow(aInfo.w);
   float keep = 1.0;
   if (vis > 0.5 && vis < 1.5) keep = uSigAwning;
   else if (vis > 1.5 && vis < 2.5) keep = 1.0 - uSigAwning;
-  else if (vis > 2.5) keep = uSigFlags;
+  else if (vis > 2.5 && vis < 3.5) keep = uSigFlags;
+  else if (vis > 3.5 && vis < 4.5) keep = sigOpen(aInfo.y, aInfo.w, uShopHour);
+  else if (vis > 4.5 && vis < 5.5) keep = 1.0 - sigOpen(aInfo.y, aInfo.w, uShopHour);
   float wave = aInfo.z / 255.0;
   if (wave > 0.0) {
     float wind = min(length(uWind), 12.0);
@@ -105,32 +126,42 @@ vSigInfo = aInfo;
 uniform vec2 uSigFade;
 uniform vec2 uSigFadeClose;
 uniform float uLampsOn;
+uniform float uShopHour;
 varying vec4 vSigInfo;
 varying vec3 vSigWorld;
 #include <vw_signage>`,
     fragment: {
       clipping_planes_fragment: /* glsl */ `
 if (sigFade(vSigWorld, sigClass(vSigInfo.w) > 0.5 ? uSigFadeClose : uSigFade) < sigDither(gl_FragCoord.xy)) discard;`,
-      color_fragment: 'diffuseColor.rgb = sigLinear(clamp(diffuseColor.rgb, 0.0, 1.0));',
+      color_fragment: /* glsl */ `
+diffuseColor.rgb = sigLinear(clamp(diffuseColor.rgb, 0.0, 1.0));
+if (vSigInfo.x > 9.5) {
+  // the slats of a roller shutter, 8 cm each: a dark joint under every one; from afar their mean
+  float rib = abs(fract(vSigWorld.y / 0.08) - 0.5) * 2.0;
+  float near = 1.0 - smoothstep(12.0, 40.0, length(vSigWorld - cameraPosition));
+  diffuseColor.rgb *= mix(0.86, 0.62 + 0.42 * smoothstep(0.0, 0.55, rib), near);
+}`,
       roughnessmap_fragment: /* glsl */ `
 {
   float m = vSigInfo.x;
-  roughnessFactor = m < 0.5 ? 0.32 : m < 1.5 ? 0.5 : m < 2.5 ? 0.3 : m < 3.5 ? 0.42 : m < 4.5 ? 0.12 : m < 5.5 ? 0.92 : m < 6.5 ? 0.45 : m < 7.5 ? 0.3 : m < 8.5 ? 0.5 : 0.78;
+  roughnessFactor = m < 0.5 ? 0.32 : m < 1.5 ? 0.5 : m < 2.5 ? 0.3 : m < 3.5 ? 0.42 : m < 4.5 ? 0.12 : m < 5.5 ? 0.92 : m < 6.5 ? 0.45 : m < 7.5 ? 0.3 : m < 8.5 ? 0.5 : m < 9.5 ? 0.78 : 0.5;
 }`,
       metalnessmap_fragment: /* glsl */ `
 {
   float m = vSigInfo.x;
-  metalnessFactor = (m > 2.5 && m < 3.5) ? 0.55 : (m > 5.5 && m < 6.5) ? 0.35 : (m > 6.5 && m < 7.5) ? 0.7 : 0.0;
+  metalnessFactor = (m > 2.5 && m < 3.5) ? 0.55 : (m > 5.5 && m < 6.5) ? 0.35 : (m > 6.5 && m < 7.5) ? 0.7 : m > 9.5 ? 0.3 : 0.0;
 }`,
       emissivemap_fragment: /* glsl */ `
 {
-  float lit = vSigInfo.y;
+  float lit = sigLow(vSigInfo.y);
   float lamps = clamp(uLampsOn, 0.0, 1.0);
   vec3 c = diffuseColor.rgb;
   // a white panel at the light of a dark one would burn out and swallow its own lettering
   if (lit > 0.5 && lit < 1.5) totalEmissiveRadiance += c * 1.6 / (1.0 + 1.8 * dot(c, vec3(0.2126, 0.7152, 0.0722))) * lamps;
   else if (lit > 1.5 && lit < 2.5) totalEmissiveRadiance += c * (0.35 + 1.4 * lamps);
-  else if (lit > 5.5) totalEmissiveRadiance += c * 0.5 * lamps;
+  else if (lit > 5.5 && lit < 6.5) totalEmissiveRadiance += c * 0.5 * lamps;
+  // (a pale page behind glass glows softly, so that its print stays readable; a coloured tube glows in full)
+  else if (lit > 6.5) totalEmissiveRadiance += c * (0.3 + 0.9 * lamps) * mix(1.0, 0.32, smoothstep(0.35, 0.7, min(c.r, min(c.g, c.b)))) * sigOpen(vSigInfo.y, vSigInfo.w, uShopHour);
 }`,
     },
   });
@@ -149,7 +180,7 @@ export function makeGlyphMaterial(U) {
   mat.name = 'signage.glyphs';
   extendMaterial(mat, {
     id: 'signage-glyphs',
-    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uLampsOn: U.uLampsOn, uSigAtlas: U.uSigAtlas, uSigAtlasInfo: U.uSigAtlasInfo },
+    uniforms: { uSigFade: U.uSigFade, uSigFadeClose: U.uSigFadeClose, uSigAwning: U.uSigAwning, uLampsOn: U.uLampsOn, uShopHour: U.uShopHour, uSigAtlas: U.uSigAtlas, uSigAtlasInfo: U.uSigAtlasInfo },
     vertexHeader: /* glsl */ `
 attribute vec3 iPos;
 attribute vec3 iRight;
@@ -158,12 +189,14 @@ attribute float iCell;
 attribute vec4 iColor;
 attribute vec4 iInfo;
 uniform float uSigAwning;
+uniform float uShopHour;
 uniform vec3 uSigAtlasInfo;
 varying vec2 vSigUv;
 varying vec4 vSigColor;
 varying vec4 vSigInfo;
 varying vec4 vSigQ;
-varying vec3 vSigWorld;`,
+varying vec3 vSigWorld;
+#include <vw_signage>`,
     vertex: {
       beginnormal_vertex: {
         replace: /* glsl */ `
@@ -185,8 +218,9 @@ vec3 transformed = iPos + iRight * position.x + iUp * position.y;
   vSigInfo = iInfo;
   vec2 half2 = 0.5 * vec2(length(iRight), length(iUp));
   vSigQ = vec4((position.xy * 2.0 - 1.0) * half2, half2);
-  float gVis = iInfo.w - 8.0 * floor(iInfo.w / 8.0 + 0.01);
+  float gVis = sigLow(iInfo.w);
   if (gVis > 0.5 && gVis < 1.5 && uSigAwning < 0.5) transformed = vec3(0.0);
+  if (gVis > 3.5 && gVis < 5.5 && (sigOpen(iInfo.y, iInfo.w, uShopHour) > 0.5) != (gVis < 4.5)) transformed = vec3(0.0);
 }`,
       },
       project_vertex: 'vSigWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
@@ -196,6 +230,7 @@ uniform sampler2D uSigAtlas;
 uniform vec2 uSigFade;
 uniform vec2 uSigFadeClose;
 uniform float uLampsOn;
+uniform float uShopHour;
 varying vec2 vSigUv;
 varying vec4 vSigColor;
 varying vec4 vSigInfo;
@@ -225,7 +260,10 @@ float sigCore = 1.0; // share of the letter itself in what is drawn, the rest is
     sigGlow = 1.0;
   } else {
     sigAlpha = smoothstep(t - w, t + w, d);
-    if (mode < 0.5 && vSigInfo.y > 0.5 && vSigInfo.y < 1.5) {
+    float litC = sigLow(vSigInfo.y);
+    // the tubes of an «Открыто» sign whose shop is closed are dark glass
+    if (litC > 6.5 && sigOpen(vSigInfo.y, vSigInfo.w, uShopHour) < 0.5) c = c * 0.1 + 0.015;
+    if (mode < 0.5 && litC > 0.5 && litC < 1.5) {
       // a letter lit from inside sits in a dark can: by night its rim keeps the strokes and the letters apart
       float a = max(sigAlpha, smoothstep(t - 0.17 - w, t, d) * 0.62 * lamps * (1.0 - smoothstep(0.2, 0.42, w)));
       sigCore = sigAlpha / max(a, 1e-3);
@@ -244,7 +282,7 @@ float sigCore = 1.0; // share of the letter itself in what is drawn, the rest is
       metalnessmap_fragment: 'if (vSigInfo.x > 3.5) metalnessFactor = 0.25;',
       emissivemap_fragment: /* glsl */ `
 {
-  float lit = vSigInfo.y;
+  float lit = sigLow(vSigInfo.y);
   float lamps = clamp(uLampsOn, 0.0, 1.0);
   vec3 c = diffuseColor.rgb;
   float k = 0.0;
@@ -260,7 +298,8 @@ float sigCore = 1.0; // share of the letter itself in what is drawn, the rest is
   else if (lit > 1.5 && lit < 2.5) k = 0.5 + 1.6 * lamps;
   else if (lit > 2.5 && lit < 3.5) k = 0.5 + mix(1.6, 3.0, far) * lamps;
   else if (lit > 3.5 && lit < 4.5) k = 1.8 * lamps;
-  else if (lit > 4.5) k = (vSigInfo.x > 4.5 ? 1.0 : mix(1.1, 1.7, far)) * lamps;
+  else if (lit > 4.5 && lit < 6.5) k = (vSigInfo.x > 4.5 ? 1.0 : mix(1.1, 1.7, far)) * lamps;
+  else if (lit > 6.5) k = (0.7 + 1.1 * lamps) * sigOpen(vSigInfo.y, vSigInfo.w, uShopHour);
   totalEmissiveRadiance += c * k;
   if (sigGlow > 0.5) diffuseColor.rgb *= 0.15;
 }`,

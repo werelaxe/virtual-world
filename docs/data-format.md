@@ -14,6 +14,8 @@ public/data/<id>/nav.vwz                gzip(JSON): whole-city navigation graph,
 public/data/<id>/addresses.vwz          gzip(JSON): streets and house numbers for the search on the map
 public/data/<id>/overview.png           whole-city ground overview (RGBA; water has alpha 0)
 public/data/<id>/relief.vwz             gzip(JSON): ground heights; only a city with hills has it
+public/data/<id>/photos/index.json      photo surfaces of landmarks: panels, colours, credits (scripts/pack-photos.py)
+public/data/<id>/photos/<landmark>.webp one atlas of photographs a landmark; fetched only near it
 ```
 
 `.vwz` is a plain gzip stream. Readers must check the gzip magic bytes (1f 8b) and fall back to parsing the
@@ -1060,6 +1062,57 @@ north-west corner of `manifest.overview` bounds.
   blends towards a water colour rather than black.
 - Stored as an 8-bit palette PNG with per-entry alpha, which every browser decodes to RGBA: opaque pixels are
   exactly alpha 255.
+
+## photos/
+
+Photo surfaces of the landmarks (rules and sources: `docs/photos.md`), written by `scripts/pack-photos.py` from
+`scripts/photos/sources.json`, not by the pipeline of `tools/`. A city without photo surfaces has no such folder.
+Nothing here is part of the first load: the index is fetched after the start of the city, an atlas when the player is
+near its landmark.
+
+- `photos/<landmark>.webp`: the atlas of one landmark, WebP with alpha, sRGB, at most 2048 px a side and about 400 kB.
+  Each panel is straightened to its real proportions; alpha is the shape it was cut to (0 outside), and the colours
+  run on under alpha 0, so that mip levels stay clean. Panels lie 16 px apart.
+- `photos/index.json`:
+
+```jsonc
+{
+  "version": 1,
+  "landmarks": {
+    "savior-on-blood": {                    // landmark id = the name of its atlas
+      "file": "savior-on-blood.webp",
+      "bytes": 402422, "size": [1568, 1760], "sha256": "c1fb...",
+      "panels": {
+        "west-crucifixion": {               // the id a model passes to g.photo()
+          "m": [3.6, 4.1],                  // real width and height, metres
+          "mean": "#92836B",                // mean colour inside the shape (sRGB of the linear mean)
+          "grid": [5, 6, "92836B51..."],    // columns, rows, then (cols+1) x (rows+1) colours RRGGBB of the corners
+                                            // of the cells, row by row from the top left: what the surface shows
+                                            // until the atlas is there
+          "outline": [[0.025, 0], ...],     // its shape in the unit square, u right, v UP, counter-clockwise
+          "surface": "mosaic",              // mosaic | paint | relief | stone | wood | metal: how it is shaded
+          "glint": 0.7,                     // 0..1, how strongly gold smalt flashes (mosaic)
+          "source": "sob-west-crucifixion", // key of "sources"
+          "shows": "...",                   // what it is, in words
+          "uv": [0.0054, 0.0048, 0.578, 0.586],  // its rectangle in the atlas: u0, v0, u1, v1 with v DOWN
+                                            // (v0 = top of the panel), half a texel in from its edge
+          "px": [8, 8, 899, 1024]           // the same in pixels: x, y, width, height
+        }
+      }
+    }
+  },
+  "sources": {                              // only the photographs in use
+    "sob-west-crucifixion": { "title": "File:....jpg", "author": "...", "licence": "CC BY-SA 4.0",
+                              "licenceUrl": "https://...", "page": "https://commons.wikimedia.org/wiki/File:..." }
+  },
+  "authors": ["..."],                       // each author once, for the credit in the help
+  "note": "..."                             // the licence of the atlases (share alike)
+}
+```
+
+A reader takes a panel it cannot read (a missing or malformed field) as absent and draws the model's stand-in;
+`grid` may be missing or unreadable (then the mean colour stands in). `.venv/bin/python -I scripts/pack-photos.py --check`
+says whether the atlases on disk are the ones of the index.
 
 ## landmarks-info.json
 

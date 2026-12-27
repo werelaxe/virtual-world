@@ -5,8 +5,10 @@
  *
  * - vehicles/catalog.js  body types, shares, colours and liveries (life.md §3.1-3.3);
  * - vehicles/build.js    procedural bodies at three levels of detail (built in a worker, `vehicles.build`);
+ * - vehicles/close.js    the close-up level over them, for the few vehicles one stands beside (`vehicles.buildClose`,
+ *                        asked for only when `traffic.lodClose` is above 0); vehicles/nearest.js chooses them;
  * - vehicles/batch.js    one instanced draw per level for every body type (vertex-texture geometry), lamps,
- *                        plates, liveries and dirt in the shader;
+ *                        plates, liveries, lacquer and dirt in the shader;
  * - traffic/clock.js     street tiers, lane densities, hour / month / weather factors, kerb occupancy;
  * - traffic/sim.js       the moving cars on the street graph of `ctx.world.nav`;
  * - traffic/occlusion.js rays against the walls of `ctx.world.collision`: cars appear and go out of sight behind
@@ -15,15 +17,18 @@
  *
  * Moving and parked cars share one `VehicleBatch`: the parked cars are its static range (rebuilt when the camera
  * has moved a few metres or turned a few degrees), the moving ones its dynamic range (every frame). Three draw
- * calls plus the shadow pass of the nearest level.
+ * calls plus the shadow pass of the nearest level, which goes into the nearest shadow map only; the draw call saved
+ * there pays for the close-up level: at most `CLOSE_CAPACITY` vehicles within `traffic.lodClose` metres, the nearest
+ * first, which leave a stand-in at the nearest level that only casts their shadow.
  *
  * Settings (`Движение`): `traffic.enabled`, `traffic.density`, `traffic.distance`, `traffic.drawDistance`,
- * `traffic.max`, `traffic.parkedDensity`, `traffic.parkedDistance`, `traffic.lodNear`, `traffic.lodMid`,
- * `traffic.shadows`, `traffic.sound`, `traffic.headlights`.
+ * `traffic.max`, `traffic.parkedDensity`, `traffic.parkedDistance`, `traffic.lodClose`, `traffic.lodNear`,
+ * `traffic.lodMid`, `traffic.shadows`, `traffic.sound`, `traffic.headlights`.
  *
  * ```js
  * const T = ctx.world.traffic;
- * T.stats();            // { moving, drawn, parked, parkedDrawn, lod: [n0, n1, n2], triangles, ms, ... }
+ * T.stats();            // { moving, drawn, parked, parkedDrawn, lod: [n0, n1, n2], close, triangles, ms, ... }
+ * T.plateOf(car.seed, car.look)   // the number plate the shader draws on a vehicle: { text: 'А 123 ВС 78', ... }
  * T.sim.cars            // the moving cars: { x, y, z, yaw, v, look, lights, why, ... } (traffic/sim.js)
  * T.lineup([{ x, z, yaw: 45, type: 'sedan', colour: 0x2a4a8a, lights: T.LIGHTS.LOW }]);   // inspection; null ends
  * T.parkedAt(x, z, 0.3, out)   // walkers: is (x, z) within 0.3 m of a car that stands? out: centre, heading, push out
@@ -36,9 +41,10 @@
  * road at night; see `HeadlightPools` below for the contract).
  */
 import { Matrix4, Vector3 } from 'three';
-import { VehicleBatch, LIGHTS, linearColours, makePlateAtlas } from './vehicles/batch.js';
+import { VehicleBatch, LIGHTS, linearColours, makePlateAtlas, plateOf } from './vehicles/batch.js';
 import { BODY, BODY_INDEX, LIVERY } from './vehicles/catalog.js';
 import { buildAllLods, packLod } from './vehicles/build.js';
+import { Nearest } from './vehicles/nearest.js';
 import { TrafficSim, WHY } from './traffic/sim.js';
 import { Occlusion } from './traffic/occlusion.js';
 import { parkedOnEdge, stopGrid, taxiRanks, policePosts, coachStand, weddingRow, COACH_HOURS, REC, P } from './traffic/parked.js';
@@ -55,6 +61,12 @@ const CATEGORY = 'Движение';
 const CAPACITY = [96, 900, 3200];
 /** Slots of the nearest level kept for moving cars when the parked rows are laid out. */
 const LOD0_RESERVE = 24;
+/**
+ * The close-up level (vehicles/close.js): the vehicles one stands beside, at most this many, the nearest first, of which
+ * the parked ones take at most `CLOSE_PARKED` (the rest is kept for what drives or waits at the light).
+ */
+const CLOSE_CAPACITY = 16;
+const CLOSE_PARKED = 10;
 /** The parked layout is rebuilt when the camera has moved this far (m) or turned this much (radians). */
 const STATIC_MOVE = 5;
 const STATIC_TURN = (8 * Math.PI) / 180;
@@ -164,6 +176,18 @@ function defineSettings(settings) {
     unit: 'м',
     default: 45,
     presets: { low: 25, medium: 35, high: 45, ultra: 60 },
+  });
+  def({
+    key: 'traffic.lodClose',
+    label: 'Машины: вид вплотную до',
+    description: 'Ближайшие машины в этом радиусе (не больше шестнадцати) рисуются для взгляда в упор: круглые арки, диски с тормозами за спицами, дворники, антенна, выхлопная труба. 0 — выключено',
+    type: 'range',
+    min: 0,
+    max: 30,
+    step: 1,
+    unit: 'м',
+    default: 15,
+    presets: { low: 0, medium: 10, high: 15, ultra: 20 },
   });
   def({
     key: 'traffic.lodMid',
@@ -884,8 +908,25 @@ async function buildGeometry(ctx) {
   return { lods, ms: performance.now() - t0, where: 'main' };
 }
 
+/** The close-up level, built once it is asked for (a worker, else here). */
+async function buildCloseGeometry(ctx) {
+  try {
+    const r = await ctx.workers.call('vehicles.buildClose', { width: 1024 }, { timeout: 120000, priority: 1 });
+    if (r && r.lod && r.lod.index) return { lod: r.lod, ms: r.ms, where: 'worker' };
+  } catch (err) {
+    console.warn('[traffic] worker build of the close-up level failed, building on the main thread:', err && err.message);
+  }
+  // (the builder is loaded only now: the first load does not carry it outside the worker)
+  const { buildCloseLod, packCloseLod } = await import('./vehicles/close.js');
+  const t0 = performance.now();
+  const lod = packCloseLod(buildCloseLod(BODY), 1024);
+  return { lod, ms: performance.now() - t0, where: 'main' };
+}
+
 const _look = { type: 0, colour: 0, accent: 0, livery: 0, metallic: false, dirt: 0 };
 const _lin = new Float32Array(6);
+const _nearParked = new Nearest(CLOSE_CAPACITY);
+const _nearMoving = new Nearest(CLOSE_CAPACITY);
 
 export default {
   id: 'traffic',
@@ -899,8 +940,10 @@ export default {
     const batch = new VehicleBatch(ctx, geo.lods, {
       name: 'cars',
       capacity: CAPACITY,
-      atlas: makePlateAtlas(seedFrom('plates', ctx.city.id || 'city')),
+      atlas: makePlateAtlas(),
+      plates: ctx.city.mod && ctx.city.mod.plates,
       shadows: true,
+      nearShadows: true,
     });
     for (const m of batch.meshes) ctx.scene.add(m);
     batch.lods[0].mesh.castShadow = !!set.get('traffic.shadows');
@@ -937,8 +980,26 @@ export default {
       visDist: 150,
       lodNear: set.get('traffic.lodNear'),
       lodMid: set.get('traffic.lodMid'),
+      lodClose: set.get('traffic.lodClose') || 0,
+      closeGeo: null,
+      closeAsked: false,
     };
     state = s;
+    // the close-up level costs a second of a worker and its textures: only where the setting asks for it
+    const wantClose = () => {
+      if (s.closeAsked || !(set.get('traffic.lodClose') > 0)) return;
+      s.closeAsked = true;
+      buildCloseGeometry(ctx).then((g) => {
+        if (state !== s) return;
+        s.closeGeo = g;
+        const mesh = batch.setClose(g.lod, CLOSE_CAPACITY);
+        mesh.visible = s.visible;
+        ctx.scene.add(mesh);
+        s.staticDirty = true;
+      });
+    };
+    wantClose();
+    s.off.push(set.onChange('traffic.lodClose', wantClose));
     if (sim) {
       sim.isVisible = (x, y, z) => {
         const cam = ctx.camera.position;
@@ -969,7 +1030,7 @@ export default {
         if (parked) parked.clear();
       }),
     );
-    for (const k of ['traffic.parkedDistance', 'traffic.lodNear', 'traffic.lodMid', 'traffic.drawDistance']) s.off.push(set.onChange(k, restatic));
+    for (const k of ['traffic.parkedDistance', 'traffic.lodNear', 'traffic.lodMid', 'traffic.lodClose', 'traffic.drawDistance']) s.off.push(set.onChange(k, restatic));
     s.off.push(
       set.onChange('traffic.enabled', (v) => {
         if (!v && sim) sim.clear();
@@ -1012,6 +1073,13 @@ export default {
         }
         return !!sim && sim.standingAt(x, z, pad, out, y, vMax);
       },
+      /**
+       * The number plate drawn on a vehicle (the shader composes it from the seed): `{ text, letters, digits, region }`.
+       * @param {number} seed the vehicle's seed (`car.seed`, a parked record's `P.SEED`) @param {{livery?: number}} [look]
+       */
+      plateOf(seed, look) {
+        return plateOf(seed, batch.regions, !!look && look.livery === LIVERY.POLICE);
+      },
       /** The moving cars (empty without a street graph). */
       get cars() {
         return sim ? sim.cars : [];
@@ -1026,19 +1094,21 @@ export default {
           parked: parked ? parked.count : 0,
           parkedDrawn: s.parkedDrawn,
           lod: counts,
+          close: batch.closeCount(),
           triangles: Math.round(batch.triangles()),
-          drawCalls: counts.filter((n) => n > 0).length,
+          drawCalls: counts.filter((n) => n > 0).length + (batch.closeCount() > 0 ? 1 : 0),
           ms: Math.round(s.ms * 1000) / 1000,
           msMax: Math.round(s.msMax * 1000) / 1000,
           geometryMs: Math.round(geo.ms),
           geometryBuiltIn: geo.where,
+          closeGeometryMs: s.closeGeo ? Math.round(s.closeGeo.ms) : null,
           sim: sim ? { ...sim.stats, effRadius: Math.round(sim.effRadius), time: Math.round(sim.time), occSegTests: s.occlusion ? s.occlusion.tests : 0 } : null,
         };
       },
       /**
        * Show posed vehicles instead of the traffic, for looking at the models (null restores the traffic).
        * Entry: `{ x, z, y?, yaw (compass degrees), type: id or index, colour, accent, livery, metallic, dirt,
-       * lights, steer, spin, seed, lod }`.
+       * lights, steer, spin, seed, lod }` (`lod: -1` asks for the close-up level whatever the distance).
        */
       lineup(list) {
         s.lineup = list ? list.map((e) => ({ ...e, type: typeof e.type === 'string' ? BODY_INDEX[e.type] : e.type || 0 })) : null;
@@ -1077,6 +1147,7 @@ export default {
     s.visDist = Math.max(150, 0.5 * s.drawDist);
     s.lodNear = set.get('traffic.lodNear');
     s.lodMid = Math.max(s.lodNear, set.get('traffic.lodMid'));
+    s.lodClose = batch.close ? Math.min(s.lodNear, set.get('traffic.lodClose') || 0) : 0;
 
     if (s.lineup) {
       writeLineup(s, cp);
@@ -1147,11 +1218,26 @@ export default {
       const D2 = s.drawDist * s.drawDist;
       const n0 = s.lodNear * s.lodNear;
       const n1 = s.lodMid * s.lodMid;
+      // the nearest few beside the camera at the close-up level, as many as the parked ones have left
+      const nc = s.lodClose * s.lodClose;
+      const near = _nearMoving;
+      near.reset(nc > 0 ? CLOSE_CAPACITY - batch.closeCount() : 0);
+      if (near.max > 0) {
+        for (const c of sim.cars) {
+          if (c.tunnel) continue;
+          const d2 = (c.x - cp.x) ** 2 + (c.y - cp.y) ** 2 + (c.z - cp.z) ** 2;
+          if (d2 < nc && batch.close.packed.index[c.look.type] >= 0 && inPlanes(_planes, c.x, c.y + 0.9, c.z, c.L * 0.5 + 0.6)) near.offer(d2, c, 0);
+        }
+      }
       for (const c of sim.cars) {
         if (c.tunnel) continue;
         const d2 = (c.x - cp.x) ** 2 + (c.y - cp.y) ** 2 + (c.z - cp.z) ** 2;
         if (d2 > D2) continue;
         if (!inPlanes(_planes, c.x, c.y + 0.9, c.z, c.L * 0.5 + 0.6)) continue;
+        if (d2 < nc && near.has(c, 0) && batch.addClose(c.x, c.y, c.z, c.yaw, c.pitch, c.lean, c.look, c.seed, c.spin, c.steer, c.lights, c.lin)) {
+          drawn++;
+          continue;
+        }
         let lod = d2 < n0 ? 0 : d2 < n1 ? 1 : 2;
         while (lod < 3 && !batch.add(lod, c.x, c.y, c.z, c.yaw, c.pitch, c.lean, c.look, c.seed, c.spin, c.steer, c.lights, c.lin)) lod++;
         if (lod < 3) drawn++;
@@ -1201,6 +1287,24 @@ function layoutParked(s, cp, dist) {
     const n0 = s.lodNear * s.lodNear;
     const n1 = s.lodMid * s.lodMid;
     const reserve = Math.min(LOD0_RESERVE, CAPACITY[0] >> 1);
+    // the nearest few at the close-up level: the layout stays while the camera walks `STATIC_MOVE`, so half of that further
+    const rc = s.lodClose > 0 ? s.lodClose + STATIC_MOVE * 0.5 : 0;
+    const nc = rc * rc;
+    const near = _nearParked;
+    near.reset(nc > 0 ? CLOSE_PARKED : 0);
+    if (near.max > 0) {
+      const index = batch.close.packed.index;
+      for (const ent of parked.edges.values()) {
+        if (!ent.n || Math.hypot(ent.x - cp.x, ent.z - cp.z) - ent.r > rc) continue;
+        const R = ent.recs;
+        for (let k = 0; k < ent.n; k++) {
+          const o = k * REC;
+          const d2 = (R[o + P.X] - cp.x) ** 2 + (R[o + P.Y] - cp.y) ** 2 + (R[o + P.Z] - cp.z) ** 2;
+          if (d2 >= nc || !(index[R[o + P.TYPE]] >= 0)) continue;
+          if (inPlanes(_staticPlanes, R[o + P.X], R[o + P.Y] + 0.9, R[o + P.Z], BODY[R[o + P.TYPE]].L * 0.5 + 0.6 + Math.sqrt(d2) * STATIC_MARGIN)) near.offer(d2, ent, k);
+        }
+      }
+    }
     for (const ent of parked.edges.values()) {
       if (!ent.n) continue;
       const de = Math.hypot(ent.x - cp.x, ent.z - cp.z) - ent.r;
@@ -1226,6 +1330,10 @@ function layoutParked(s, cp, dist) {
         for (let c = 0; c < 3; c++) {
           _lin[c] = R[o + P.PAINT + c];
           _lin[3 + c] = R[o + P.ACCENT + c];
+        }
+        if (d2 < nc && near.has(ent, k) && batch.addClose(x, y, z, R[o + P.YAW], R[o + P.PITCH], R[o + P.ROLL], _look, R[o + P.SEED], R[o + P.SPIN], R[o + P.STEER], R[o + P.LIGHTS], _lin)) {
+          n++;
+          continue;
         }
         while (lod < 3 && !batch.add(lod, x, y, z, R[o + P.YAW], R[o + P.PITCH], R[o + P.ROLL], _look, R[o + P.SEED], R[o + P.SPIN], R[o + P.STEER], R[o + P.LIGHTS], _lin)) lod++;
         if (lod < 3) n++;
@@ -1254,7 +1362,10 @@ function writeLineup(s, cp) {
     _look.metallic = e.metallic !== undefined ? !!e.metallic : true;
     _look.dirt = e.dirt || 0;
     const yaw = (-(e.yaw || 0) * Math.PI) / 180;
-    while (lod < 3 && !batch.add(lod, e.x, y, e.z, yaw, e.pitch || 0, e.roll || 0, _look, e.seed !== undefined ? e.seed : 0.37, e.spin || 0, e.steer || 0, e.lights || 0)) lod++;
+    const seed = e.seed !== undefined ? e.seed : 0.37;
+    if ((lod < 0 || (e.lod === undefined && d < s.lodClose)) && batch.addClose(e.x, y, e.z, yaw, e.pitch || 0, e.roll || 0, _look, seed, e.spin || 0, e.steer || 0, e.lights || 0)) continue;
+    if (lod < 0) lod = 0;
+    while (lod < 3 && !batch.add(lod, e.x, y, e.z, yaw, e.pitch || 0, e.roll || 0, _look, seed, e.spin || 0, e.steer || 0, e.lights || 0)) lod++;
   }
   batch.endDynamic();
   s.drawn = s.lineup.length;

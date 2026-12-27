@@ -6,15 +6,21 @@
  *   read as the folds of a curtain);
  * - `facGroove`: a rustication joint as a channel with a dark upper and a lit lower face, not a painted line;
  * - `facPlasterNear`: uneven trowelling lit from above, grain, repaired patches in a slightly other tone, splashed dirt
- *   over the plinth; on neglected walls hairline cracks and flaking down to the undercoat and the brick, in courtyards
- *   also the rising damp and the rectangles of paint rolled over graffiti;
+ *   over the plinth; on neglected walls hairline cracks, in courtyards also the rising damp; the rectangles of paint
+ *   rolled over graffiti;
  * - `facBrickNear`, `facStoneNear`, `facSlab`: the face of a brick, the crystals of granite, the slabs of a plinth with
  *   their joints, stains and air vents (limestone is bedded and pitted);
  * - `facWear`: the streaks the rain leaves under window sills, at their ends and under ledges, from what emit.js `wear`
  *   wrote about the piece of wall; `facFittings`: cable boxes on yard walls, seen in depth.
  *
- * How worn a wall is: `cond` 0 fresh .. 1 tired (colors.js) and `yard` 1 for the courtyard, firewall and passage finishes.
- * Parade fronts stay clean: a fresh front gets the trowel marks, the foot splashes and a rare patch, nothing else.
+ * - seen from across the street and further (the wear by rule of architecture.md 2.8): `facSoot`, the film of soot on a whole
+ *   front with the paths the rain washes in it, kept at every distance and neutral in the mean, so that a house keeps its colour
+ *   when it comes near; `facRepair`, stretches of new render left grey or painted in another tone; `facFlake`, render fallen
+ *   to the undercoat and the brick; `facNotices`, papers glued on the piers of a ground floor and what is left of them.
+ *
+ * How worn a wall is: `cond` 0 fresh .. 1 tired (colors.js; a yard wall takes its own, material.js) and `yard` 1 for the
+ * courtyard, firewall and passage finishes. Parade fronts stay clean: a fresh front gets the trowel marks, the foot splashes
+ * and a rare patch, nothing else.
  *
  * `FAC_DETAIL` (material.js): 2 everything, 1 the relief of the plaster and the joints, the dirt and the rain streaks
  * without patches, flaking, cracks, vents and boxes, 0 none of it.
@@ -40,6 +46,59 @@ float facStreak(vec2 m, float seed, float px) {
 #endif
   return clamp((a + b - 1.0) * 0.75 + 0.5, 0.0, 1.0);
 }
+// ---- soot and rain on a whole front (architecture.md 2.8)
+// How dirty the paint is at a place: 0 washed by the rain .. 1 under soot. Zones of several metres where the rain does not
+// reach, and in them the paths the water takes every time. Most of a wall is a little cleaner than its mean and the dirty
+// zones are much darker (median 0.22, one tenth above 0.7). The same at every distance (the fine runs give way to their
+// mean); the mean over a wall is FAC_SOOT_MEAN (0.303 far, 0.296 near: counted on 400 000 points).
+#define FAC_SOOT_MEAN 0.3
+float facSoot(vec2 m, float seed, float px) {
+  float z = vwNoise2(m * vec2(0.17, 0.1) + seed * 2.3);
+  float z2 = vwNoise2(m * vec2(0.61, 0.43) + seed * 0.7);
+  float r = vwNoise2(vec2(m.x * 1.7 + seed, m.y * 0.085));
+  float k = 1.0 - smoothstep(0.09, 0.26, px);
+  if (k > 0.0) r = mix(r, 0.5 * r + 0.5 * vwNoise2(vec2(m.x * 5.9 + seed * 1.7, m.y * 0.15 + seed)), k);
+  return 0.5 * smoothstep(0.4, 0.78, 0.62 * z + 0.38 * z2) + 0.12 * z2 + 0.38 * smoothstep(0.38, 0.72, r) * smoothstep(0.25, 0.7, z);
+}
+// How strong the soot is on a house: cond 0 fresh .. 1 tired, yard 1 on the yard side, first 1 on a parade street (kept painted)
+float facSootAmp(float cond, float yard, float first) {
+  return (0.06 + 0.2 * cond + 0.08 * cond * cond + 0.08 * yard) * (1.0 - 0.4 * first);
+}
+// The paint under it: darker and greyer where the soot lies, lighter and of full colour where the rain washes
+vec3 facSooted(vec3 c, float soot, float a) {
+  float d = soot - FAC_SOOT_MEAN;
+  c *= 1.0 - 2.0 * a * d;
+  return mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 0.95, 0.88), clamp(1.6 * a * d, -0.15, 0.5));
+}
+// Repairs one sees from across the street: a stretch of new render left grey, or painted over in the tone that was at hand.
+// One cell of 6.3 x 4.9 m in nine on a normal front, one in three on a tired one or in a yard; none on a fresh front.
+vec3 facRepair(vec3 c, vec2 m, float seed, float worn, float px) {
+#if FAC_DETAIL > 1
+  float kr = 1.0 - smoothstep(0.12, 0.3, px);
+  if (kr <= 0.0 || worn < 0.3) return c;
+  vec2 cs = vec2(6.3, 4.9);
+  vec2 g = m / cs + vec2(0.31, 0.57) * mod(seed, 37.0);
+  vec2 h = vwHash22(floor(g) + 7.5);
+  if (h.x < 0.42 * worn - 0.1) {
+    vec2 f = (fract(g) - 0.5) * cs;
+    float hq = fract(h.x * 71.3);
+    vec2 sz = vec2(0.5 + 1.5 * h.y, 0.35 + 1.1 * hq);
+    vec2 d2 = abs(f - (vec2(hq, fract(h.y * 29.0)) - 0.5) * 1.6) - sz;
+    // every second one follows the damage, the others are cut square
+    float d = max(d2.x, d2.y) + 0.3 * (vwNoise2(m * 1.9 + seed) - 0.5) * step(0.5, fract(h.y * 11.0));
+    float w = max(px, 0.01);
+    float a = (1.0 - smoothstep(-w, w, d)) * kr;
+    float t = fract(h.y * 17.0);
+    vec3 lum = vec3(dot(c, vec3(0.3, 0.59, 0.11)));
+    vec3 tone = t < 0.4 ? mix(lum, vec3(0.4, 0.39, 0.36), 0.6) : t < 0.7 ? c * vec3(1.13, 1.11, 1.04) : mix(c, lum, 0.35) * 0.87;
+    // (the trowel left it uneven, and the rain has been at it since)
+    tone *= 0.86 + 0.28 * vwNoise2(m * vec2(2.3, 1.1) + seed);
+    c = mix(c, tone, a * 0.8);
+    c *= 1.0 - 0.1 * facLine(abs(d), 0.006, px) * kr;
+  }
+#endif
+  return c;
+}
 // Shade of a joint at the signed distance d from its axis (positive: the face that looks away from the light, half
 // width hw). A far one is its mean, 0.58.
 float facGroove(float d, float hw, float px) {
@@ -55,6 +114,41 @@ float facGroove(float d, float hw, float px) {
   }
 #endif
   return 1.0 - 0.42 * g;
+}
+// Flaking: paint and render come off low on the wall and in a few damp zones, on nearly every second tired front and on most
+// yard walls; under the paint the grey undercoat, under that the brick. Seen to some 60 m (the bricks themselves only near).
+vec3 facFlake(vec3 c, vec2 m, float y, float seed, float cond, float px, float yard) {
+#if FAC_DETAIL > 1
+  float kf = 1.0 - smoothstep(0.05, 0.14, px);
+  if (kf <= 0.0) return c;
+  if (vwHash12(vec2(seed, 41.3)) < yard * (0.15 + 0.55 * cond) + 0.45 * step(0.9, cond) * (1.0 - yard)) {
+    float zn = max((1.0 - smoothstep(0.7, 2.0, y)) * (0.35 + 0.65 * vwNoise2(vec2(m.x * 0.55, seed))), smoothstep(0.7, 0.86, vwNoise2(m * vec2(0.17, 0.24) + seed * 5.3)));
+    if (zn > 0.05) {
+      vec2 q = m * vec2(1.7, 2.3) + seed * 4.1;
+      float fn = vwNoise2(m * 34.0);
+      float n = vwNoise2(q) * 0.62 + vwNoise2(q * 4.3) * 0.27 + fn * 0.11;
+      float up = vwNoise2(q + vec2(0.0, 0.06)) * 0.62 + vwNoise2((q + vec2(0.0, 0.06)) * 4.3) * 0.27 + fn * 0.11;
+      float thr = mix(0.92, 0.61, zn);
+      float w = 0.006 + 0.9 * px;
+      float off = smoothstep(thr - w, thr + w, n);
+      float deep = smoothstep(thr + 0.1 - w, thr + 0.1 + w, n) * max(yard, step(0.9, cond));
+      vec3 under = mix(vec3(dot(c, vec3(0.33))), vec3(0.42, 0.39, 0.33), 0.6) * (0.85 + 0.25 * fn);
+      float row = floor(m.y / 0.077);
+      vec2 bq = vec2(m.x / 0.26 + 0.5 * mod(row, 2.0), m.y / 0.077);
+      vec2 bf = fract(bq);
+      float bj = max(facLine(min(bf.x, 1.0 - bf.x) * 0.26, 0.006, px), facLine(min(bf.y, 1.0 - bf.y) * 0.077, 0.006, px));
+      // (far off the bricks and their joints are one dull red)
+      float kb = 1.0 - smoothstep(0.02, 0.05, px);
+      vec3 brick = mix(vec3(0.33, 0.135, 0.085) * (0.75 + 0.5 * mix(0.5, vwHash12(floor(bq)), kb)), vec3(0.36, 0.34, 0.29), mix(0.16, bj * 0.75, kb));
+      vec3 cu = mix(under, brick, deep);
+      // the broken edge above throws its shadow, the one below catches the light
+      cu *= 1.0 - 0.42 * off * (1.0 - smoothstep(thr - w, thr + w, up));
+      c *= 1.0 + 0.1 * (1.0 - off) * smoothstep(thr - w, thr + w, up);
+      c = mix(c, cu, off * kf);
+    }
+  }
+#endif
+  return c;
 }
 vec3 facPlasterNear(vec3 c, vec2 m, float y, float seed, float cond, float px, float stone, float yard) {
 #if FAC_DETAIL > 0
@@ -94,10 +188,10 @@ vec3 facPlasterNear(vec3 c, vec2 m, float y, float seed, float cond, float px, f
       c *= 1.0 - 0.13 * facLine(abs(d), 0.004, px) * kp;
     }
     // what the janitor rolled over graffiti: rectangles with the lap marks of the roller, the paint never quite the same
-    if (y < 2.6 && yard + cond > 0.9) {
+    if (y < 2.6 && yard + cond > 0.4 && facFirst < 0.5) {
       float gx = m.x / 3.3 + 0.17 * mod(seed, 71.0);
       vec2 ho = vwHash22(vec2(floor(gx) + 0.5, seed + 9.5));
-      if (ho.x < 0.16 + 0.3 * yard) {
+      if (ho.x < 0.02 + 0.14 * cond + 0.3 * yard) {
         float hr = fract(ho.x * 57.3);
         vec2 sz = vec2(0.45 + 0.75 * ho.y, 0.22 + 0.3 * hr);
         vec2 f = vec2((fract(gx) - 0.5) * 3.3, y - 1.0 - 0.5 * hr);
@@ -109,32 +203,6 @@ vec3 facPlasterNear(vec3 c, vec2 m, float y, float seed, float cond, float px, f
         vec3 pt = ho.y < 0.4 ? mix(c, vec3(lum), 0.55) * 0.82 : ho.y < 0.75 ? c * vec3(1.12, 1.08, 0.98) : vec3(lum) * vec3(0.98, 0.93, 0.82);
         float lap = facLine(abs(fract(f.y / 0.19 + 0.3) - 0.5) * 0.19, 0.008, px);
         c = mix(c, pt * (1.0 + 0.05 * lap), a * 0.85);
-      }
-    }
-    // flaking: paint and render come off low on the wall and in a few damp zones, on some tired houses and in every
-    // second courtyard; under the paint the grey undercoat, under that the brick
-    if (vwHash12(vec2(seed, 41.3)) < 0.5 * yard + 0.25 * step(0.9, cond) * (1.0 - yard)) {
-      float zn = max((1.0 - smoothstep(0.7, 2.0, y)) * (0.35 + 0.65 * vwNoise2(vec2(m.x * 0.55, seed))), smoothstep(0.7, 0.86, vwNoise2(m * vec2(0.17, 0.24) + seed * 5.3)));
-      if (zn > 0.05) {
-        vec2 q = m * vec2(1.7, 2.3) + seed * 4.1;
-        float fn = vwNoise2(m * 34.0);
-        float n = vwNoise2(q) * 0.62 + vwNoise2(q * 4.3) * 0.27 + fn * 0.11;
-        float up = vwNoise2(q + vec2(0.0, 0.06)) * 0.62 + vwNoise2((q + vec2(0.0, 0.06)) * 4.3) * 0.27 + fn * 0.11;
-        float thr = mix(0.92, 0.61, zn);
-        float w = 0.006 + 0.9 * px;
-        float off = smoothstep(thr - w, thr + w, n);
-        float deep = smoothstep(thr + 0.1 - w, thr + 0.1 + w, n) * yard;
-        vec3 under = mix(vec3(dot(c, vec3(0.33))), vec3(0.42, 0.39, 0.33), 0.6) * (0.85 + 0.25 * fn);
-        float row = floor(m.y / 0.077);
-        vec2 bq = vec2(m.x / 0.26 + 0.5 * mod(row, 2.0), m.y / 0.077);
-        vec2 bf = fract(bq);
-        float bj = max(facLine(min(bf.x, 1.0 - bf.x) * 0.26, 0.006, px), facLine(min(bf.y, 1.0 - bf.y) * 0.077, 0.006, px));
-        vec3 brick = mix(vec3(0.33, 0.135, 0.085) * (0.75 + 0.5 * vwHash12(floor(bq))), vec3(0.36, 0.34, 0.29), bj * 0.75);
-        vec3 cu = mix(under, brick, deep);
-        // the broken edge above throws its shadow, the one below catches the light
-        cu *= 1.0 - 0.42 * off * (1.0 - smoothstep(thr - w, thr + w, up));
-        c *= 1.0 + 0.1 * (1.0 - off) * smoothstep(thr - w, thr + w, up);
-        c = mix(c, cu, off * kp);
       }
     }
     if (yard > 0.5 && vwHash12(vec2(seed, 17.9)) < 0.6) {
@@ -319,26 +387,87 @@ vec3 facFittings(vec3 c, vec2 uv, vec4 cell, vec2 k, float seed, float px) {
   return c;
 #endif
 }
-// uv: metres along the wall and up; cell and sill: see emit.js wear().
-vec3 facWear(vec3 c, vec2 uv, vec4 cell, float sill, float cond, float px) {
+// Papers glued on a pier of the ground floor: notices of the housing office, adverts with their tear-off strips, what is left
+// of torn ones and the paler squares where one hung (no words: rows of grey). cell as in facWear: bit 32 a pier of a street
+// front, 16 one of a yard. One pier in ten on a normal street front, one in four on a tired one, one in six in a yard.
+vec3 facNotices(vec3 c, vec2 uv, vec4 cell, float seed, float cond, float px) {
+#if FAC_DETAIL > 1
+  int bits = int(cell.w + 0.5);
+  float kn = 1.0 - smoothstep(0.012, 0.035, px);
+  float w = cell.y * 0.02;
+  if ((bits & 48) == 0 || kn <= 0.0 || uv.y > 2.15 || uv.y < 0.95 || w < 0.45) return c;
+  float lx = mod(uv.x - cell.x * 0.02 + 0.3, 5.12) - 0.3;
+  float pid = floor((uv.x - lx) * 4.0 + 0.5);
+  vec2 h = vwHash22(vec2(pid + 0.5, seed + 12.5));
+  float share = (bits & 16) != 0 ? 0.16 : 0.26 * cond - 0.03;
+#ifdef FAC_COND_TEST
+  if (FAC_COND_TEST > 1.5) share = 1.0;
+#endif
+  if (h.x > share) return c;
+  float n = 1.5 + 2.5 * h.y;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    if (fi > n) break;
+    vec2 hi = vwHash22(vec2(pid + fi * 7.3 + 1.5, seed + 31.5));
+    vec2 sz = hi.x < 0.5 ? vec2(0.105, 0.148) : vec2(0.074, 0.105);
+    vec2 pc = vec2(0.13 + (w - 0.26) * fract(hi.y * 5.3 + 0.37 * fi), 1.3 + 0.55 * hi.y);
+    vec2 q = vec2(lx, uv.y) - pc;
+    float tilt = (hi.x - 0.5) * 0.14;
+    q = vec2(q.x + tilt * q.y, q.y - tilt * q.x);
+    float a = facPlate(q, sz, max(px, 0.002));
+    if (a <= 0.0) continue;
+    float kind = fract(hi.y * 13.0);
+    // torn off: the glued upper part stays, with a ragged edge
+    float torn = kind < 0.4 ? smoothstep(-0.008, 0.008, q.y - sz.y * (0.7 - 1.6 * hi.x) + 0.035 * (vwNoise2(q * 55.0 + hi * 9.0) - 0.5)) : 1.0;
+    vec3 paper = kind > 0.82 ? vec3(0.76, 0.6, 0.2) : kind > 0.68 ? vec3(0.68, 0.46, 0.5) : vec3(0.72, 0.71, 0.66);
+    float kr = 1.0 - smoothstep(0.004, 0.012, px);
+    float line = floor((q.y + sz.y) / 0.022);
+    float rows = step(0.45, fract((q.y + sz.y) / 0.022)) * step(abs(q.x + 0.1 * sz.x), sz.x * (0.45 + 0.4 * vwHash12(vec2(line, hi.x * 50.0)))) * step(q.y, sz.y * 0.55);
+    // a heading in bold, and the cuts between the tear-off strips at the foot
+    rows = max(rows, 1.4 * step(sz.y * 0.64, q.y) * step(q.y, sz.y * 0.84) * step(abs(q.x), sz.x * 0.72));
+    if (kind > 0.55) rows = max(rows * step(-sz.y * 0.45, q.y), step(q.y, -sz.y * 0.5) * step(0.75, fract(q.x / 0.021)));
+    // (too far to make out the lines: the sheet is grey with them)
+    paper *= 1.0 - mix(0.16, 0.5 * rows, kr);
+    paper *= 0.8 + 0.25 * vwNoise2(q * 23.0 + hi * 3.0);
+    // the sheet curls off the wall and throws a thin shadow under its lower edge
+    c *= 1.0 - 0.3 * kn * facPlate(q + vec2(-0.004, 0.008), sz, max(px, 0.004)) * (1.0 - a);
+    c = mix(c, c * 1.12 + 0.012, a * (1.0 - torn) * 0.7 * kn);
+    c = mix(c, paper, a * torn * kn);
+  }
+#endif
+  return c;
+}
+// The streaks the rain leaves under sills and ledges. uv: metres along the wall and up; cell and sill: see emit.js wear();
+// yard: 1 on the yard side. Seen to the end of a block (px 0.07 .. 0.19): beyond that they are part of the soot of facSoot.
+vec3 facWear(vec3 c, vec2 uv, vec4 cell, float sill, float seed, float cond, float px, float yard) {
 #if FAC_DETAIL > 0
-  float k = 1.0 - smoothstep(0.03, 0.085, px);
+  float k = 1.0 - smoothstep(0.07, 0.19, px);
   if (k <= 0.0) return c;
   int bits = int(cell.w + 0.5);
   float w = cell.y * 0.02;
   float lx = mod(uv.x - cell.x * 0.02 + 0.3, 5.12) - 0.3;
   float dTop = max(mod(cell.z * 0.04 - uv.y + 0.2, 10.24) - 0.2, 0.0);
-  float fine = vwNoise2(vec2(uv.x * 27.0, uv.y * 0.7));
+  // (the fine runs only near: further off their mean)
+  float fine = mix(0.5, vwNoise2(vec2(uv.x * 27.0, uv.y * 0.7)), 1.0 - smoothstep(0.03, 0.085, px));
   float wide = vwNoise2(vec2(uv.x * 7.0 + 3.0, uv.y * 0.35));
   // the dirt comes in stretches: between them the wall under the same ledge is clean
   float zone = smoothstep(0.25, 0.7, vwNoise2(vec2(uv.x * 0.8 + 11.0, uv.y * 0.15)));
+  // every window drips in its own way: a long tongue under one, hardly a shadow under the next
+  vec2 hw = vwHash22(vec2(floor((uv.x - lx) * 4.0 + 0.5) + 0.5, floor(cell.z * 0.5) + seed));
   float s = 0.0;
+  float rust = 0.0;
   if ((bits & 1) != 0) {
-    // under a sill: a thin wash, two darker tongues from its ends
+    // under a sill: a wash 0.45 to 1.3 m long (longer in a yard), two darker tongues from its ends
     float ends = exp(-max(lx, 0.0) * 13.0) + exp(-max(w - lx, 0.0) * 13.0);
-    s = exp(-dTop * 1.5) * (0.35 + 0.5 * fine) * (0.55 + ends);
+    s = exp(-dTop * mix(2.2, 0.75, hw.x) * (1.0 - 0.3 * yard)) * (0.45 + 0.55 * fine) * (0.7 + ends) * (0.45 + 1.1 * hw.y);
+    // the zinc of an old sill rusts: a brown run instead of a grey one
+    rust = step(hw.y, 0.08 + 0.14 * cond + 0.1 * yard) * step(0.4, cond + yard);
   }
-  if ((bits & 2) != 0) s = max(s, exp(-dTop * 1.3) * smoothstep(0.35, 0.85, 0.6 * wide + 0.4 * fine) * (0.25 + 0.8 * zone));
+  if ((bits & 2) != 0) {
+    // under a cornice or a belt: tongues from where the ledge drips, and close under it the soot the rain never reaches
+    s = max(s, exp(-dTop * 1.3) * smoothstep(0.35, 0.85, 0.6 * wide + 0.4 * fine) * (0.25 + 0.8 * zone));
+    s = max(s, 0.55 * (1.0 - smoothstep(0.05, 0.3 + 0.5 * wide, dTop)));
+  }
   if ((bits & 12) != 0) {
     // beside a window, from the ends of its sill down
     float ds = mod(sill * 0.04 - uv.y + 0.2, 10.24) - 0.2;
@@ -347,8 +476,8 @@ vec3 facWear(vec3 c, vec2 uv, vec4 cell, float sill, float cond, float px) {
     if ((bits & 8) != 0) e = max(e, exp(-abs(w - lx - 0.05) * 18.0));
     s = max(s, step(0.0, ds) * step(ds, 6.0) * exp(-max(ds, 0.0) * 1.4) * e * (0.5 + 0.6 * fine));
   }
-  s = clamp(s * (0.18 + 0.5 * cond) * k, 0.0, 0.7);
-  c = mix(c, c * vec3(0.52, 0.51, 0.5), s);
+  s = clamp(s * (0.3 + 0.75 * cond + 0.2 * yard) * k, 0.0, 0.85);
+  c = mix(c, mix(c * vec3(0.44, 0.42, 0.4), c * vec3(0.62, 0.4, 0.26), rust), s);
 #endif
   return c;
 }

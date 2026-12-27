@@ -11,6 +11,8 @@ import { shopPanes } from './shopLight.js';
 import { buildItemGrid } from '../geom/grid.js';
 import { openSculpt } from './sculptFormat.js';
 import { readSculpt } from './sculptFiles.js';
+import { setModelPhotos, modelPhotosDrawn } from './kit/photo.js';
+import { readPhotoIndex } from './photoIndex.js';
 
 let kit = null;
 
@@ -29,6 +31,8 @@ let kit = null;
  *   landmark system builds it again when the day crosses one (src/world/landmarks.js `setDay`)
  * @property {(name: string) => {level: string, mesh: Object}|null} [sculpt] the baked mesh of a sculpted statue the
  *   model asked for with its `sculpts` export; null when its file cannot be had (use `drawSculpt`, sculpt.js)
+ * @property {Object|null} [photos] the model's entry of `photos/index.json` when its `meta.photos` is set and the index
+ *   could be had (`g.photo(id)` reads it by itself, kit/photo.js)
  */
 
 /** The collision recorder handed to `collision(c, env)`. Local metres; `y` relative to the model's ground. */
@@ -162,10 +166,11 @@ async function loadSculpts(mod, q, given = {}, read = readSculpt) {
 
 /**
  * Build one level of one landmark.
- * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, sculpts?: Object<string, Uint8Array|null>, module?: Object, sidecar?: Object, read?: Function}} args
- *   `sculpts`: files of sculpted statues the caller has fetched (`loadSculpts`); `module` / `sidecar` bypass the
- *   registry and `read` the reader of the files (tests)
- * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, missing, panes?, collision? }`; `main` and `text`
+ * @param {{city: string, id: string, lod: 'near'|'mid'|'far', quality?: number, constants?: Object, collision?: boolean, studio?: boolean, dayOfYear?: number, sculpts?: Object<string, Uint8Array|null>, photos?: Object|null, module?: Object, sidecar?: Object, read?: Function}} args
+ *   `sculpts`: files of sculpted statues the caller has fetched (`loadSculpts`); `photos`: the model's entry of the
+ *   photo index, or null for none (the landmark system passes it; left out, the index is read here, which only Node
+ *   can do: tests and the start table); `module` / `sidecar` bypass the registry and `read` the reader of the files (tests)
+ * @returns {Promise<Object>} `{ id, lod, main, text, items, bounds, tris, ms, missing, photos?, panes?, collision? }`; `main` and `text`
  *   are MeshData (or null), `missing` lists the files of sculpted statues it had to do without,
  *   `panes` (near and mid) the windows and doors that light the pavement (shopLight.js), `collision` is
  *   `{ segs, tris, segGrid, triGrid }` (Float32Arrays relative to the anchor in world axes, y absolute, and their item
@@ -196,6 +201,8 @@ export async function buildLandmark(args) {
   env.sculpt = sculpts.of;
   const glazing = glazingOf(args.id, meta);
   setModelGlass(glazing.use);
+  env.photos = !meta.photos || args.lod === 'far' ? null : args.photos !== undefined ? args.photos : ((await readPhotoIndex(args.city)) || { landmarks: {} }).landmarks[typeof meta.photos === 'string' ? meta.photos : args.id] || null;
+  setModelPhotos(env.photos);
   const g = mod.build(kit, env);
   if (!g || typeof g.finish !== 'function') throw new Error(`landmark "${args.id}": build() must return the Geo it drew into`);
   if (g.stack.length) console.warn(`[landmarks] ${args.id}: ${g.stack.length} push() without pop()`);
@@ -212,6 +219,9 @@ export async function buildLandmark(args) {
     ms: 0,
     missing: sculpts.missing,
   };
+  // the atlas the main thread has to fetch for this level (photos.js); the far level has no panels
+  if (main && env.photos && modelPhotosDrawn() > 0 && typeof env.photos.file === 'string') out.photos = { file: env.photos.file, size: env.photos.size, panels: modelPhotosDrawn() };
+  setModelPhotos(null);
   if (main && env.lod !== 'far') out.panes = shopPanes(main, frame, glazing);
   if (args.collision) {
     const c = new Solids(frame);

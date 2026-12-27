@@ -48,6 +48,8 @@ export const PATTERN = Object.freeze({
   planks: 9, // boards or door panels; param = board width in centimetres; uv.x in metres
   dentils: 10, // a row of dark slots (dentils, balusters seen from afar, louvres); param = pitch in centimetres
   windows: 11, // far level only: dark window openings, one per unit cell of uv (uv.x = bays, uv.y = storeys)
+  // (12..17: the same with what hangs behind the glass and open ones; on glass 16 and up: a pane, glazing.js)
+  photo: 40, // a photograph (kit/photo.js, not on glass): uv = its place in the atlas of the landmark; param = glint of gold smalt 0..255
 });
 
 /**

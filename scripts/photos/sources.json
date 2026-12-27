@@ -1,0 +1,445 @@
+{
+ "comment": "Photographs that become photo surfaces (scripts/pack-photos.py, docs/photos.md). `sources`: one entry a photograph, exactly as its page states it; `file` lies in .cache/photos/ and must have this sha256. `cities.<city>.<landmark>.panels.<panel id>`: `corners` of the panel's bounding rectangle in the photograph (pixels of a copy `of` this size: top left, top right, bottom right, bottom left), `metres` its real width and height, `shape` its outline, `surface` what it is made of, `shows` what one sees.",
+ "sources": {
+  "sob-west-crucifixion": {
+   "file": "Cathedral_Of_The_Resurrection._Mosaic_Of_The_Crucifixion.jpg",
+   "title": "File:Cathedral Of The Resurrection. Mosaic Of The Crucifixion.jpg",
+   "author": "Александр Байдуков",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Cathedral_Of_The_Resurrection._Mosaic_Of_The_Crucifixion.jpg",
+   "taken": "2020-10-10",
+   "width": 3840,
+   "sha256": "bd3ff03764259d4928292bed49f9cacee764e63ec9dcc8d9122a8b633430c534"
+  },
+  "sob-nw-tympanum": {
+   "file": "Mosaic_panel_Crucifixion_of_the_North-Western_tympanum.jpg",
+   "title": "File:Mosaic panel Crucifixion of the North-Western tympanum.jpg",
+   "author": "Александр Байдуков",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Mosaic_panel_Crucifixion_of_the_North-Western_tympanum.jpg",
+   "taken": "2020-10-10",
+   "width": 1920,
+   "sha256": "67cf9967b9afcdcdf7dbf001c72a1e319aaf758e527fa0f7ef6d2dfdd2a1161b"
+  },
+  "sob-sw-tympanum": {
+   "file": "Mosaic_panel_Removal_from_the_cross_of_the_South-Western_tympanum.jpg",
+   "title": "File:Mosaic panel Removal from the cross of the South-Western tympanum.jpg",
+   "author": "Александр Байдуков",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Mosaic_panel_Removal_from_the_cross_of_the_South-Western_tympanum.jpg",
+   "taken": "2020-10-10",
+   "width": 1920,
+   "sha256": "ef6cc5cbc2c8abae2f2b2ef6d74619e203eb3922a9c98fbb1184465c94c83082"
+  },
+  "sob-n-tympana": {
+   "file": "Northern_and_North-Western_tympana_of_the_porches.jpg",
+   "title": "File:Northern and North-Western tympana of the porches.jpg",
+   "author": "Александр Байдуков",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Northern_and_North-Western_tympana_of_the_porches.jpg",
+   "taken": "2020-10-10",
+   "width": 3840,
+   "sha256": "83cecabe8b2e86232789af48a7c86cd6642737206d52a6a2365620d752525f28"
+  },
+  "sob-s-porch": {
+   "file": "Cathedral_Of_The_Resurrection._Mosaic_panel_of_the_pedimented_kokoshnik_of_the_southern_facade.jpg",
+   "title": "File:Cathedral Of The Resurrection. Mosaic panel of the pedimented kokoshnik of the southern facade.jpg",
+   "author": "Александр Байдуков",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Cathedral_Of_The_Resurrection._Mosaic_panel_of_the_pedimented_kokoshnik_of_the_southern_facade.jpg",
+   "taken": "2020-10-10",
+   "width": 1920,
+   "sha256": "713044588aeec88ffd78eeeafc714ad3be055bc17d720efb25c9337ccd3fddc3"
+  },
+  "sob-sw-view": {
+   "file": "Auferstehungskirche_Sankt_Petersburg_.JPG",
+   "title": "File:Auferstehungskirche (Sankt Petersburg).JPG",
+   "author": "Je-str",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Auferstehungskirche_(Sankt_Petersburg).JPG",
+   "taken": "2016-05-12",
+   "width": 1920,
+   "sha256": "5a447597d65e74cf76baf3973eadeb832880ac0911673610d5c9b63bf6e38c8e"
+  }
+ },
+ "cities": {
+  "spb": {
+   "savior-on-blood": {
+    "panels": {
+     "west-crucifixion": {
+      "source": "sob-west-crucifixion",
+      "shows": "The Crucifixion of the west front of the bell tower, over the canal: the back of the niche with its carved stone border, a cross of marble and granite with the mosaic figure on a gold ground, two small icons",
+      "of": [
+       3840,
+       2563
+      ],
+      "corners": [
+       [
+        1272,
+        540
+       ],
+       [
+        2564,
+        540
+       ],
+       [
+        2564,
+        2008
+       ],
+       [
+        1272,
+        2008
+       ]
+      ],
+      "metres": [
+       3.6,
+       4.1
+      ],
+      "shape": {
+       "type": "horseshoe",
+       "jamb": 0.95
+      },
+      "surface": "mosaic",
+      "glint": 0.7,
+      "px": 832,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "porch-nw-crucifixion": {
+      "source": "sob-nw-tympanum",
+      "shows": "\"The Crucifixion\" after V. M. Vasnetsov, tympanum of the west gable of the north porch",
+      "of": [
+       1920,
+       2742
+      ],
+      "corners": [
+       [
+        225,
+        928
+       ],
+       [
+        1707,
+        928
+       ],
+       [
+        1737,
+        2312
+       ],
+       [
+        185,
+        2287
+       ]
+      ],
+      "metres": [
+       3.05,
+       2.8
+      ],
+      "shape": {
+       "type": "gable",
+       "shoulder": 0.32,
+       "cut": 0.168
+      },
+      "surface": "mosaic",
+      "glint": 0.25,
+      "px": 512,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "porch-sw-deposition": {
+      "source": "sob-sw-tympanum",
+      "shows": "\"The Removal from the Cross\" after V. M. Vasnetsov, tympanum of the west gable of the south porch",
+      "of": [
+       1920,
+       2743
+      ],
+      "corners": [
+       [
+        210,
+        937
+       ],
+       [
+        1680,
+        937
+       ],
+       [
+        1725,
+        2312
+       ],
+       [
+        169,
+        2312
+       ]
+      ],
+      "metres": [
+       3.05,
+       2.8
+      ],
+      "shape": {
+       "type": "gable",
+       "shoulder": 0.31,
+       "cut": 0.168
+      },
+      "surface": "mosaic",
+      "glint": 0.25,
+      "px": 512,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "porch-n-carrying": {
+      "source": "sob-n-tympana",
+      "shows": "\"The Carrying of the Cross\" after V. M. Vasnetsov, tympanum of the north gable of the north porch (seen from the north-west, straightened)",
+      "of": [
+       3840,
+       2563
+      ],
+      "corners": [
+       [
+        670.7,
+        1492
+       ],
+       [
+        1058.7,
+        1401.3
+       ],
+       [
+        1050,
+        1983.3
+       ],
+       [
+        653.3,
+        2036.7
+       ]
+      ],
+      "metres": [
+       3.05,
+       2.8
+      ],
+      "shape": {
+       "type": "gable",
+       "shoulder": 0.31,
+       "cut": 0.15
+      },
+      "surface": "mosaic",
+      "glint": 0.25,
+      "px": 384,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "porch-s-descent": {
+      "source": "sob-s-porch",
+      "shows": "\"The Descent into Hell\" after V. M. Vasnetsov, tympanum of the south gable of the south porch",
+      "of": [
+       1920,
+       1281
+      ],
+      "corners": [
+       [
+        819,
+        796
+       ],
+       [
+        1172,
+        796
+       ],
+       [
+        1180.6,
+        1126
+       ],
+       [
+        811,
+        1130.6
+       ]
+      ],
+      "metres": [
+       3.05,
+       2.8
+      ],
+      "shape": {
+       "type": "gable",
+       "shoulder": 0.33,
+       "cut": 0.155
+      },
+      "surface": "mosaic",
+      "glint": 0.25,
+      "px": 384,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "tower-n-deesis": {
+      "source": "sob-n-tympana",
+      "shows": "The Deesis (Christ enthroned between the Mother of God and St John the Baptist) on a gold ground, among the coats of arms on the north face of the bell tower; its foot is cut where the cresting of the porch roof stands before it",
+      "of": [
+       3840,
+       2563
+      ],
+      "corners": [
+       [
+        2716.4,
+        429.3
+       ],
+       [
+        3147.1,
+        302.9
+       ],
+       [
+        3167.1,
+        804.3
+       ],
+       [
+        2725.7,
+        868.6
+       ]
+      ],
+      "metres": [
+       4.6,
+       3.5
+      ],
+      "shape": "rect",
+      "surface": "mosaic",
+      "glint": 0.6,
+      "px": 448,
+      "light": {
+       "strength": 0.5
+      }
+     },
+     "south-glory": {
+      "source": "sob-sw-view",
+      "shows": "\"Christ in Glory\" (after N. A. Koshelev), the mosaic of the keel pediment of the south front, seen from the south-west and straightened; small in the photograph (245 px), read from 30 m and more",
+      "of": [
+       1920,
+       1865
+      ],
+      "corners": [
+       [
+        1005,
+        965
+       ],
+       [
+        1247,
+        985
+       ],
+       [
+        1247,
+        1110
+       ],
+       [
+        1005,
+        1093
+       ]
+      ],
+      "metres": [
+       9.8,
+       4.0
+      ],
+      "shape": {
+       "type": "poly",
+       "pts": [
+        [
+         1.0,
+         0.0
+        ],
+        [
+         0.9948,
+         0.1883
+        ],
+        [
+         0.9791,
+         0.3475
+        ],
+        [
+         0.9533,
+         0.4913
+        ],
+        [
+         0.9176,
+         0.6199
+        ],
+        [
+         0.8724,
+         0.732
+        ],
+        [
+         0.8183,
+         0.8263
+        ],
+        [
+         0.7555,
+         0.9013
+        ],
+        [
+         0.6843,
+         0.9558
+        ],
+        [
+         0.6033,
+         0.9889
+        ],
+        [
+         0.5,
+         1.0
+        ],
+        [
+         0.3967,
+         0.9889
+        ],
+        [
+         0.3157,
+         0.9558
+        ],
+        [
+         0.2445,
+         0.9013
+        ],
+        [
+         0.1817,
+         0.8263
+        ],
+        [
+         0.1276,
+         0.732
+        ],
+        [
+         0.0824,
+         0.6199
+        ],
+        [
+         0.0467,
+         0.4913
+        ],
+        [
+         0.0209,
+         0.3475
+        ],
+        [
+         0.0052,
+         0.1883
+        ],
+        [
+         0.0,
+         0.0
+        ]
+       ]
+      },
+      "surface": "mosaic",
+      "glint": 0.3,
+      "px": 320,
+      "light": {
+       "strength": 0.5
+      }
+     }
+    }
+   }
+  }
+ }
+}

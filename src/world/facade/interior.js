@@ -199,7 +199,7 @@ vec3 facShelf(vec2 q, int trade, float s, vec3 back, float w, out float cov) {
   float rw = floor(sy);
   float fy = fract(sy);
   float r1 = vwHash12(vec2(rw + 0.5, s + 2.5));
-  float iw = trade == 4 ? 0.035 + 0.02 * r1 : trade == 12 ? 0.27 : trade == 5 ? 0.07 + 0.05 * r1 : trade == 10 ? 0.17 : 0.075 + 0.1 * r1;
+  float iw = trade == 4 ? 0.035 + 0.02 * r1 : trade == 12 ? 0.27 : trade == 5 ? 0.07 + 0.05 * r1 : trade == 10 ? 0.17 : trade == 13 ? 0.15 + 0.05 * r1 : trade == 14 ? 0.115 : 0.075 + 0.1 * r1;
   float ix = q.x / iw + r1 * 13.0;
   float ci = floor(ix);
   float fx = fract(ix);
@@ -207,8 +207,8 @@ vec3 facShelf(vec2 q, int trade, float s, vec3 back, float w, out float cov) {
   float av = smoothstep(0.3, 0.8, w / iw);
   float ex = max(w / iw, 0.02);
   float ey = max(w / rh, 0.02);
-  float top = trade == 4 ? 0.62 + 0.25 * h2.x : trade == 12 ? 0.42 : trade == 10 ? 0.42 : 0.34 + 0.44 * h2.x;
-  float there = step(trade == 12 ? 0.3 : trade == 4 ? 0.04 : 0.1, h2.y);
+  float top = trade == 4 ? 0.62 + 0.25 * h2.x : trade == 12 ? 0.42 : trade == 10 ? 0.42 : trade == 14 ? 0.52 : 0.34 + 0.44 * h2.x;
+  float there = step(trade == 12 ? 0.3 : trade == 4 ? 0.04 : trade == 14 ? 0.22 : 0.1, h2.y);
   // outlines: boxes, bottles with a neck, vases
   float hy = clamp(fy / max(top, 0.1), 0.0, 1.0);
   float hw = trade == 12 ? 0.34 : 0.45;
@@ -219,13 +219,37 @@ vec3 facShelf(vec2 q, int trade, float s, vec3 back, float w, out float cov) {
   } else if (trade == 0 && h2.x > 0.5) {
     round1 = true;
     hw = 0.14 + 0.26 * sin(3.1416 * (0.15 + 0.7 * hy)) * (0.6 + 0.4 * h2.y);
-  }
+  } else if (trade == 13 && h2.x > 0.3) {
+    // a nesting doll: the body swells under a round head (street.md 4.5)
+    round1 = true;
+    float hd = (hy - 0.83) / 0.17;
+    hw = hy < 0.7 ? 0.2 + 0.22 * sin(3.1416 * (0.12 + 0.8 * hy / 0.7)) : 0.04 + 0.24 * sqrt(max(1.0 - hd * hd, 0.0));
+  } else if (trade == 14) hw = 0.3;
   float item = facIn(fx, 0.515 - hw, 0.515 + hw, ex) * facIn(fy, 0.05, top, ey) * there;
   vec3 ic;
   if (trade == 4) ic = 0.12 + 0.45 * vec3(h2.x, fract(h2.x * 5.3 + 0.2) * 0.8, fract(h2.y * 7.1) * 0.7);
   else if (trade == 5) ic = mix(vec3(0.78, 0.8, 0.8), vec3(0.45, 0.68, 0.62), step(0.6, h2.x));
   else if (trade == 10) ic = mix(vec3(0.55, 0.32, 0.13), vec3(0.72, 0.52, 0.28), h2.x);
   else if (trade == 12) ic = h2.y < 0.5 ? vec3(0.045, 0.04, 0.038) : h2.x < 0.45 ? vec3(0.24, 0.12, 0.055) : h2.x < 0.65 ? vec3(0.42, 0.31, 0.19) : h2.x < 0.85 ? vec3(0.6, 0.58, 0.54) : vec3(0.32, 0.06, 0.06);
+  else if (trade == 13) {
+    if (round1) {
+      // the shawl red, blue, ochre or green; a pale face, an apron with a flower on the belly
+      float dk = fract(h2.y * 7.3);
+      ic = dk < 0.5 ? vec3(0.5, 0.045, 0.035) : dk < 0.7 ? vec3(0.05, 0.11, 0.36) : dk < 0.87 ? vec3(0.6, 0.38, 0.05) : vec3(0.06, 0.26, 0.12);
+      float dx = fx - 0.515;
+      float apron = 1.0 - smoothstep(0.75, 1.0, length(vec2(dx / 0.25, (hy - 0.36) / 0.24)));
+      ic = mix(ic, vec3(0.74, 0.62, 0.3), apron);
+      ic = mix(ic, dk < 0.5 ? vec3(0.08, 0.2, 0.42) : vec3(0.52, 0.06, 0.05), 1.0 - smoothstep(0.5, 1.0, length(vec2(dx / 0.09, (hy - 0.36) / 0.085))));
+      ic = mix(ic, vec3(0.78, 0.6, 0.47), 1.0 - smoothstep(0.75, 1.0, length(vec2(dx / 0.17, (hy - 0.83) / 0.11))));
+    } else {
+      // lacquer boxes black with a spot of red and gold, blue and white china
+      ic = h2.y < 0.55 ? mix(vec3(0.03), vec3(0.55, 0.2, 0.04), step(0.62, fract(fx * 2.0 + hy * 3.0 + h2.x * 9.0))) : mix(vec3(0.72, 0.73, 0.74), vec3(0.08, 0.16, 0.45), step(0.6, fract(fx * 3.0 - hy * 2.0 + h2.x * 7.0)));
+    }
+  } else if (trade == 14) {
+    // handsets on their stands: a dark slab, its screen lit
+    float scr = step(abs(fx - 0.515), 0.24) * facIn(hy, 0.07, 0.93, 0.03);
+    ic = mix(vec3(0.025), mix(vec3(0.1, 0.2, 0.42), facPackCol(h2.x), 0.45) * (0.6 + 0.6 * hy), scr);
+  }
   else {
     // bottles green, brown or clear; packs in the colours of print, dulled by the lamps
     ic = round1 && trade == 1 ? mix(vec3(0.05, 0.1, 0.045), h2.y < 0.55 ? vec3(0.16, 0.07, 0.025) : vec3(0.42, 0.44, 0.42), step(0.35, h2.y)) : facPackCol(h2.x);
@@ -234,7 +258,10 @@ vec3 facShelf(vec2 q, int trade, float s, vec3 back, float w, out float cov) {
   }
   // round tops of loaves and shoes, a label on packs, the light falls from above
   if (trade == 10 || trade == 12) item *= smoothstep(0.0, 0.25, 1.0 - abs(fx - 0.5) * 1.6 - max(fy - 0.12, 0.0) * 1.7);
-  else {
+  else if (trade == 13 || trade == 14) {
+    float ax = abs(fx - 0.515) / max(hw, 0.05);
+    if (round1) ic *= 1.0 - 0.45 * ax * ax * (1.0 - smoothstep(0.004, 0.02, w));
+  } else {
     ic *= 0.72 + 0.5 * step(0.4, fract(h2.y * 9.0 + hy * 0.8));
     if (w < 0.012) {
       // near by: a label with its lines, the turn of a bottle, the edge of a box
@@ -250,7 +277,7 @@ vec3 facShelf(vec2 q, int trade, float s, vec3 back, float w, out float cov) {
   ic *= 0.75 + 0.35 * clamp(fy / top, 0.0, 1.0);
   vec3 c = back * (0.5 + 0.3 * fy);
   c = mix(c, ic, item);
-  vec3 mean = mix(back * 0.6, trade == 4 ? vec3(0.27, 0.21, 0.17) : trade == 5 ? vec3(0.62, 0.72, 0.7) : trade == 10 ? vec3(0.5, 0.35, 0.19) : vec3(0.42, 0.4, 0.38), 0.55);
+  vec3 mean = mix(back * 0.6, trade == 4 ? vec3(0.27, 0.21, 0.17) : trade == 5 ? vec3(0.62, 0.72, 0.7) : trade == 10 ? vec3(0.5, 0.35, 0.19) : trade == 13 ? vec3(0.46, 0.27, 0.2) : trade == 14 ? vec3(0.2, 0.22, 0.26) : vec3(0.42, 0.4, 0.38), 0.55);
   c = mix(c, mean, av);
   float board = 1.0 - smoothstep(0.045 - ey * 0.5, 0.045 + ey * 0.5, fy);
   cov = max(mix(item, 0.5, av), board);
@@ -425,16 +452,16 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
         fc = mix(fc, bc, a);
         fa = max(fa, a);
       }
-    } else if (trade == 1 || trade == 0 || trade == 12 || trade == 10 || trade == 5 || trade == 4) {
+    } else if (trade == 1 || trade == 0 || trade == 12 || trade == 10 || trade == 5 || trade == 4 || trade == 13 || trade == 14) {
       // steps or glass shelves with goods, their outline uneven from window to window
-      float hgt = (trade == 0 || trade == 12 ? 1.45 : trade == 1 && wn > 0.55 ? 1.12 : 0.74);
+      float hgt = (trade == 0 || trade == 12 || trade == 13 ? 1.45 : trade == 1 && wn > 0.55 ? 1.12 : 0.74);
       float x0 = size.x * 0.08 * wm;
       float x1 = size.x * (1.0 - 0.25 * wn);
       float stepH = hgt - 0.37 * floor(2.99 * vwHash12(vec2(floor(g.x / 0.62 + wm), ten * 19.0 + nth)));
       vec2 sq = vec2(g.x + 0.7 * nth, g.y);
       fc = facShelf(sq, trade, ten * 77.0 + nth, deckCol, wd, cov);
       fa = facIn(g.x, x0, x1, wd) * (1.0 - smoothstep(stepH - wd, stepH + wd, g.y));
-      if (trade == 0 || trade == 12) fa *= max(cov, 0.12); // glass shelves: only the goods and the edge of the glass
+      if (trade == 0 || trade == 12 || trade == 13) fa *= max(cov, 0.12); // glass shelves: only the goods and the edge of the glass
     } else if (trade == 7 || trade == 9) {
       // a poster on a stand; in a salon a picture of its goods
       float cx = size.x * (0.3 + 0.4 * wn);
@@ -528,7 +555,7 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
       float s1 = hs < 0.5 ? 1.0 - smoothstep(0.038 - px, 0.038 + px, length(sc)) : facRect(sc, vec2(0.0), vec2(0.036, 0.026), px);
       front = mix(front, vec4(facPackCol(0.5 + 0.5 * fract(hs * 5.3)), 1.0), s1);
     }
-  } else if ((trade == 1 || trade == 0 || trade == 5) && wn < 0.4) {
+  } else if ((trade == 1 || trade == 0 || trade == 5 || trade == 14) && wn < 0.4) {
     vec2 pc = p - vec2(size.x * (0.25 + 0.5 * wm), 1.3);
     float a = facRect(pc, vec2(0.0), vec2(0.21, 0.297), px);
     vec3 pcol = mix(mix(vec3(0.8, 0.79, 0.76), accent, step(0.08, pc.y)), facPackCol(fract(wm * 9.0)), 1.0 - smoothstep(0.1 - px, 0.1 + px, length(pc + vec2(0.0, 0.08))));
@@ -559,12 +586,12 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
   vec3 sb = wall;
   float sw = w;
   float sk = 0.0;
-  bool shelves = trade == 0 || trade == 1 || trade == 4 || trade == 5 || trade == 10 || trade == 12;
+  bool shelves = trade == 0 || trade == 1 || trade == 4 || trade == 5 || trade == 10 || trade == 12 || trade == 13;
   if (face == 3) {
     // ceiling: white or painted dark, spotlights on tracks or panels of light
     c = trade == 6 && t.y > 0.4 ? vec3(0.12) : vec3(0.7);
     vec2 g = vec2(q.x / 1.15 + t.z * 3.0, z / 1.05 + 0.5);
-    if (trade == 5 || trade == 7 || (trade == 1 && t.x < 0.6)) {
+    if (trade == 5 || trade == 7 || trade == 14 || (trade == 1 && t.x < 0.6)) {
       glow = facRect(abs(fract(g) - 0.5), vec2(0.0), vec2(0.36, 0.13), w) * 1.6;
     } else {
       vec2 f = (fract(g) - 0.5) * vec2(1.15, 1.05);
@@ -623,6 +650,14 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
       float cell = floor(along / 1.2);
       vec2 pc = vec2((fract(along / 1.2) - 0.5) * 1.2, up - 1.45);
       c = mix(c, trade == 9 ? vec3(0.78, 0.8, 0.8) : mix(vec3(0.75), accent, 0.4 * step(0.1, pc.y)), facRect(pc, vec2(0.0), vec2(0.32, trade == 9 ? 0.55 : 0.42), w));
+    } else if (trade == 14) {
+      // screens in a row on the wall, a band in the colour of the firm over them
+      c = mix(c, accent * 0.8, face == 0 ? facIn(up, 2.05, 2.4, w) : 0.0);
+      float hp = vwHash12(vec2(floor(along / 1.3) + 0.5, s));
+      vec2 pc = vec2((fract(along / 1.3) - 0.5) * 1.3, up - 1.45);
+      vec3 pic = mix(vec3(0.06, 0.16, 0.42), facPackCol(hp), 0.3 + 0.5 * smoothstep(-0.25, 0.25, pc.y + 0.2 * sin(pc.x * 7.0 + hp * 6.0)));
+      c = mix(c, vec3(0.025), facRect(pc, vec2(0.0), vec2(0.5, 0.3), w) * step(0.15, hp));
+      c = mix(c, pic * 1.3, facRect(pc, vec2(0.0), vec2(0.47, 0.27), w) * step(0.15, hp));
     } else if (trade == 8) {
       c *= 0.85 + 0.3 * vwNoise2(vec2(along, up) * 1.7 + s);
       c = mix(c, vec3(0.3, 0.29, 0.27), smoothstep(0.55, 0.6, vwNoise2(vec2(along, up) * 0.9 + s * 1.7)) * 0.6);
@@ -669,7 +704,7 @@ vec3 facShop(vec2 p, vec2 size, vec2 k, int trade, float nth, float ten, float p
         float post = facLine(abs(abs(mx) - 0.63), 0.012, wz) * step(um, 1.45);
         mc = mix(mc, vec3(0.5), post);
         ma = max(ma, post);
-      } else if (trade == 7 || trade == 9 || trade == 11 || (trade == 6 && hm < 0.4) || trade == 5) {
+      } else if (trade == 7 || trade == 9 || trade == 11 || (trade == 6 && hm < 0.4) || trade == 5 || trade == 14) {
         ma = facIn(mx, -0.95, 0.95, wz) * (1.0 - smoothstep(1.04 - wz, 1.04 + wz, um));
         mc = mix(trade == 6 || trade == 11 ? vec3(0.22, 0.12, 0.06) : mix(vec3(0.6), accent, 0.35), vec3(0.7, 0.68, 0.64), step(0.98, um));
       } else if (trade == 6) {

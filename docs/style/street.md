@@ -262,7 +262,7 @@ Hangs at the same height and position as type A. On type B buildings do not also
 | height of a sign made of separate letters | at most 0.55 m (central districts: Central, Admiralteysky, Vasileostrovsky, Petrogradsky; a later draft allowed 0.75 m in outer districts) | [S:R40]; the two limits 0.55 and 0.62 m were fact-checked against two reprints of the resolution text. Not settled: one summary extends the list of strict districts (Moskovsky, Pushkinsky, Petrodvortsovy, Kronshtadtsky) and one trade site reports a later amendment raising the 0.62 m limit to 0.8 m. For the historic centre keep 0.55 and 0.62 |
 | what it may cover | nothing: no destroying or hiding facade detail; never over an address plate; at least 2 m from a memorial plaque or a road sign | [S:R961 2.3.5.8.2, .9] |
 | roof signs | only where the whole building belongs to the sign's owner; in practice none in the old core except a few Soviet neon survivors | [S:R40] |
-| pavement boards and flags | sandwich boards (штендеры) and flag poles in front of shops are banned | [S:R40] |
+| pavement boards and flags | sandwich boards (штендеры) and flag poles in front of shops are banned; off the first-class streets a few stand all the same while the shop trades (§4.5.1) | [S:R40] |
 | language | from 1 March 2026 the text must be in Russian (a registered foreign trademark may stand beside an equal Russian text) | [S:SMW] |
 | typeface | the planning committee publishes a list of permitted faces; most businesses ignore it | [S:R40] |
 | shared entrances | a common directory plate (указатель) beside the door for buildings with many tenants or tenants in the yard | [S:R961 2.3.5.8.8] |
@@ -354,9 +354,39 @@ Geometry of the opening is in architecture.md §2.4. At street level add [E]:
 |---|---|
 | sill | 0.45–0.90 above the pavement (the plinth); the glass never reaches the ground on a pre-1917 front |
 | interior | a parallax box 1.2–2.0 deep: back wall in a light neutral, floor, two or three display props or shelves; cafes: tables with lamps at the window |
-| night | 55 % of shop windows stay lit until 23:00, 20 % all night; on a first-class street nine of ten until 21:00 and a third all night; by trade in `src/world/facade/hours.js` (cafes and bars until 22:30–03:00, clothes and shoes with the display on after closing, banks dark from 18:00–20:00 under their lit sign, a pharmacy or a flower shop in three round the clock); closed shops pull down grey roller shutters (p = 0.2) or open-lattice grilles (p = 0.1) |
-| stickers | opening hours on the door glass (white text block 0.20 × 0.25 at 1.4 m), `ОТКРЫТО`, payment-card and delivery-service stickers at 1.2 m; the door of 1 shop in 4 has an A4 paper notice taped inside |
-| door | half-glazed timber or aluminium, 0.9–1.0 × 2.1–2.4 with a transom; one granite step 0.15 high in front of 60 % of doors; cafés often two leaves |
+| goods behind the glass | by the trade of the tenant (`src/world/facade/trades.js`, 15 trades). Two were added on 2026-12-27 because the map is full of them and they showed bottles: **souvenirs** (`shop=gift, souvenir, toys, craft…`: nesting dolls in three sizes, lacquer boxes, blue-and-white china on glass shelves) and **phones and electronics** (`shop=mobile_phone, electronics, computer…`, `craft=electronics_repair`: dark slabs with lit screens on white tables, screens along the back wall, cold white light). A parcel counter (`shop=outpost`, 1 181 in the extract), a cobbler, a key cutter and a watchmaker are service counters, not shelves of bottles |
+| night | 55 % of shop windows stay lit until 23:00, 20 % all night; on a first-class street nine of ten until 21:00 and a third all night; by trade in `src/world/facade/hours.js` (cafes and bars until 22:30–03:00, clothes and shoes with the display on after closing, banks dark from 18:00–20:00 under their lit sign, a pharmacy or a flower shop in three round the clock). Every shop opens and closes on a half hour, and the lamps, the plate on the door and the card `ОТКРЫТО` follow the same two numbers |
+| roller shutter | grey, white, brown or anthracite slats 8 cm high in the opening, down from closing to opening: 30 % of the shops that go dark at closing (food, household goods, books, pharmacy, beauty, shoes, souvenirs, phones), 12 % on a first-class street; never a cafe, a bank or a shop round the clock. Open-lattice grilles are not built |
+| stickers | payment-card and delivery-service stickers at 1.2 m; the door of 1 shop in 4 has an A4 paper notice taped inside |
+| door | 0.9–1.0 × 2.1–2.4 with a transom, two leaves from 1.25 m; its make by the tenant: stained oak, half glazed over a pressed panel, with a brass pull (55 % on a first-class street, 34 % elsewhere), white aluminium or plastic with a steel pull and a kick plate (none on a first-class street, 30 % elsewhere), the rest dark aluminium, glazed to 0.24 above the floor; one granite step 0.15 high in front of 60 % of doors |
+
+### 4.5.1 At the door
+
+What makes a shop front read as a shop at 2–4 m. Looked at on 2026-12-27: [V:P2], [V:P14], eight PastVu
+photographs of Nevsky and the Griboyedov canal (nos. 1182780, 1183589, 1579800, 1579801, 1880208, 2293660,
+2449227, 2449228) and street-level frames of Nevsky, the Griboyedov embankment and two side streets. Close
+photographs of doors were few, so every share and size below is an estimate [E]. Built by
+`src/world/signage/shopfront.js`, placed by `place.js` (`shopfront`), nothing of it on the low preset; the small
+things are drawn only close (the close range of the signs).
+
+| thing | look | who |
+|---|---|---|
+| hours on the door | white vinyl letters on the glass at 1.42 m: `РЕЖИМ РАБОТЫ`, the days, two times one over the other, a note; or `КРУГЛОСУТОЧНО` | half the doors |
+| hours plate | beside the door on the pier, bottom edge 1.3 m, 0.21 × 0.30 or 0.30 × 0.40: brushed steel with black letters, black glass with white, white plastic with blue, brown with gold; the name of the tenant, `Режим работы`, the days, the hours, a note | 3 in 4 of the doors without letters on the glass, where the pier has 0.5 m free |
+| the hours themselves | the map extract gives `opening_hours` for 17 457 of 43 945 places, but the baked data does not carry them yet: the plate shows the hours of the trade (`hours.js`), the same that switch the lamps. A bank, a post office and an office: `пн–пт`, `сб, вс – выходной`; the others `ежедневно`, `без выходных` |
+| card on the glass | 0.26 × 0.14 card hung on a cord inside the door at 1.5–1.7 m: green `ОТКРЫТО` while the shop trades, red `ЗАКРЫТО` when it does not (or white with a coloured word) | 45 % of shops and cafes; not a bank, an office or a hotel |
+| light sign | `ОТКРЫТО` in a ring of light 0.54 × 0.21 in a window at about 2 m, two colours of red, blue, green or yellow; dark when the shop is closed | 16 % of shops off the first-class streets |
+| `24 часа` | a light box 0.48 × 0.34 on an arm at right angles to the wall at 3 m, its figures lit day and night, its face glowing deeper after dark; green at a pharmacy | every shop that trades round the clock |
+| menu | a glazed case 0.34 × 0.48 on the pier beside the door at 1.2–1.7 m, a printed page inside, lit from within while the cafe is open (6 in 10) | half the cafes |
+| words on the glass | one or two lines of white (7 in 10) or gold capitals 6–8.5 cm high under the head of the first two windows, never above 2.3 m: what the shop sells (`КОФЕ С СОБОЙ`, `ВЫПЕЧКА`, `РЕМОНТ ТЕЛЕФОНОВ`…), never a name | 40 % of tenants of the trades that have such words |
+| poster | `СКИДКИ 30 % на всё`, 0.5 × 0.7, red or black, behind the glass | 20 % of clothes and shoe shops |
+| mat | a ribbed rubber or coir mat 0.5 deep before the door, black, grey, green, brown or wine | half the doors with 1.2 m of pavement |
+| tubs | a pair of tubs 0.36–0.46 beside the door, square (timber, anthracite, terracotta, white) or round: a thuja 0.85–1.25 high, a clipped ball of box, or flowers; flowers only from May to September, the evergreens all year | cafes and hotels 40 %, flower shops 50 %, bakeries and salons 20 %, clothes 12 %, others 4 %; only with 2.4 m of pavement |
+| lanterns | a pair of black four-sided lanterns on arms at 2.4 m, one each side of the door, lit at night | 30 % of cafes and hotel doors on first and second class streets |
+| board on the pavement | an A-board 0.6 × 0.95, chalk on black (6 in 10) or print on white, two short lines (`БИЗНЕС-ЛАНЧ 12–16`, `КОФЕ С СОБОЙ`); it stands only while the shop trades | none on a first-class street, 5 % on a second-class, 14 % on a third-class, 8 % elsewhere; only with 3 m of pavement |
+
+Everything by the door keeps clear of the openings, the plates, the drainpipes and the arches through
+`src/world/facade/zones.js`; what stands on the pavement keeps clear of other doors and of arches.
 
 ### 4.6 Steps down into semi-basement shops
 
@@ -378,6 +408,11 @@ pavement; the entrance is a pit (приямок) cut into the pavement against t
 Basement **windows** that are not shops sit in the plinth at pavement level, 0.8–1.0 × 0.4–0.6, behind a
 light-well covered with an iron grating flush with the pavement (0.9 × 0.5, bars at 0.03 centres) in 30 % of
 cases.
+
+Not built yet (2026-12-27). The map extract marks 810 places with a level below the ground (776 `level=-1`,
+34 `level=-0.5`), which is where to start, but the baked `Poi` carries no level, and a pit needs a hole in the
+pavement and in the collision of the ground, which belong to the ground builders. The next bake should carry
+`lv` (level), `oh` (opening hours) and `os` (outdoor seating) on a `Poi`.
 
 ---
 

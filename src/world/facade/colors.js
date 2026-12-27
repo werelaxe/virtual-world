@@ -102,12 +102,16 @@ function ceiling(c, satK, paint = false) {
  * @property {string|null} key palette id of the wall
  */
 
+/** How much of the saturation of its paint a yard wall or a firewall keeps (measured, see `facadeColors`). */
+export const COURT_SAT = 0.68;
+
 /**
  * @param {Object} b Building or Part (parts take the colours of their building through `b.b`)
  * @param {Object} cityStyle `manifest.style`
  * @param {Object} [opts]
  * @param {number} [opts.rank] alternative wall choice (see `tileColorRanks`)
- * @param {number} [opts.fresh] probability of a fresh front (0.25; 0.5 on avenues and embankments)
+ * @param {number} [opts.fresh] probability of a fresh front (0.25; by the street in plan.js `wearShares`)
+ * @param {number} [opts.tired] probability of a tired front (default: what `fresh` and a half of normal ones leave)
  * @returns {FacadeColors}
  */
 export function facadeColors(b, cityStyle, opts = {}) {
@@ -118,12 +122,16 @@ export function facadeColors(b, cityStyle, opts = {}) {
   const era = b.era || 'historic';
   const fresh = opts.fresh !== undefined ? opts.fresh : 0.25;
   const cr = r.next();
-  const cond = cr < fresh ? 0 : cr < fresh + 0.5 ? 0.5 : 1;
+  const tired = opts.tired !== undefined ? opts.tired : Math.max(0, 0.5 - fresh);
+  const cond = cr < fresh ? 0 : cr < 1 - tired ? 0.5 : 1;
   const tagged = hexToRgb(b.c);
   // plaster: a palette paint (`Y3`, `C1`...), or a tagged colour on a plastered style
   const paintKey = (k) => /^[A-Z]\d$/.test(k || '');
   const plastered = !!RELIEF[ar] && ar !== 'brick_style';
-  let wall = tagged ? ceiling(base.wall, 1, plastered) : ceiling(base.wall, cond === 0 ? 1.05 : cond === 1 ? 0.8 : 1, paintKey(base.key));
+  // How faded the paint is belongs to the house, not to the street: the same number decides it at every level of detail (the
+  // far level knows no streets), so a house never changes its colour when it comes near. Dirt is the business of `cond`.
+  const faded = cr < 0.25 ? 1.05 : cr < 0.75 ? 1 : 0.8;
+  let wall = tagged ? ceiling(base.wall, 1, plastered) : ceiling(base.wall, faded, paintKey(base.key));
 
   const relKey = pickWeighted(RELIEF[ar] || { D4: 1 }, r);
   let trim;
@@ -153,10 +161,11 @@ export function facadeColors(b, cityStyle, opts = {}) {
   const frame = r.weighted(ft);
   const door = hexToRgb(DOOR_COLORS[era === 'historic' ? r.int(0, 3) : r.int(3, 5)]);
   const partyBrick = base.fireKey === 'brickDark' && !tagged ? 1 : 0;
-  // Courtyard ochre and the yellow of firewalls are faded, sooty paint: under the sun and the tone curve the
-  // palette's #d9b45f read as egg yolk, so they keep 80 % of their saturation (architecture.md 6.2, an estimate).
-  const court = tagged ? wall : ceiling(base.court, 0.8, paintKey(base.courtKey));
-  const party = partyBrick ? base.party : tagged ? wall : ceiling(base.party, 0.8, paintKey(base.fireKey === 'street' ? base.key : base.fireKey));
+  // Courtyard ochre and the yellow of firewalls are faded, sooty paint. Measured on three photographs of yards in the sun
+  // (2022): saturation 0.34 to 0.41 where the palette's #d9b45f has 0.56, so they keep 68 % of their saturation
+  // (architecture.md 6.2; it was 80 %, and the yards read as egg yolk).
+  const court = tagged ? wall : ceiling(base.court, COURT_SAT, paintKey(base.courtKey));
+  const party = partyBrick ? base.party : tagged ? wall : ceiling(base.party, COURT_SAT, paintKey(base.fireKey === 'street' ? base.key : base.fireKey));
   return {
     wall, trim, ground, plinth, court, courtPlinth, party, partyBrick, roof: base.roof,
     door, frame, cond, key: base.key,

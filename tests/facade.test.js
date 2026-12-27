@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { solveStack } from '../src/world/facade/stack.js';
 import { STYLES, NOT_HOUSES } from '../src/world/facade/styles.js';
 import { ringSegments, KIND_STREET, KIND_COURT, KIND_PARTY, KIND_PASSAGE } from '../src/world/facade/segments.js';
-import { planTile, windowAt, COL_DOOR, COL_SHOPDOOR, COL_ARCH } from '../src/world/facade/plan.js';
+import { planTile, windowAt, wearShares, COL_DOOR, COL_SHOPDOOR, COL_ARCH } from '../src/world/facade/plan.js';
 import { facadeColors, tileColorRanks } from '../src/world/facade/colors.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { FacadeWriter, SURF_WALL, SURF_WINDOW, SURF_PANEL } from '../src/world/facade/writer.js';
@@ -394,6 +394,50 @@ describe('colours (architecture.md 5)', () => {
     }
     // still mostly ochre (C1 .45 + C2 .20 of the courtyards)
     expect(yellow).toBeGreaterThan(90);
+  });
+
+  it('keeps the parade streets painted and leaves the lanes to themselves (2.8, 8)', () => {
+    const seg = (street, extra = {}) => ({ kind: KIND_STREET, street, ...extra });
+    const parade = wearShares([seg(2, { tierA: true })], STYLES.eclectic);
+    const avenue = wearShares([seg(2)], STYLES.eclectic);
+    const quay = wearShares([seg(1, { quay: true })], STYLES.eclectic);
+    const street = wearShares([seg(1)], STYLES.eclectic);
+    const lane = wearShares([seg(0)], STYLES.eclectic);
+    const yard = wearShares([{ kind: KIND_COURT, street: 2 }], STYLES.eclectic);
+    expect(parade.tired).toBe(0);
+    expect(quay.tired).toBeLessThan(avenue.tired);
+    expect(yard).toEqual(lane);
+    const row = [parade, avenue, street, lane];
+    for (let k = 1; k < row.length; k++) {
+      expect(row[k].tired, `tired ${k}`).toBeGreaterThan(row[k - 1].tired);
+      expect(row[k].fresh, `fresh ${k}`).toBeLessThan(row[k - 1].fresh);
+      expect(row[k].fresh + row[k].tired).toBeLessThan(0.7);
+    }
+    // the best street a house stands on decides; a palace or a church is kept like a parade front in any lane
+    expect(wearShares([seg(0), seg(2)], STYLES.eclectic)).toEqual(avenue);
+    expect(wearShares([seg(0)], STYLES.eclectic, true)).toEqual(parade);
+  });
+
+  it('gives a house the same paint whatever its street: only the dirt follows the street (2.8)', () => {
+    const lane = { fresh: 0.12, tired: 0.42 };
+    const parade = { fresh: 0.6, tired: 0 };
+    const n = { 0: 0, 0.5: 0, 1: 0 };
+    for (let k = 0; k < 400; k++) {
+      const h = house(3000 + k, 0, 10);
+      const far = facadeColors(h, STYLE);
+      const a = facadeColors(h, STYLE, lane);
+      const b = facadeColors(h, STYLE, parade);
+      expect(a.wall).toEqual(far.wall);
+      expect(b.wall).toEqual(far.wall);
+      expect(a.court).toEqual(far.court);
+      expect(b.cond).toBeLessThan(1);
+      expect(a.cond).toBeGreaterThanOrEqual(b.cond);
+      n[a.cond]++;
+    }
+    expect(n[0] / 400).toBeGreaterThan(0.06);
+    expect(n[0] / 400).toBeLessThan(0.19);
+    expect(n[1] / 400).toBeGreaterThan(0.34);
+    expect(n[1] / 400).toBeLessThan(0.5);
   });
 });
 

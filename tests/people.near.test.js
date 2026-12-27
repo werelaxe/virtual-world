@@ -24,7 +24,8 @@ describe('the near figures', () => {
     expect(visibleTriangles(figs[0], typical)).toBeLessThan(6600);
     expect(visibleTriangles(figs[0], winter)).toBeLessThan(7000);
     // (with every hat, bag and cape, of which a person wears a few: 6000 to 7200 are drawn)
-    expect(figs[0].triangles).toBeLessThan(10100);
+    // (10 121 with the three joints of every finger, tests/people.close.test.js)
+    expect(figs[0].triangles).toBeLessThan(10150);
     expect(visibleTriangles(figs[1], typical)).toBeLessThan(1300);
     expect(figs[1].triangles).toBeLessThan(2200);
   });

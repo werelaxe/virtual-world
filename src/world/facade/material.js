@@ -35,7 +35,7 @@ import { MeshDepthMaterial, RGBADepthPacking } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { MODERN_HEADER, MODERN_SHEET } from './modern/glsl.js';
 import { INTERIOR_GLSL, PANE_GLSL } from './interior.js';
-import { SHOP_UNIFORMS } from './hours.js';
+import { SHOP_UNIFORMS, DOOR_SHEET } from './hours.js';
 import { WEAR_GLSL } from './wear.js';
 import { PHOTO, PHOTO_UNIFORMS } from '../../render/phototex.js';
 
@@ -119,6 +119,7 @@ uniform float uFacNights;
 uniform float uFacOffice;
 uniform float uFacCleaner;
 uniform float uWetness;
+uniform float uSnow;
 uniform float uTime;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
@@ -282,6 +283,9 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     if (mat != 9) c = mix(c, mix(base, mortar, 0.16) * facPh.col, facPk);
     if (mat == 5) c *= 1.0 - 0.12 * step(0.75, fract(m.y / 1.3));
     c *= 0.93 + 0.12 * blot - 0.12 * cond * streak * streak;
+#if FAC_DETAIL > 0
+    c = facSooted(c, facSoot(m, seed, px), 0.6 * facSootAmp(cond, 0.0, facFirst));
+#endif
     if (mat == 9) c = facBrickNear(c, f, vec2(bl, ch), m, floor(q) + seed, px, cond) * facPh.col;
     else if (facPk < 1.0) c = mix(facBrickNear(c, f, vec2(bl, ch), m, floor(q) + seed, px, cond), c, facPk);
     rough = 0.95;
@@ -307,6 +311,14 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
     // dirt washed down the wall, heavier on tired fronts
     // (in stretches: between them the wall is clean, or a tired yard wall reads as an even curtain of stripes)
     c *= 1.0 - (0.05 + 0.16 * cond) * amp * smoothstep(0.45, 0.95, streak) * mix(0.2, 1.1, smoothstep(0.3, 0.75, blot));
+#if FAC_DETAIL > 0
+    // the soot of a whole front and the paths the rain washes in it, repairs in another tone (wear.js; architecture.md 2.8)
+    float yardK = mat >= 12 && mat <= 14 ? 1.0 : 0.0;
+    if (mat != 7) {
+      c = facSooted(c, facSoot(m, seed, px), facSootAmp(cond, yardK, facFirst) * (mat == 3 || mat == 6 || mat == 15 ? 0.7 : 1.0));
+      if (mat != 3 && mat != 14) c = facRepair(c, m, seed, max(cond, 0.75 * yardK) * (1.0 - 0.5 * facFirst), px);
+    }
+#endif
     if (mat == 12 || mat == 13) {
       // patches of newer and older paint
       float pch = vwNoise2(m * vec2(0.11, 0.16) + seed * 9.1);
@@ -351,7 +363,8 @@ vec3 facWall(int mat, vec3 base, vec2 m, vec3 wp, float seed, float cond, float 
       rough = 0.3;
     }
     // damp and splashes at the foot of the wall
-    c *= 1.0 - foot * (0.1 + 0.1 * cond) * (0.6 + 0.8 * fine);
+    c *= 1.0 - foot * (0.1 + 0.14 * cond) * (0.6 + 0.8 * fine);
+    if (mat != 7 && mat != 3 && mat != 15 && mat != 6) c = facFlake(c, m, wp.y, seed, cond, px, mat >= 12 && mat <= 14 ? 1.0 : 0.0);
     if (mat != 7) c = facPlasterNear(c, m, wp.y, seed, cond, px, mat == 3 || mat == 15 || mat == 6 ? 1.0 : 0.0, mat >= 12 && mat <= 14 ? 1.0 : 0.0) * facPh.col;
   }
   return c;
@@ -534,7 +547,7 @@ vec3 facWindow(vec2 q, vec2 size, int glz, int frameIdx, int lit, vec3 h, vec3 w
     float lampK = max(facShopOn(trade, ten, facFirst) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
     vec3 lamp = mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1)));
     if (trade == 6 || trade == 10 || trade == 11) lamp = vec3(1.0, 0.78, 0.5);
-    if (trade == 5 || trade == 7) lamp = vec3(0.92, 0.96, 1.0);
+    if (trade == 5 || trade == 7 || trade == 14) lamp = vec3(0.92, 0.96, 1.0);
     lamp *= 0.8 + 0.4 * fract(ten * 29.3);
 #if FAC_DETAIL > 0
     float far = smoothstep(0.07, 0.14, px);
@@ -817,6 +830,19 @@ if (facOn) {
   facSide = mod(fSeed, 97.0);
   int fMat = int(vFacSurf.y + 0.5);
   int fFlags = int(vFacSurf.z + 0.5);
+#ifdef FAC_COND_TEST
+  // a test hook (never defined by the game): every house in one condition, material.defines.FAC_COND_TEST = '1.0'; '2.0' besides
+  // pastes notices on every pier that can carry them
+  fCond = min(float(FAC_COND_TEST), 1.0);
+#endif
+  // the yard side of a house is kept worse than its front, whatever the front (architecture.md 6.2: tired .5, normal .4, fresh .1)
+  float fYard = (fcode == 16 || fcode == 20 || fcode == 24) && fMat >= 12 && fMat <= 14 ? 1.0 : 0.0;
+#if FAC_DETAIL > 0
+  if (fYard > 0.5) {
+    float fYh = vwHash12(vec2(fSeed, 23.7));
+    fCond = fYh < 0.1 ? 0.5 * fCond : fYh < 0.5 ? max(fCond, 0.5) : 1.0;
+  }
+#endif
   int fFrame = (fFlags / 16) % 4;
   facFirst = float((fFlags / 64) % 2);
   vec3 fCol = fBase;
@@ -834,6 +860,13 @@ if (facOn) {
     facPhoto(fcode, fMat, fBase, fM, vec2(dot(fVx, fTv), dot(fVx, fUv)), vec2(dot(fVy, fTv), dot(fVy, fUv)), fSeed, fCond, vFacWPos.y, fLies);
   } else facPk = 0.0;
 
+  // ---- the wall itself, under whatever the surface draws on it: worked out once, here, for every surface that shows it. (It
+  // stood as three calls in the branches below, which made three copies of all the wall code in the compiled shader; the
+  // software renderer of the picture tools slowed down 2.5 times when the wear of architecture.md 2.8 was added to each.)
+  if (fcode == 0) fMat = 0; // the whole wall at mid carries its levels there, and is plaster
+  bool fOther = !(fcode == 0 || (fcode >= 16 && fcode <= 19) || (fcode >= 21 && fcode <= 25) || fcode == 2);
+  vec3 fWallC = fBase;
+  if (fcode == 0 || fcode == 16 || fcode == 24 || (fOther && fMat != 10)) fWallC = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
   if (fcode == 0 || fcode == 16) {
     // ---- a wall with windows drawn here: the whole wall at mid (0), one floor of it at the flat level (16)
     bool mid = fcode == 0;
@@ -907,7 +940,7 @@ if (facOn) {
     float inY = smoothstep(-0.5 * pxV, 0.5 * pxV, p.y) * smoothstep(-0.5 * pxV, 0.5 * pxV, size.y - p.y);
     float inside = has ? inX * inY * facArch(p, size, shape, rise, px) : 0.0;
     // the wall around
-    vec3 wall = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
+    vec3 wall = fWallC;
     if (!mid && fMat >= 16 && fMat <= 18) wall = modPanelJoints(wall, cx, vFacUv.y, cw, pxU, pxV);
     if (mid) {
       // plinth, belt over the ground floor, frieze and cornice as bands of colour
@@ -1009,7 +1042,7 @@ if (facOn) {
       float rc = (0.25 * size.x * size.x + size.y * size.y) / (2.0 * size.y);
       d = rc - length(vec2(x, p.y - (size.y - rc)));
     }
-    fCol = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
+    fCol = fWallC;
     if (vFacCell.y > 0.5) fCol = mix(fCol, fTrim, facLine(abs(d + 0.09), 0.08, px));
     if (d > 0.0) {
       if (vFacWin.x > 0.5) fCol = vec3(0.03, 0.028, 0.025);
@@ -1215,11 +1248,45 @@ if (facOn) {
         frame = max(frame, facLine(size.x / 6.0 - bx, 0.018, px));
         glassA = 1.0 - frame;
       } else if (variant == 6) {
-        // a glazed shop door
+        // A glazed shop door (street.md 4.5), its make by the tenant: dark or white aluminium with a steel pull
+        // and a kick plate, or stained oak, half glazed over a panel, with a brass pull. Two leaves from 1.25 m.
+        float dt = vFacWin.x > 0.5 ? vFacWin.x / 255.0 : hsh;
+        float mk = fract(dt * 61.7 + 0.13);
+        // a first-class street keeps its doors dark or of oak
+        bool oak = mk > (facFirst > 0.5 ? 0.45 : 0.66);
+        bool white = !oak && mk < 0.3 && facFirst < 0.5;
+        bool two = size.x > 1.25;
+        float lx = two ? abs(p.x - 0.5 * size.x) : size.x - p.x; // from the meeting or the lock edge
         float gx = min(p.x, size.x - p.x);
-        glassA = step(0.11, gx) * step(0.3, p.y) * step(p.y, leafH - 0.1);
-        fCol = vec3(0.07, 0.065, 0.06);
-        fCol = mix(fCol, vec3(0.5, 0.45, 0.3), facLine(abs(p.y - 1.05), 0.02, px) * step(0.11, gx));
+        float st = oak ? 0.13 : 0.085;
+        float lowRail = oak ? 0.98 : 0.24;
+        glassA = step(st, gx) * step(lowRail, p.y) * step(p.y, leafH - st) * (two ? step(st * 0.6, lx) : 1.0);
+        vec3 fr = oak ? mix(vec3(0.16, 0.075, 0.032), vec3(0.24, 0.13, 0.06), fract(dt * 7.9)) * (0.85 + 0.3 * vwNoise2(vec2(p.x * 40.0, p.y * 3.0) + hsh * 9.0))
+          : white ? vec3(0.74, 0.74, 0.72) : mix(vec3(0.05, 0.05, 0.052), vec3(0.16, 0.165, 0.17), step(0.6, fract(dt * 3.3)));
+        fCol = fr;
+        // the line where the leaf meets its frame, and where two leaves meet
+        fCol *= 1.0 - 0.5 * facLine(abs(gx - 0.035), 0.004, px);
+        if (two) fCol *= 1.0 - 0.6 * facLine(lx, 0.005, px);
+        if (oak) {
+          // a pressed panel under the glass
+          vec2 pw = vec2(two ? 0.5 * size.x : size.x, lowRail);
+          vec2 pq = vec2(two ? mod(p.x, pw.x) : p.x, p.y);
+          float ein = min(min(pq.x - 0.16, pw.x - 0.16 - pq.x), min(pq.y - 0.16, pw.y - 0.13 - pq.y));
+          fCol *= 1.0 - 0.35 * facLine(abs(ein), 0.012, px) * step(p.y, lowRail) + 0.07 * step(0.03, ein) * step(p.y, lowRail);
+        } else {
+          // a kick plate of brushed steel
+          float kick = step(p.y, 0.19) * step(0.03, p.y) * step(0.05, gx);
+          fCol = mix(fCol, vec3(0.5, 0.51, 0.52) * (0.9 + 0.2 * vwNoise2(vec2(p.x * 3.0, p.y * 90.0))), kick * step(0.4, fract(dt * 11.3)));
+        }
+        // the pull: a bar that stands off the leaf, its shadow beside it
+        float hx = two ? lx - 0.5 * st - 0.02 : lx - 0.5 * st;
+        float hh = oak ? 0.17 : 0.3;
+        float bar = facLine(hx, 0.014, px) * step(abs(p.y - 1.1), hh);
+        float sh = facLine(hx - 0.02, 0.016, px) * step(abs(p.y - 1.085), hh);
+        fCol *= 1.0 - 0.45 * sh * (1.0 - bar);
+        fCol = mix(fCol, oak ? vec3(0.62, 0.47, 0.2) : vec3(0.62, 0.63, 0.64), bar);
+        glassA *= 1.0 - max(bar, 0.0);
+        fCol *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.2, p.y));
       } else {
         // two leaves with panels
         float two = step(1.15, size.x);
@@ -1261,7 +1328,7 @@ if (facOn) {
           int trade = vFacWin.x > 0.5 ? tb % 16 : 7;
           float th = fract(ten * 43.7 + 0.31);
           float lampK = max(facShopOn(trade, ten, facFirst) * FAC_SHOP_NIGHT * (1.0 - curDay), curDay * step(th, 0.92) * FAC_SHOP_DAY);
-          vec3 lamp = trade == 6 || trade == 10 || trade == 11 ? vec3(1.0, 0.78, 0.5) : trade == 5 || trade == 7 ? vec3(0.92, 0.96, 1.0) : mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1)));
+          vec3 lamp = trade == 6 || trade == 10 || trade == 11 ? vec3(1.0, 0.78, 0.5) : trade == 5 || trade == 7 || trade == 14 ? vec3(0.92, 0.96, 1.0) : mix(vec3(1.0, 0.83, 0.6), vec3(0.92, 0.95, 1.0), step(0.62, fract(ten * 9.1)));
           vec3 T = normalize(vec3(fN.z, 0.0, -fN.x) + vec3(1e-5, 0.0, 0.0));
           vec2 kr = clamp(vec2(-dot(fV, T), -fV.y) / vn, -14.0, 14.0);
           vec3 sky = facLightOn(fN, 0.0);
@@ -1270,10 +1337,12 @@ if (facOn) {
           else
 #endif
           room = vec3(0.34, 0.31, 0.27) * (lamp * lampK * 0.85 + sky * 0.12);
-          // hours and a sticker on the door
-          vec2 pc = p - vec2(0.5 * size.x, 1.42);
-          float a = facRect(pc, vec2(0.0), vec2(0.09, 0.125), px);
-          float ln = step(abs(pc.x), 0.066) * step(0.5, fract(pc.y / 0.026)) * step(abs(pc.y), 0.1) * (1.0 - smoothstep(0.006, 0.013, px));
+          // The sheet with the hours on the glass of half the doors (${DOOR_SHEET.share}; on the leaf at the right of two), a
+          // sticker under it. Its lines are grey bars from afar; near by the signage system prints the real hours
+          // on it (signage/shopfront.js), so the bars fade where the letters can be read.
+          vec2 pc = p - vec2((size.x > 1.25 ? 0.75 : 0.5) * size.x, ${DOOR_SHEET.y.toFixed(3)});
+          float a = facRect(pc, vec2(0.0), vec2(${DOOR_SHEET.hw.toFixed(3)}, ${DOOR_SHEET.hh.toFixed(3)}), px) * step(fract(ten * 5.9 + 0.7), ${DOOR_SHEET.share.toFixed(2)}) * step(0.5, vFacWin.x);
+          float ln = step(abs(pc.x), 0.066) * step(0.5, fract(pc.y / 0.026)) * step(abs(pc.y), 0.1) * (1.0 - smoothstep(0.006, 0.013, px)) * smoothstep(0.004, 0.008, px);
           stuck = vec4(mix(vec3(0.8), vec3(0.25), ln * 0.7), a);
           float a2 = 1.0 - smoothstep(0.045 - px, 0.045 + px, length(pc + vec2(0.0, 0.22)));
           stuck = mix(stuck, vec4(facPackCol(0.5 + 0.5 * fract(ten * 5.3)), 1.0), a2);
@@ -1330,12 +1399,13 @@ ${MODERN_SHEET}
       facGloss = 1.0 - mull;
       fR = 0.12;
     } else {
-      fCol = facWall(fMat, fBase, fM, vFacWPos, fSeed, fCond, fPx, fR);
+      fCol = fWallC;
       if (fcode == 20) {
-        if (vFacCell.w > 0.5) fCol = facWear(fCol, vFacUv, vFacCell, vFacWin.x, fCond, fPx);
+        if (vFacCell.w > 0.5) fCol = facWear(fCol, vFacUv, vFacCell, vFacWin.x, fSeed, fCond, fPx, fYard);
         fCol = modGraffiti(fCol, fMat, vFacUv, fSeed, fCond);
 #if FAC_DETAIL > 1
-        if (vFacCell.w > 15.5) {
+        if (vFacCell.w > 15.5) fCol = facNotices(fCol, vFacUv, vFacCell, fSeed, fCond, fPx);
+        if (vFacCell.w > 15.5 && mod(floor(vFacCell.w / 16.0 + 0.01), 2.0) > 0.5) {
           vec3 fT = normalize(vec3(fN.z, 0.0, -fN.x) + vec3(1e-5, 0.0, 0.0));
           fCol = facFittings(fCol, vFacUv, vFacCell, clamp(vec2(-dot(fV, fT), -fV.y) / clamp(dot(fV, fN), 0.06, 1.0), -14.0, 14.0), fSeed, fPx);
         }
@@ -1346,6 +1416,23 @@ ${MODERN_SHEET}
   // rain: wet walls are darker and shinier (glass stays as it is)
   float fWet = clamp(uWetness, 0.0, 1.0) * (1.0 - facGloss);
   fCol *= 1.0 - 0.3 * fWet * (0.6 + 0.4 * vwNoise2(fM * vec2(1.7, 0.25) + fSeed));
+#if FAC_DETAIL > 0
+  // (the foot of a wall is splashed by the pavement and by every car: wet to knee height and above in tongues)
+  if (fWet > 0.01 && abs(fN.y) < 0.7) fCol *= 1.0 - 0.3 * fWet * (1.0 - smoothstep(0.1, 0.5 + 1.3 * vwNoise2(vec2(fM.x * 1.3, fSeed)), vFacWPos.y - 0.15));
+  // winter: the slush of the pavement is thrown at the foot of a wall and dries there, grey-brown to the height of a hip, and
+  // the salt in it blooms pale along the bottom
+  if (uSnow > 0.01 && abs(fN.y) < 0.7 && facGlassK < 0.5) {
+    float fH = vFacWPos.y - 0.15;
+    float fTop = 0.45 + 0.7 * vwNoise2(vec2(fM.x * 0.9, fSeed + 3.0));
+    float fK = clamp(uSnow * 1.5, 0.0, 1.0);
+    // (two grains of noise, or the cells of one show as squares on a plain plinth)
+    float fSn = 0.6 * vwNoise2(fM * vec2(2.3, 3.9) + fSeed) + 0.4 * vwNoise2(fM * vec2(9.7, 13.1) + fSeed * 3.0);
+    float fSpl = (1.0 - smoothstep(0.5 * fTop, fTop + 0.5, fH)) * (0.45 + 0.55 * fSn);
+    fCol = mix(fCol, fCol * vec3(0.66, 0.63, 0.6), 0.8 * fK * fSpl);
+    float fSalt = (1.0 - smoothstep(0.3 * fTop, 0.8 * fTop, fH + 0.25 * (fSn - 0.5))) * smoothstep(0.25, 0.75, fSn);
+    fCol = mix(fCol, vec3(0.62, 0.62, 0.61) * (0.6 + dot(fCol, vec3(0.33))), 0.45 * fK * fSalt);
+  }
+#endif
   fR = clamp(fR + facPh.rough * (1.0 - facGlassK), 0.05, 1.0);
   fR = mix(fR, fR * 0.55, fWet);
   facTilt = (fPt * facPh.tilt.x + fPu * facPh.tilt.y) * ((1.0 - facGlassK) * (1.0 - 0.6 * fWet));
@@ -1427,6 +1514,7 @@ export function applyFacadeMaterial(material, ctx) {
       uFacCleaner: FACADE_UNIFORMS.uFacCleaner,
       uShopHour: SHOP_UNIFORMS.uShopHour,
       uWetness: u.uWetness || { value: 0 },
+      uSnow: u.uSnow || { value: 0 },
       uTime: u.uTime || { value: 0 },
       uSkyZenith: u.uSkyZenith || { value: [0.25, 0.45, 0.8] },
       uSkyHorizon: u.uSkyHorizon || { value: [0.7, 0.8, 0.9] },

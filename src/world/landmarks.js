@@ -70,6 +70,12 @@
  *   (landmark/pools.js: one point source of the lamp light each, while the model is on screen after dark).
  * - Shops: the lit shop windows and doors of the ground floor light the pavement like those of the houses
  *   (landmark/shopLight.js: found in the geometry by the worker, sources within `signage.distance`).
+ * - Photo surfaces (landmark/photos.js, kit/photo.js, docs/photos.md): a model with `meta.photos` gets its entry of the
+ *   city's photo index with every build of its near and mid levels, unless `landmarks.photos` is off or the start of
+ *   the city is not over (then the model draws its own stand-ins and the level is built again later; nothing of
+ *   photographs is fetched at the start). The atlas of a landmark is fetched while the player is within
+ *   `landmarks.photoDistance` of it, and given back when he is away. It is one sampler of the landmark shader and no
+ *   draw call; without it the panels show the coarse colours in their vertices.
  * - Studio (`?lmstudio=<id>[&lmlod=near|mid|far]`, used by `npm run lm`): one model alone at the world origin
  *   on a neutral ground under the real sky; `ctx.world.landmarks.studio` takes the pictures.
  */
@@ -102,8 +108,22 @@ import { SculptStore } from './landmark/sculptFiles.js';
 import { FrontLight } from './landmark/frontLight.js';
 import { FloodPools } from './landmark/pools.js';
 import { ShopLights } from './landmark/shopLight.js';
+import { PhotoIndex, PhotoAtlases, loadPhotoAtlas, PHOTO_KEEP, START_HOLD_S, START_MAX_S } from './landmark/photos.js';
 
 const LODS = ['near', 'mid', 'far'];
+/** The levels that show photo panels (the far level shows their mean colour). */
+const PHOTO_LODS = ['near', 'mid'];
+
+/** The key of a model in the photo index: its own id, or the one its `meta.photos` names. */
+const photoKey = (model) => (typeof model.meta.photos === 'string' ? model.meta.photos : model.id);
+
+/** What a landmark material samples for its photo panels (`uLmPhotoMap`, `uLmPhotoMix`, landmark/material.js). */
+function setPhoto(material, map, mix) {
+  const u = material && material.lm;
+  if (!u || !u.uLmPhotoMap) return;
+  u.uLmPhotoMap.value = map;
+  u.uLmPhotoMix.value = mix;
+}
 const PREFER = { near: ['near', 'mid', 'far'], mid: ['mid', 'near', 'far'], far: ['far', 'mid', 'near'] };
 const FADE_S = 0.45;
 const QUALITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.4 };
@@ -311,6 +331,28 @@ function defineSettings(settings) {
     presets: { low: true, medium: true, high: true, ultra: false },
   });
   settings.define({
+    key: 'landmarks.photos',
+    label: 'Фотоповерхности',
+    description: 'Мозаики, панно и рельефы знаменитых зданий показываются по настоящим фотографиям; снимки подгружаются, когда вы рядом',
+    category: 'Графика',
+    type: 'bool',
+    default: true,
+    presets: { low: false, medium: true, high: true, ultra: true },
+  });
+  settings.define({
+    key: 'landmarks.photoDistance',
+    label: 'Дальность фотоповерхностей',
+    description: 'Ближе этого расстояния до здания подгружаются его фотоповерхности; дальше они показываются обобщённым цветом',
+    category: 'Графика',
+    type: 'range',
+    min: 50,
+    max: 1000,
+    step: 25,
+    unit: 'м',
+    default: 250,
+    presets: { low: 150, medium: 200, high: 250, ultra: 400 },
+  });
+  settings.define({
     key: 'landmarks.occlusion',
     label: 'Скрытые памятники упрощать',
     description: 'Памятник, целиком заслонённый домами, рисуется упрощённой моделью, пока его не видно',
@@ -352,6 +394,10 @@ class Level {
     /** @type {Mesh|null} */ this.mesh = null;
     /** @type {Mesh|null} */ this.text = null;
     /** @type {TextAtlas|null} */ this.atlas = null;
+    /** The atlas of its photo panels (`{file, size, panels}` of the build), or null: it has none. */
+    this.photo = null;
+    /** Built while the photo index was not to be asked for (the start of the city): to be built again with it. */
+    this.noPhotos = false;
     this.tris = 0;
     this.bytes = 0;
     this.ms = 0;
@@ -570,6 +616,30 @@ class Landmarks {
     this.fronts = new FrontLight();
     /** Pixels of a metre at one metre against the reference screen (`REF_K`). */
     this.density = 1;
+    /** Photo surfaces: the index of the city, the atlases of the landmarks near the player, the models that have panels. */
+    this.photoIndex = new PhotoIndex(() => ctx.city.fetchJson('photos/index.json'));
+    this.photoToken = null;
+    this.photoFade = null;
+    const caps = ctx.renderer && ctx.renderer.capabilities;
+    this.atlases = new PhotoAtlases({
+      load: (url, o) => loadPhotoAtlas(url, { ...o, anisotropy: caps && typeof caps.getMaxAnisotropy === 'function' ? caps.getMaxAnisotropy() : 4 }),
+      onBusy: (on) => {
+        const busy = this.ctx.engine && this.ctx.engine.busy;
+        if (!busy) return;
+        if (on && this.photoToken === null) this.photoToken = busy.begin('landmark photos');
+        else if (!on && this.photoToken !== null) {
+          busy.end(this.photoToken);
+          this.photoToken = null;
+        }
+      },
+    });
+    // (a picture is taken of the finished city: no start to keep light)
+    this.atlases.open = !!(ctx.engine && ctx.engine.shot);
+    this.calm = 0;
+    /** Seconds since the engine was first idle for a whole second (the first load was over then); -1 before that. */
+    this.sinceIdle = -1;
+    /** @type {Model[]} */
+    this.photoModels = [];
     /** The files of the sculpted statues; the engine is busy while one is on its way (screenshots wait). */
     this.sculptToken = null;
     this.store = new SculptStore({
@@ -703,7 +773,84 @@ class Landmarks {
     const args = { city: this.ctx.city.id, id: model.id, lod, quality: this.quality, constants: this.constants, collision, studio: !!this.studioId };
     if (Number.isFinite(this.day)) args.dayOfYear = this.day;
     if (sculpts) args.sculpts = sculpts;
-    return this.ctx.workers.call('landmark.build', args, { priority: () => this.urgency(model, lod), signal: lv.abort.signal });
+    const call = () => this.ctx.workers.call('landmark.build', args, { priority: () => this.urgency(model, lod), signal: lv.abort.signal });
+    if (!model.meta.photos || lod === 'far') return call();
+    // its panels of the photo index (null: none, or no index; the model draws its stand-ins)
+    if (!this.ctx.settings.get('landmarks.photos') || (!this.atlases.open && !this.photoIndex.settled)) {
+      // the setting is off: the model as it is drawn by code. Or the start of the city: the index is not asked for
+      // yet. Either way the level is built again when its panels may be shown (`updatePhotos`)
+      args.photos = null;
+      lv.noPhotos = true;
+      return call();
+    }
+    return this.ctx.engine.busy.track(this.photoIndex.entry(photoKey(model)), 'landmark photo index').then((entry) => {
+      args.photos = entry;
+      return call();
+    });
+  }
+
+  /**
+   * Photo surfaces, once a frame: which landmarks near the player show panels, their atlases, and what their
+   * materials sample (landmark/photos.js).
+   */
+  updatePhotos(dt) {
+    const at = this.atlases;
+    if (!this.photoModels.length) return;
+    const s = this.ctx.settings, engine = this.ctx.engine;
+    if (!at.open) {
+      // the start of the city is over once nothing has been loading for a while; a player who walks on at once keeps
+      // the tiles streaming and may never give that calm, so the wait ends START_MAX_S after the first second of it
+      const idle = !!(engine && engine.idle);
+      this.calm = this.studioId || idle ? this.calm + dt : 0;
+      if (this.sinceIdle >= 0) this.sinceIdle += dt;
+      else if (this.calm >= 1) this.sinceIdle = 0;
+      if (this.studioId || this.calm >= START_HOLD_S || this.sinceIdle >= START_MAX_S) at.open = true;
+    }
+    const on = !!s.get('landmarks.photos'), reach = s.get('landmarks.photoDistance');
+    if (at.open) {
+      for (const m of this.photoModels) {
+        for (const lod of PHOTO_LODS) {
+          const lv = m.levels[lod];
+          if (!lv || lv.state !== 'ready' || m.pending[lod]) continue;
+          if (on && lv.noPhotos) {
+            // built at the start without the index, or while the setting was off: once more with its panels (a model
+            // the index does not know stays as it is)
+            if (!this.photoIndex.settled) this.photoIndex.load();
+            else if (this.photoIndex.peek(photoKey(m))) this.swapIn(m, lod);
+            else lv.noPhotos = false;
+          } else if (!on && lv.photo) this.swapIn(m, lod); // the setting was turned off: the model's own drawing again
+        }
+      }
+    }
+    for (const m of this.photoModels) {
+      let info = null;
+      for (const lod of PHOTO_LODS) {
+        const lv = m.levels[lod];
+        if (lv && lv.state === 'ready' && lv.photo) info = info || lv.photo;
+      }
+      m.photoEntry = null;
+      if (!info || !/^[\w.-]+\.webp$/.test(info.file)) continue;
+      const key = `${m.id}/${info.file}`;
+      const had = at.peek(key);
+      const near = !!this.studioId || m.distance <= reach * (had && had.state !== 'idle' ? PHOTO_KEEP : 1);
+      m.photoEntry = on && near && m.shown && m.shown !== 'far' ? at.want(key, this.ctx.city.dataUrl(`photos/${info.file}`)) : had;
+    }
+    const active = at.update(dt);
+    for (const m of this.photoModels) {
+      const e = m.photoEntry;
+      const map = e && e.texture ? e.texture : null, mix = map ? e.mix : 0;
+      for (const lod of PHOTO_LODS) {
+        for (const lv of [m.levels[lod], m.pending[lod]]) if (lv && lv.mesh) setPhoto(lv.mesh.material, map, mix);
+      }
+      if (m.alt) setPhoto(m.alt.material, map, mix);
+    }
+    // screenshots wait for the fade
+    const busy = engine && engine.busy;
+    if (busy && active && this.photoFade === null) this.photoFade = busy.begin('landmark photo fade');
+    else if (busy && !active && this.photoFade !== null) {
+      busy.end(this.photoFade);
+      this.photoFade = null;
+    }
   }
 
   /** Ask a worker for one level. */
@@ -776,7 +923,7 @@ class Landmarks {
         m.pending[lod] = null;
         const old = m.levels[lod];
         // freed meanwhile, or asked for again already for this season: nothing to replace
-        if (!old || old.state !== 'ready' || (old.season === lv.season && lv.lacks.length >= old.lacks.length)) {
+        if (!old || old.state !== 'ready' || (old.season === lv.season && lv.lacks.length >= old.lacks.length && !(old.noPhotos && !lv.noPhotos) && !(old.photo && lv.noPhotos))) {
           lv.dispose(this.mats);
           return;
         }
@@ -868,6 +1015,7 @@ class Landmarks {
       model.object.add(mesh);
     }
     if (near) model.nearTris = lv.tris;
+    if (res.photos && typeof res.photos.file === 'string') lv.photo = res.photos;
     // the panes of the ground floor (landmark/shopLight.js); the near level has those over the doors too
     if (res.panes && (near || !model.panes)) model.panes = res.panes;
     model.object.updateMatrixWorld(true);
@@ -1163,6 +1311,7 @@ class Landmarks {
       const shown = m.shown && m.levels[m.shown];
       if (shown && shown.atlas) shown.atlas.update(hours);
     }
+    this.updatePhotos(dt);
     if (!this.studioId) {
       this.pools.update(ctx.world.lampLight, this.models, this.mats.flood);
       this.fronts.update(ctx.world.lampLight, this.models, this.mats.flood, ctx.world);
@@ -1322,6 +1471,7 @@ class Landmarks {
       materials: this.mats.live,
       shadowProxies: 0,
       standIns: 0,
+      photos: this.atlases.stats(),
     };
     for (const m of this.models) {
       if (m.demoted) out.demoted++;
@@ -1367,6 +1517,12 @@ class Landmarks {
     this.shops.dispose();
     this.fronts.dispose();
     this.store.dispose();
+    for (const m of this.photoModels) m.photoEntry = null;
+    this.atlases.dispose();
+    for (const k of ['photoToken', 'photoFade']) {
+      if (this[k] !== null) this.ctx.engine.busy.end(this[k]);
+      this[k] = null;
+    }
     this.root.removeFromParent();
     this.mats.dispose();
     this.proxyMat.dispose();
@@ -1669,6 +1825,7 @@ export default {
     }
 
     sys.seasonal = sys.seasonal.filter((m) => sys.models.includes(m));
+    sys.photoModels = sys.models.filter((m) => m.meta.photos);
 
     // where the pieces of the models stand (meta.anchors), world metres
     const anchors = [];
@@ -1702,6 +1859,8 @@ export default {
         return m ? toLocal(m.frame, e, n) : null;
       },
       stats: () => (sys ? sys.stats() : null),
+      /** Whom the photo surfaces of this city are by: `{authors, licences}`, or null when it has none (asks for the index). */
+      photoCredits: () => (sys && sys.photoModels.length ? sys.photoIndex.credits() : Promise.resolve(null)),
       studio: null,
       root: sys.root,
     };

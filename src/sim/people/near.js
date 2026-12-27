@@ -327,6 +327,12 @@ function shoe(b, lod, side) {
   b.smooth();
 }
 
+/**
+ * The four fingers of the near hand, index to little: `[z across the palm, length, radius]` in the frame of the hand (metres at a height of 1.75; the
+ * knuckles lie at y -0.084, the fingers run down -y, the palm looks to -x on the right hand).
+ */
+export const FINGERS = Object.freeze([[-0.0285, 0.0675, 0.0092], [-0.0097, 0.075, 0.0095], [0.0093, 0.0693, 0.0092], [0.0265, 0.0551, 0.0082]]);
+
 /** A hand: the back of it, a thumb, four fingers a little bent and not quite alike. */
 function hand(b, lod, side) {
   const bone = side < 0 ? BONE.HAND_L : BONE.HAND_R, k = -side, reg = REGION.HANDS;
@@ -335,9 +341,16 @@ function hand(b, lod, side) {
     return;
   }
   b.loft({ bone, region: reg, segs: 8, capBottom: true, rings: [{ y: -0.098, rx: 0.0115, rz: 0.0385, cx: k * 0.004, sq: 2.8 }, { y: -0.066, rx: 0.015, rz: 0.0415, sq: 2.5 }, { y: -0.03, rx: 0.0175, rz: 0.036, cz: -0.002 }, { y: 0.02, rx: 0.02, rz: 0.028 }] });
-  const F = [[-0.0285, 0.071, 0.0092, 0.7], [-0.0097, 0.079, 0.0095, 0.78], [0.0093, 0.073, 0.0092, 0.88], [0.0265, 0.058, 0.0082, 1]];
-  for (const [z, len, r, curl] of F) b.tube({ bone, region: reg, segs: 5, bulge: 0.8, path: [[k * 0.004, -0.084, z * 0.97, r * 1.04], [k * (0.004 + 0.009 * curl), -0.09 - len * 0.5, z * 0.96, r], [k * (0.014 + 0.022 * curl), -0.09 - len * (0.95 - 0.1 * curl), z * 0.9, r * 0.8]] });
+  // the fingers are made straight and numbered (1 index .. 4 little, 5 the thumb): the shader bends each at its three joints by what the hand does
+  // (render.js "the fingers"): hanging loosely, round a handle, round a cup. The lengths are FINGERS above, the joints at 0.45 and 0.75 of them.
+  FINGERS.forEach(([z, len, r], f) => {
+    const v0 = b.count;
+    b.tube({ bone, region: reg, segs: 5, bulge: 0.8, path: [[k * 0.004, -0.084, z * 0.97, r * 1.04], [k * 0.004, -0.084 - len * 0.45, z * 0.965, r], [k * 0.004, -0.084 - len * 0.75, z * 0.95, r * 0.93], [k * 0.004, -0.084 - len, z * 0.935, r * 0.8]] });
+    for (let v = v0; v < b.count; v++) b.ext[v * 4 + 2] = f + 1;
+  });
+  const t0 = b.count;
   b.tube({ bone, region: reg, segs: 5, bulge: 0.8, path: [[k * 0.004, -0.004, -0.018, 0.0125], [k * 0.013, -0.05, -0.043, 0.0118], [k * 0.02, -0.09, -0.051, 0.0085]] });
+  for (let v = t0; v < b.count; v++) b.ext[v * 4 + 2] = 5;
 }
 
 /** Spectacles: two rims, a bridge, the sides back to the ears; the dark glasses of sunglasses are pieces of their own (render.js hides them). */

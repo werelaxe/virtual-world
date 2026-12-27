@@ -723,16 +723,42 @@ function sacralStack(s) {
   return { ...s, lv, f: (friezeY - plinth) / lv, floors, beltA: null, attic: null };
 }
 
+/**
+ * How well the front of a house is kept, by the best street it stands on (architecture.md 2.8, 5.6 and 8): the parade streets
+ * are painted every few years, the lanes and the fronts no way passes are left to themselves.
+ * @param {Object[]} segs planned segments of the volume (`street`, `tierA`, `quay` set by `streetClass`)
+ * @param {Object} st style record
+ * @param {boolean} [kept] a palace, a museum, a theatre, a church: kept like a parade front wherever it stands
+ * @returns {{fresh: number, tired: number}} shares of fresh and of tired fronts; the rest are normal
+ */
+export function wearShares(segs, st, kept = false) {
+  let cls = -1;
+  let tierA = false;
+  let quay = false;
+  for (const s of segs) {
+    if (s.kind !== KIND_STREET) continue;
+    cls = Math.max(cls, s.street || 0);
+    tierA = tierA || !!s.tierA;
+    quay = quay || !!s.quay;
+  }
+  if (tierA || kept) return { fresh: 0.6, tired: 0 };
+  if (st && st.tiredP) return { fresh: 0.1, tired: 0.4 };
+  // (the quiet embankments of the small rivers are the best kept of the ordinary streets; a busy street that is no parade
+  // street is repainted as often as they are, and sooted by its traffic much sooner)
+  if (quay) return { fresh: 0.35, tired: 0.15 };
+  if (cls >= 2) return { fresh: 0.3, tired: 0.25 };
+  if (cls === 1) return { fresh: 0.2, tired: 0.3 };
+  return { fresh: 0.12, tired: 0.42 };
+}
+
 function composeVolume(vp, ctx) {
   modernPrepare(vp, ctx);
   const { v, st, B, segs } = vp;
   const rank = ctx.ranks.get(vp.bid) || 0;
-  let avenue = false;
-  for (const s of segs) if (s.kind === KIND_STREET && s.street >= 2) avenue = true;
   const host = vp.bridge && !v.c ? bridgeHost(vp, ctx.buildings) : null;
   vp.colors = host
     ? facadeColors(host, ctx.cityStyle, { rank: ctx.ranks.get(host.id) || 0 })
-    : facadeColors(v, ctx.cityStyle, { rank, fresh: avenue ? 0.5 : st.tiredP ? 0.1 : 0.25 });
+    : facadeColors(v, ctx.cityStyle, { rank, ...wearShares(segs, st, !!(vp.sacral || vp.palace)) });
   vp.seed = hashFloat('bld', vp.bid);
   const lv = vp.sacral ? 1 : vp.lvData;
   vp.stack = solveStack(st, vp.H, lv, { t: B.t, raised: vp.raised, plain: vp.blank });

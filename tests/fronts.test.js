@@ -230,21 +230,23 @@ describe('fronts: close-only signage', () => {
     const I = out.body.index;
     // the far part reads from afar; the close part of quarter q lies in that quarter (tile-local, world z = -north;
     // a wall of a house of this tile may run some metres past the tile edge)
-    for (let k = 0; k < be[0]; k++) expect(vis[I[k] * 4 + 3]).toBeLessThan(8);
+    // (the fade class is the eight of the visibility byte; the sixteens carry the hours of a shop, writer.js `hours`)
+    const close = (v) => (v >> 3) & 1;
+    for (let k = 0; k < be[0]; k++) expect(close(vis[I[k] * 4 + 3])).toBe(0);
     for (let q = 0; q < 4; q++) {
       const xr = q & 1 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
       const nr = q & 2 ? [125 - 2, 250 + 30] : [-30, 125 + 2];
       for (let k = be[q]; k < be[q + 1]; k++) {
         const v = I[k];
-        expect(vis[v * 4 + 3] >= 8).toBe(true);
+        expect(close(vis[v * 4 + 3])).toBe(1);
         expect(P[v * 3]).toBeGreaterThan(xr[0]);
         expect(P[v * 3]).toBeLessThan(xr[1]);
         expect(-P[v * 3 + 2]).toBeGreaterThan(nr[0]);
         expect(-P[v * 3 + 2]).toBeLessThan(nr[1]);
       }
     }
-    for (let k = ge[0]; k < ge[4]; k++) expect(out.glyphs.iInfo[k * 4 + 3] >= 8).toBe(true);
-    for (let k = 0; k < ge[0]; k++) expect(out.glyphs.iInfo[k * 4 + 3]).toBeLessThan(8);
+    for (let k = ge[0]; k < ge[4]; k++) expect(close(out.glyphs.iInfo[k * 4 + 3])).toBe(1);
+    for (let k = 0; k < ge[0]; k++) expect(close(out.glyphs.iInfo[k * 4 + 3])).toBe(0);
 
     // shop spill lights (life.md 10.3): one per shop window and shop door of a street front, low, just in front of the glass
     const S = out.spill;

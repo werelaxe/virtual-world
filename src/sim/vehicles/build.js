@@ -48,7 +48,7 @@ const SMOOTH_COS = 0.67;
 const smoothClass = (mat) => (mat === MAT.GLASS ? 1 : mat === MAT.TRIM ? 2 : mat === MAT.UNDER ? 3 : 0);
 
 /** Growing triangle soup: positions, normals, codes (one per vertex). */
-class Soup {
+export class Soup {
   constructor() {
     this.p = [];
     this.n = [];
@@ -135,7 +135,7 @@ function mirrorCode(code) {
 
 /* ----------------------------------------------------------------------------------------- profiles */
 
-function interp(points, u) {
+export function interp(points, u) {
   if (u <= points[0][0]) return points[0][1];
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
@@ -231,7 +231,7 @@ function bottomAt(b, u) {
  * ends or where the profile hardly bends; otherwise up to 0.2 m, at most 40 % of the shorter neighbouring run.
  * @returns {number[]}
  */
-function topRounding(b) {
+export function topRounding(b) {
   const top = b.top;
   return top.map((p, i) => {
     if (p[2] === 1 || i === 0 || i === top.length - 1) return 0;
@@ -282,7 +282,7 @@ function topAt(b, u, rounds) {
  * The half cross-section at `u` (14 points from the bottom centre round the right side to the top centre).
  * @returns {{ring: number[][], g: number, yt: number, yb: number, hw: number}}
  */
-function section(b, info, u) {
+export function section(b, info, u) {
   const yt = info.rounds ? topAt(b, u, info.rounds) : interp(b.top, u);
   const yb = Math.min(bottomAt(b, u), yt - 0.2);
   const hw = halfWidth(b, u);
@@ -398,6 +398,7 @@ function stations(b, info, lod) {
     add(info.rgEnd);
   }
   add(info.cabEnd);
+  if (lod.more) for (const u of lod.more(b, info)) add(u);
   set.sort((x, y) => x - y);
   const out = [];
   for (const u of set) if (!out.length || u - out[out.length - 1] > lod.merge) out.push(u);
@@ -419,7 +420,7 @@ function stations(b, info, lod) {
 }
 
 /** Material of the loft quad between stations at `u` (its middle) for ring segment k. */
-function quadMat(b, info, u, g, k) {
+export function quadMat(b, info, u, g, k) {
   const L = b.L;
   const end = u < 0.22 || u > L - 0.2;
   const cargo = u > info.cabEnd;
@@ -460,21 +461,27 @@ function quadMat(b, info, u, g, k) {
   }
 }
 
-/** Lofted body: the right half, then mirrored. */
-function loftBody(soup, b, info, lod) {
+/**
+ * Lofted body: the right half, then mirrored. A level may bring its own cross-section (`lod.section`), the meaning of
+ * its segments (`lod.meaning`) and their materials (`lod.quadMat`): the close-up level of close.js does.
+ */
+export function loftBody(soup, b, info, lod) {
   const us = stations(b, info, lod);
   const S = us.length;
   const sel = lod.ring;
   const NS = sel.length;
+  const sectionOf = lod.section || section;
+  const meaning = lod.meaning || SEG_MEANING;
+  const matOf = lod.quadMat || quadMat;
   // meaning (0..7) of each selected segment: a merged one takes the highest meaning it spans
   const ko = [];
   for (let q = 0; q < NS - 1; q++) {
     let m = 0;
-    for (let j = sel[q]; j < sel[q + 1]; j++) m = Math.max(m, SEG_MEANING[j]);
+    for (let j = sel[q]; j < sel[q + 1]; j++) m = Math.max(m, meaning[j]);
     ko.push(m);
   }
   const secs = us.map((u) => {
-    const sc = section(b, info, u);
+    const sc = sectionOf(b, info, u);
     sc.ring = sel.map((j) => sc.ring[j]);
     return sc;
   });
@@ -521,7 +528,7 @@ function loftBody(soup, b, info, lod) {
     const rm = [];
     const rc = [];
     for (let k = 0; k < NS - 1; k++) {
-      const mat = quadMat(b, info, um, gm, ko[k]);
+      const mat = matOf(b, info, um, gm, ko[k]);
       rm.push(mat);
       rc.push(smoothClass(mat));
     }
@@ -748,7 +755,7 @@ function handles(soup, b, info) {
 }
 
 /** Number plates (life.md 3.2: 0.52 x 0.112) standing a little proud of the bumpers; the shader paints them. */
-function plates(soup, b) {
+export function plates(soup, b) {
   const l = b.lamps;
   const w = 0.26;
   const h = 0.056;
@@ -758,7 +765,7 @@ function plates(soup, b) {
   soup.box(-w, l.plateR - h, zr - 0.004, w, l.plateR + h, zr + 0.014, MAT.PLATE, 'nz');
 }
 
-function extras(soup, b, info) {
+export function extras(soup, b, info) {
   const list = b.extras || [];
   const roofMid = (info.wsEnd + (info.rgStart > 0 ? info.rgStart : b.L - 0.4)) / 2;
   for (const e of list) {
@@ -823,7 +830,7 @@ function shell(soup, b, lod) {
 const KIT = Object.freeze({ wheel, shell });
 
 /** Dark quad on the ground under the body: reads as the contact shadow. */
-function underShadow(soup, b) {
+export function underShadow(soup, b) {
   const x = b.hw - 0.06;
   const z = b.L / 2 - 0.12;
   soup.quad([-x, 0.012, z], [x, 0.012, z], [x, 0.012, -z], [-x, 0.012, -z], MAT.UNDER);

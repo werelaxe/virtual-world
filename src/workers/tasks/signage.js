@@ -36,7 +36,7 @@ export function atlas() {
 
 /**
  * Signage of one tile.
- * @param {{bytes: Uint8Array, i: number, j: number, density?: number, holiday?: boolean}} args
+ * @param {{bytes: Uint8Array, i: number, j: number, density?: number, holiday?: boolean, summer?: boolean}} args
  * @returns {{body: Object|null, glyphs: Object|null, items: Object[], stats: Object, ms: number}}
  */
 export function tile(args) {
@@ -51,6 +51,7 @@ export function tile(args) {
     tileSize: state.tileSize,
     density: args.density,
     holiday: args.holiday,
+    summer: args.summer,
     isReplaced: (id) => isReplaced(id),
     ownMetro: (e, n) => inZone(e, n, 'props', 'metro'),
   });

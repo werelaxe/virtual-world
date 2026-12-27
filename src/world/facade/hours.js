@@ -9,6 +9,9 @@
  * shop or a grocer in three round the clock, clothes, shoes and jewels with the display lit on after closing, banks dark
  * by 20:00 under their lit sign. A first-class street (the floodlit fronts of facade/streets.js) keeps open three
  * quarters of an hour longer and leaves more displays on.
+ *
+ * Every tenant opens and closes on a half hour (`shopHours`): the plate on its door (signage/place.js `shopDoors`,
+ * street.md 4.5) prints those hours, and its «Открыто» sign and its lamps switch at them.
  */
 
 /** Per trade (trades.js TRADE_*): opens between two clock hours, closes between two (over 24: after midnight); share open
@@ -27,6 +30,8 @@ const HOURS = [
   { open: [8, 9], close: [20.5, 22.5], all: 0.03, eve: 0.4, night: 0.15, lamp: 1 }, // bakery
   { open: [6, 6], close: [30, 30], all: 1, eve: 1, night: 1, lamp: 0.75 }, // hotel lobby, theatre
   { open: [10, 11], close: [20.5, 22], all: 0, eve: 0.85, night: 0.35, lamp: 1 }, // shoes, bags, jewels
+  { open: [10, 11], close: [20.5, 22.5], all: 0.03, eve: 0.6, night: 0.25, lamp: 1 }, // souvenirs, toys
+  { open: [10, 10.5], close: [20, 21.5], all: 0, eve: 0.5, night: 0.2, lamp: 1.05 }, // phones, electronics
 ];
 const BANK = 7;
 /** Light of a display after closing, and of the standby lamp of a dark shop, as shares of the open shop. */
@@ -54,21 +59,70 @@ export const SHOP_UNIFORMS = { uShopHour: { value: 14 } };
 export function shopOn(trade, ten, t, first = 0) {
   const i = Math.max(0, Math.min(HOURS.length - 1, trade | 0));
   const H = HOURS[i];
-  const r = fract(ten * 43.7 + 0.31);
   const q = fract(ten * 17.9 + 0.53);
   if (q < H.all) return H.lamp;
-  const late = i === BANK ? 0 : FIRST_LATE * first;
-  const o = H.open[0] - 6 + (H.open[1] - H.open[0]) * r;
-  const c = H.close[0] - 6 + (H.close[1] - H.close[0]) * r + late;
+  const { open: o, close: c } = shopHours(trade, ten, first);
   if (t >= o && t < c) return H.lamp;
   const keep = t >= 11 && t < EVE_END - 6 + 1.5 * q ? H.eve : H.night;
   return fract(ten * 71.3 + 0.19) < keep + (H.eve > 0.15 ? FIRST_KEEP * first : 0) ? H.lamp * DISPLAY : H.lamp * STANDBY;
 }
 
+const half = (x) => Math.floor(x * 2 + 0.5) / 2;
+const VACANT = 8;
+/**
+ * When a tenant trades: `open` and `close` in hours since 06:00 on the half hour (`close` up to 24: 06:00 of the next
+ * morning), `all` round the clock, `never` an empty shop. The same numbers as `shopOn` and the GLSL below.
+ * @param {number} trade TRADE_* @param {number} ten number of the tenant 0..1 @param {number} [first] 1 on a first-class street
+ * @returns {{open: number, close: number, all: boolean, never: boolean}}
+ */
+export function shopHours(trade, ten, first = 0) {
+  const i = Math.max(0, Math.min(HOURS.length - 1, trade | 0));
+  const H = HOURS[i];
+  const r = fract(ten * 43.7 + 0.31);
+  const late = i === BANK ? 0 : FIRST_LATE * first;
+  return {
+    open: half(H.open[0] - 6 + (H.open[1] - H.open[0]) * r),
+    close: half(H.close[0] - 6 + (H.close[1] - H.close[0]) * r + late),
+    all: H.all >= 1 || fract(ten * 17.9 + 0.53) < H.all,
+    never: i === VACANT,
+  };
+}
+
+/** A time in hours since 06:00 as a door plate prints it: «10:00», «02:30». */
+export const shopClock = (t) => {
+  const h = (t + 6) % 24;
+  return `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 ? '30' : '00'}`;
+};
+/** The hours as a door plate prints them: «10:00–22:00», «Круглосуточно». */
+export function hoursText(h) {
+  return h.all ? 'Круглосуточно' : `${shopClock(h.open)}–${shopClock(h.close)}`;
+}
+
+/**
+ * The hours of a tenant for the signage shader (signage/material.js), which shows the «Открыто» side of a door card
+ * and lights an «Открыто» sign by them: two numbers 0..15 and 0..31 kept in the free bits of the visibility and the
+ * light byte (signage/writer.js `hoursBits`). `o`: half hours after 06:00 the shop opens; `c`: half hours after
+ * 17:00 it closes, 31 round the clock, 30 never.
+ */
+export function hoursCode(h) {
+  if (h.never) return { o: 0, c: 30 };
+  if (h.all) return { o: 0, c: 31 };
+  return { o: Math.max(0, Math.min(15, Math.round(h.open * 2))), c: Math.max(0, Math.min(29, Math.round((h.close - 11) * 2))) };
+}
+
+/**
+ * The sheet with the hours on the glass of a shop door: the facade shader draws the paper (facade/material.js), the
+ * signage system letters it (signage/shopfront.js). `y`: its centre above the threshold, `hw`, `hh`: half its size, m;
+ * `share` of the doors carry one [E], the rest a plate beside the door or nothing.
+ */
+export const DOOR_SHEET = Object.freeze({ share: 0.5, y: 1.42, hw: 0.09, hh: 0.125 });
+/** True when the door of tenant `ten` (0..1) carries the sheet; the shader tests the same number. */
+export const doorSheet = (ten) => fract(ten * 5.9 + 0.7) <= DOOR_SHEET.share;
+
 /** sRGB colour of the light a shop throws on the pavement: warm, or the cold white of a pharmacy, a bank and a third of the rest. */
 export function shopLamp(trade, ten) {
   if (trade === 6 || trade === 10 || trade === 11) return 0xffcf94;
-  if (trade === 5 || trade === 7) return 0xeef4ff;
+  if (trade === 5 || trade === 7 || trade === 14) return 0xeef4ff;
   return fract(ten * 9.1) >= 0.62 ? 0xf2f5ff : 0xffe2b8;
 }
 
@@ -97,7 +151,8 @@ float facShopOn(int trade, float ten, float first) {
   float r = fract(ten * 43.7 + 0.31);
   float q = fract(ten * 17.9 + 0.53);
   float late = i == ${BANK} ? 0.0 : ${f(FIRST_LATE)} * first;
-  float open = step(a.x + a.y * r, uShopHour) * (1.0 - step(a.z + a.w * r + late, uShopHour));
+  // on the half hour, as the plate on the door says (shopHours)
+  float open = step(floor((a.x + a.y * r) * 2.0 + 0.5) * 0.5, uShopHour) * (1.0 - step(floor((a.z + a.w * r + late) * 2.0 + 0.5) * 0.5, uShopHour));
   if (q < b.x || open > 0.5) return b.w;
   float keep = uShopHour >= 11.0 && uShopHour < ${f(EVE_END - 6)} + 1.5 * q ? b.y : b.z;
   return b.w * (fract(ten * 71.3 + 0.19) < keep + (b.y > 0.15 ? ${f(FIRST_KEEP)} * first : 0.0) ? ${f(DISPLAY)} : ${f(STANDBY)});

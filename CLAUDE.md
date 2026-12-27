@@ -59,6 +59,12 @@ authenticity over generic.
   domain only) and our own lines spoken by freely licensed text-to-speech voices, packed by `scripts/pack-sounds.py` and
   `scripts/pack-voices.py` (at most 15 MB together); every source and its licence is listed in `docs/sounds.md`. No
   speech of strangers that can be followed. The synthesised sound stays as the stand-in when a file is missing.
+  Fourth exception, for the owner's request of 2026-12-27 for surfaces "as in reality": freely licensed photographs of the real
+  place (public domain, CC0, CC BY, CC BY-SA; from Wikimedia Commons or the owner's own) for surfaces that code cannot draw
+  (mosaics, painted panels, reliefs, doors, plaques, old signs), straightened, freed of their light and packed by
+  `scripts/pack-photos.py`. They load only near their place and never in the first load of a city; every source, author and
+  licence is listed in `docs/photos.md` and credited in the game's help. Never whole fronts of ordinary houses, never pictures
+  of map services, never a photograph whose licence is not written down.
 - UI text is Russian.
 - Shared code never names a city, a street or a bridge: what is special to one city lives in `src/cities/<id>/index.js` (plain data and pure functions) and is
   asked for as `ctx.city.mod.<key>`, in workers as `await cityModule(cityId)` (`src/cities/index.js`). Petersburg must look the same after such a move.

@@ -80,8 +80,9 @@ function defineSettings(settings) {
     max: 40,
     step: 1,
     unit: 'м',
-    default: 18,
-    presets: { low: 9, medium: 13, high: 18, ultra: 26 },
+    // (full detail is for whom one stands beside: some 15 m, where a face is no more than a dozen pixels high; each such figure costs five of the next level)
+    default: 15,
+    presets: { low: 9, medium: 13, high: 15, ultra: 26 },
   });
   settings.define({
     key: 'pedestrians.lodMid',

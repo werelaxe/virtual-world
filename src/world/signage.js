@@ -4,7 +4,10 @@
  * plates), street-name plates at corners, shop and cafe signs from the Poi data (separate letters in the sign band,
  * boards, painted fascias, neon survivors), bracket signs and pharmacy crosses, awnings, memorial and heritage
  * plaques, the wartime inscription on Nevsky 14, metro signs, flag brackets and holiday flags, hydrant plates,
- * intercoms and stair plates in the yards. Rules: docs/style/street.md 2-5, 10.5, 10.14.
+ * intercoms and stair plates in the yards, and what stands at a shop door (signage/shopfront.js: the hours on the
+ * door or on a plate, the card «Открыто»/«Закрыто» and the light sign that follow the hours of the shop, «24 часа»,
+ * menu cases, words on the glass, mats, tubs, lanterns, boards on the pavement, roller shutters after closing).
+ * Rules: docs/style/street.md 2-5 (4.5.1 for the shop doors), 10.5, 10.14.
  *
  * Per near tile two meshes: one merged body (plates, boards, brackets...) and one instanced list of glyph quads
  * on a shared signed-distance-field atlas drawn at start from the system fonts. Both are built in a worker
@@ -47,6 +50,11 @@ function isHoliday(day) {
   for (const [a, b] of HOLIDAYS) if (d >= a && d <= b) return true;
   return false;
 }
+/** The warm months, May to September: awnings open by day, flowers stand in the tubs at the shop doors. */
+function isSummer(day) {
+  const d = Number.isFinite(day) ? day : 172;
+  return d >= 121 && d <= 273;
+}
 const sys = {
   id: 'signage',
   deps: ['tiles', 'landmarks'],
@@ -84,6 +92,7 @@ const sys = {
     this._ctx = ctx;
     this._density = settings.get('signage.density');
     this._holiday = isHoliday(ctx.env.dayOfYear);
+    this._summer = isSummer(ctx.env.dayOfYear);
     this._meshes = new Set();
     this._items = new Map();
     this._timer = 0;
@@ -134,7 +143,7 @@ const sys = {
         const bytes = tile.bytes.slice();
         const res = await ctx.workers.call(
           'signage.tile',
-          { bytes, i: tile.i, j: tile.j, density: self._density, holiday: self._holiday },
+          { bytes, i: tile.i, j: tile.j, density: self._density, holiday: self._holiday, summer: self._summer },
           { transfer: [bytes.buffer], priority: env.priority - 1, signal: env.signal },
         );
         if (!res || (!res.body && !res.glyphs)) return null;
@@ -261,14 +270,16 @@ const sys = {
     const env = ctx.env;
     // awnings open by day from May to September; flags on the holidays
     const day = env.dayOfYear || 172;
-    const summer = day >= 121 && day <= 273;
+    const summer = isSummer(day);
     const target = summer && (env.night || 0) < 0.5 ? 1 : 0;
     this.U.uSigAwning.value = target;
     const hol = isHoliday(day);
     this.U.uSigFlags.value = hol ? 1 : 0;
-    if (hol !== this._holiday) {
-      // the flags of ordinary houses are only built for the holidays: build the shown tiles again
+    if (hol !== this._holiday || summer !== this._summer) {
+      // the flags of ordinary houses are only built for the holidays, the flowers in the tubs at the shop doors for
+      // the warm months: build the shown tiles again
       this._holiday = hol;
+      this._summer = summer;
       ctx.world.tiles.registerLayer(this._layer);
     }
     this._timer -= dt;

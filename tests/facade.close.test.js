@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { MeshStandardMaterial, ShaderLib } from 'three';
 import { planTile, COL_SHOP, COL_SHOPDOOR } from '../src/world/facade/plan.js';
-import { tradeOf, assignTrades, TRADE_CAFE, TRADE_FLOWERS, TRADE_VACANT, TRADE_PHARMACY, TRADE_BOOKS, TRADE_CLOTHES, TRADE_FOOD, TRADE_GOODS, TRADE_BANK } from '../src/world/facade/trades.js';
+import { tradeOf, assignTrades, TRADE_CAFE, TRADE_FLOWERS, TRADE_VACANT, TRADE_PHARMACY, TRADE_BOOKS, TRADE_CLOTHES, TRADE_FOOD, TRADE_GOODS, TRADE_BANK, TRADE_GIFTS, TRADE_PHONES } from '../src/world/facade/trades.js';
 import { bayAxes } from '../src/world/facade/elements/balcony.js';
 import { facadeZones } from '../src/world/facade/zones.js';
 import { SURF_WINDOW, SURF_PLAIN, SURF_STONE, TRIM_MOULD } from '../src/world/facade/writer.js';
@@ -38,7 +38,11 @@ describe('tenants (street.md 4.3, 4.5)', () => {
     expect(tradeOf('shop:supermarket')).toBe(TRADE_FOOD);
     expect(tradeOf('amenity:bank')).toBe(TRADE_BANK);
     expect(tradeOf('vacant')).toBe(TRADE_VACANT);
-    expect(tradeOf('shop:mobile_phone')).toBe(TRADE_GOODS);
+    expect(tradeOf('shop:mobile_phone')).toBe(TRADE_PHONES);
+    expect(tradeOf('craft:electronics_repair')).toBe(TRADE_PHONES);
+    expect(tradeOf('shop:gift')).toBe(TRADE_GIFTS);
+    expect(tradeOf('shop:outpost')).toBe(TRADE_BANK);
+    expect(tradeOf('shop:hardware')).toBe(TRADE_GOODS);
     expect(tradeOf(undefined)).toBe(TRADE_GOODS);
     for (const [k] of INVENTED_TRADES) expect(tradeOf(k)).toBeLessThan(16);
   });
@@ -64,7 +68,7 @@ describe('tenants (street.md 4.3, 4.5)', () => {
     const kinds = new Set();
     a.forEach((q, i) => q.open.forEach((o, k) => {
       expect(o.trade).toBeGreaterThanOrEqual(0);
-      expect(o.trade).toBeLessThan(13);
+      expect(o.trade).toBeLessThan(15);
       expect(o.tenant).toBeGreaterThan(0);
       expect(o.tenant).toBeLessThan(256);
       expect([o.trade, o.tenant, o.nth]).toEqual([b[i].open[k].trade, b[i].open[k].tenant, b[i].open[k].nth]);
@@ -156,6 +160,12 @@ describe.skipIf(!KAZAN)('relief level', () => {
           piers++;
           expect(aSurf[i + 2] & 2, 'a street front').toBe(0);
           expect(position[(i / 4) * 3 + 1]).toBeLessThan(9); // the ground floor
+        }
+        // the piers where notices are pasted (wear.js facNotices): street fronts only, never together with the yard mark
+        if (aSurf[i] === SURF_PLAIN && (aCell[i + 3] & 32)) {
+          expect(aSurf[i + 2] & 2, 'a street front').toBe(2);
+          expect(aCell[i + 3] & 16).toBe(0);
+          expect(position[(i / 4) * 3 + 1]).toBeLessThan(9);
         }
         if (aSurf[i] === SURF_STONE && aCell[i + 1] > 0) {
           plinths++;

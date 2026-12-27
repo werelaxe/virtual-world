@@ -44,6 +44,20 @@ export function createHelpPanel(app) {
       ? ' Высоты земли — Copernicus GLO-30 (produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved; the organisations in charge of the Copernicus programme do not incur any liability for any use of it), GEDTM30 v1.2 (Yufeng Ho, Tom Hengl, CC BY 4.0) и ICESat-2 ATL08 (NASA), данные изменены.'
       : null,
   );
+  // whose photographs the photo surfaces of the landmarks are made from: read from the index of the city when the page
+  // is first opened (docs/photos.md)
+  const photoCredit = h('span', null);
+  about.appendChild(photoCredit);
+  function credits() {
+    const lm = ctx.world && ctx.world.landmarks;
+    if (photoCredit.textContent || !lm || typeof lm.photoCredits !== 'function') return;
+    lm.photoCredits().then(
+      (c) => {
+        if (c) photoCredit.textContent = ` Мозаики и панно на знаменитых зданиях — по фотографиям с Викисклада: ${c.authors.join(', ')} (${c.licences.join(', ')}).`;
+      },
+      () => {},
+    );
+  }
   const body = h('div', { class: 'vw-panel-body' }, grid, about);
   const el = h('section', { class: 'vw-panel' }, h('div', { class: 'vw-panel-head' }, h('h2', null, 'Управление')), body);
 
@@ -83,6 +97,9 @@ export function createHelpPanel(app) {
 
   return {
     el,
-    onShow: build,
+    onShow() {
+      build();
+      credits();
+    },
   };
 }

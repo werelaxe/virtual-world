@@ -21,6 +21,7 @@ import * as facades from './facade.js';
 import * as domes from './domes.js';
 import * as sculpture from './sculpture.js';
 import * as texts from './text.js';
+import * as photos from './photo.js';
 import * as mats from '../mats.js';
 
 const FUNCS = {
@@ -46,6 +47,8 @@ const FUNCS = {
   bust: sculpture.bust,
   // text
   text: texts.text, plaque: texts.plaque, clock: texts.clock,
+  // photo surfaces
+  photo: photos.photo,
 };
 
 let installed = false;

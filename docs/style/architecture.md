@@ -382,6 +382,87 @@ Street-level budget is about 4 M triangles and 600 draw calls for everything, so
 
 At far LOD keep three things: wall colour, the white horizontal stripes of cornice and belts, the roof colour.
 
+### 2.8 Wear: what a century leaves on an ordinary front
+
+Rules of 2026-12-27, settled against photographs (`src/world/facade/wear.js`, `material.js`, `plan.js` `wearShares`).
+**[P]** = read off a photograph looked at for this section and never shipped: street-level photographs of 2017–2023
+from KartaView (a tram street by Kolomenskaya and Marata, a street of Kolomna by the Griboedov canal, the Griboedov
+embankment) and press photographs of fontanka.ru (a tired art nouveau front at 8 m, 2021-07-02; four yards, "Петербург
+в деталях", 2022-10-12). Fourteen photographs in all: enough to set the order of things, not a survey. Everything else
+is [E]. Landmark models and the fronts of §4.1 of `landmarks.md` are outside these rules.
+
+**What the photographs show that the generator did not** (biggest first): a front is never one tone at 25 m (soot in
+zones, washed paths in it); every sill and ledge of a normal or tired front leaves a wash 1–1.5 m long [P]; yard walls
+are greyer than their paint and streaked under every sill [P]; ground floors carry repairs in another tone, and
+notices on the piers and at the pipes [P]; plaster falls to the brick at the foot and beside drainpipes [P].
+
+**1. How well a front is kept** (replaces the shares of §5.6 and the condition column of §8). `cond` 0 fresh, 0.5
+normal, 1 tired, drawn once per house from its id; the best street the house stands on decides:
+
+| the house stands on | fresh | normal | tired | |
+|---|---|---|---|---|
+| a parade street (tier A of the city module: Nevsky, the palace embankments); a palace, museum, theatre or church anywhere | .60 | .40 | 0 | [E]: kept freshly painted |
+| the embankment of a small river or canal | .35 | .50 | .15 | [E] |
+| a busy street that is no parade street (`k` primary … tertiary, pedestrian) | .30 | .45 | .25 | [P]: on two photographs of the tram street about half of the fronts are visibly sooted and streaked |
+| an ordinary street (residential, unclassified, living street) | .20 | .50 | .30 | [E] |
+| a lane or no street at all | .12 | .46 | .42 | [E] |
+| `khrushchev`, wherever it stands | .10 | .50 | .40 | as before |
+| **the yard side of any house** (own draw, §6.2) | .10 | .40 | .50 | [E]; a yard is never better kept than its front: the fresh tenth takes half of the front's `cond`, the normal four tenths at least 0.5 |
+
+How faded the *paint* is (saturation +5 % / 0 / −20 %, §5.6) is no longer tied to `cond`: it comes from the same number
+with fixed shares .25 / .50 / .25 at every level of detail. The far level knows no streets, and a house must not
+change colour when it comes near; dirt is the business of `cond` alone.
+
+**2. Soot and rain on the whole front** (all levels but the far one). A field `s` 0..1 over the wall: zones about 6 m
+wide and 10 m high the rain does not reach, mottling of 1.6 × 2.3 m, and in the dirty zones vertical runs 0.6 m wide
+(0.17 m near by). The paint is multiplied by `1 − 2A(s − 0.30)` and loses up to half its saturation where `s` is high.
+The mean of `s` is 0.30 (0.303 far, 0.296 near, counted on 400 000 points), so **the mean colour of a wall is its
+paint at every distance**; most of a wall is a little lighter than the mean (median `s` 0.22) and a tenth of it much
+darker. Strength `A` = 0.06 + 0.20 cond + 0.08 cond² (+0.08 in a yard; ×0.6 on floodlit parade fronts; ×0.7 on
+terrazzite, concrete and rock-faced plaster; ×0.6 on facing brick): fresh 0.06, normal 0.18, tired 0.34. A tired front
+then runs from 1.15 where washed to 0.73 under soot, a ratio of 1.5–1.6; on the photograph of the tram street the
+washed and the sooted plaster of one front differ by about 1.5 : 1 [P].
+
+**3. Washes under sills and ledges** (relief level; seen to 0.07–0.19 m per pixel, about 45–120 m on a screen 1280
+wide; beyond that they are part of the soot).
+
+| where | rule | |
+|---|---|---|
+| under every sill | a wash with a decay length of 0.45–1.3 m (to 1.9 m in a yard), its own for every window; two darker tongues from the ends of the sill; it carries on across the line of the floor onto the wall over the window below | length [P] 1–1.5 m in the yards and on the tram street |
+| old zinc sills | 8 % + 14 % cond + 10 % in a yard of the washes are rust-brown, on normal and tired walls only | [E] |
+| under the crown cornice, belt A and the blind attic band | a band of soot 0.05–0.8 m deep that the rain never reaches, and tongues where the ledge drips | [P] seen on every tired front; depth [E] |
+| beside a window | a tongue from each end of the sill of the window beside it | [E] |
+| strength | 0.30 + 0.75 cond + 0.20 in a yard, at most 0.85, towards 0.42 of the paint | [E], set by eye against the yard photographs |
+
+**4. Repairs, losses, papers** (level of detail 2 only).
+
+| thing | rule | seen to |
+|---|---|---|
+| a stretch of new render | cells of 6.3 × 4.9 m; one holds a repair with p = 0.42 w − 0.10, w = `cond` (in a yard at least 0.75): none on a fresh front, 11 % of cells on a normal one, 22–32 % on a tired one and in most yards. 1.0–4.0 m wide, 0.7–2.9 m high; left as bare cement .40, painted lighter .30, painted greyer .30; half cut square, half following the damage | 0.12–0.30 m per pixel |
+| roller rectangles over old tags, to 2.6 m | per 3.3 m of wall p = 0.02 + 0.14 cond + 0.30 in a yard; never on a floodlit parade front (were in yards and on tired fronts only) | near |
+| render fallen to the undercoat and the brick | on 45 % of tired street fronts (was 25 %) and on 15 % + 55 % cond of yard walls; low on the wall and in a few damp zones | 0.05–0.14 m per pixel; the single bricks to 0.05 |
+| papers glued on the piers of a ground floor | a pier at least 0.45 m wide: on a street front off the parade streets p = 0.26 cond − 0.03 (normal 10 %, tired 23 %), in a yard 16 %. Two to four sheets A4 or A5 between 1.05 and 2.0 m, white .68, pink .14, yellow .18; 40 % are torn remains with the paler square of the glue; rows of grey for the print, tear-off strips at the foot of a third; no words | 0.012–0.035 m per pixel (8–22 m) |
+
+All four [E] in their numbers; that they exist at these places is [P].
+
+**5. The foot of the wall.** Damp darkening 10 % + 14 % cond fading out at 1.6 m (was 10 % + 10 % cond). In rain the
+foot is wet in tongues to 0.5–1.8 m (30 % darker). Under snow the slush of the pavement dries on it grey-brown to
+0.5–1.7 m and the salt blooms pale along the lowest 0.2–0.9 m. All [E].
+
+**6. Yard paint.** The courtyard ochre and the painted firewalls keep 68 % of the saturation of their palette entry
+(was 80 %): sunlit ochre yard walls on three photographs have HSV saturation 0.34–0.41 [P], `C1` has 0.56.
+
+**7. Cost.** No geometry, no texture, no sampler: the marks are drawn by the wall shader from the wear cells
+`emit.js` already wrote (new bits: 32 a street pier for notices; the pieces over a window carry the sill above them).
+Setting «детализация фасадов» 0 draws none of it, 1 the soot, the washes and the foot, 2 everything. The wall is now
+shaded once per pixel for all surface kinds (it was three copies of the same code, and with the wear added to each the
+software renderer of the picture tools took 2.5 times longer per frame).
+
+**Not done yet:** nets under crumbling balconies (§7, 3 %), drip stains under air conditioners, stickers on the
+drainpipes of street fronts (the pipes belong to the roof system), more soot on the side that faces the traffic, a
+printed false front on scaffolding. For a look at one grade on every house: `material.defines.FAC_COND_TEST = '1.0'`
+on the building material (`'2.0'` also pastes notices on every pier).
+
 ---
 
 ## 3. Style specifications
@@ -854,7 +935,7 @@ house may have two colours (a re-roofed half) p = 0.15.
 |---|---|
 | tag override | if OSM gives `c`, use it for the wall and pick the detail option by style; if it gives `rc`, use it for the roof |
 | per-building jitter | hue ±2°, saturation ±8 %, value ±6 % around the palette entry; then weathering (§2.6) |
-| condition | each building gets `fresh` .25 (clean, saturated +5 %), `normal` .50, `tired` .25 (saturation −20 %, darker dirt bands, stains, 1–3 plaster losses). Fronts on main avenues and embankments: fresh .5; back streets (Kolomna, Ligovka, the lines of Vasilievsky beyond the 12th): tired .4 |
+| condition | paint: each building gets fresh paint .25 (saturated +5 %), ordinary .50, faded .25 (saturation −20 %), the same at every level of detail. How dirty and how damaged it is (`cond`) depends on its street: shares and marks in §2.8 |
 | neighbours | never the same palette id as either neighbour; a different hue family with p = 0.8 (§10) |
 | corner buildings | one colour on both street fronts |
 | ground floor | same as wall .6; a greyer/darker "stone" tone (N3/N4) .25; detail colour .15. Rustication is never white |
@@ -904,7 +985,7 @@ ochre-toned, and party walls were built blind so that houses could abut [S:WD].
 | equipment | air-conditioner boxes 0.8 × 0.3 × 0.55 under 5–10 % of windows; satellite dishes on 3 %; window-ledge boxes; rare old wooden food cupboards under windows, some carved [S:FD] |
 | balconies | p = 0.05 per wall; plain iron bars |
 | rich exceptions | glazed-tile ("кабанчик") courtyard walls in cream or white on 10–15 % of art nouveau houses; a few preserve mosaic or painted trade signs [S:FD] |
-| condition | tired .5, normal .4, fresh .1: peeling to brick at the base and under eaves, green algae streaks below leaking pipes, tags and posters up to 2.2 m (30 % of arch passages) |
+| condition | tired .5, normal .4, fresh .1, drawn for the yard side of each house apart from its front and never better than the front (§2.8): soot and a wash under every sill, peeling to brick at the base and under eaves, green algae streaks below leaking pipes, tags and posters up to 2.2 m (30 % of arch passages). The paint keeps 68 % of the palette's saturation (measured, §2.8 point 6) |
 
 ### 6.3 What is on the ground
 
@@ -965,7 +1046,8 @@ All [E].
 ## 8. Street hierarchy modifiers
 
 The same style looks different on Nevsky and in a lane. Classify each STREET edge from the nearest `Way`
-(`k`, `w`, name) and from nearby water, then apply. All [E].
+(`k`, `w`, name) and from nearby water, then apply. All [E]. (The condition column is superseded by the shares of
+§2.8 point 1, which were set against photographs.)
 
 | street class | test | levels | richness | shops | condition | other |
 |---|---|---|---|---|---|---|

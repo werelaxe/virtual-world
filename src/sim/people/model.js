@@ -2310,41 +2310,39 @@ export function buildUmbrella() {
   const gores = 8;
   const R = 0.5;
   const top = 0.78;
-  // canopy: a shallow cone with scalloped ribs
-  b.begin();
-  const apex = b.vert([0, top + 0.02, 0], [0, 1, 0], [0, 0, 0, 1]);
-  const rim = [];
-  const mid = [];
-  for (let i = 0; i < gores; i++) {
-    const a = (TAU * i) / gores;
-    rim.push(b.vert([R * Math.cos(a), top - 0.24, R * Math.sin(a)], [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6], [0, 0, 0, 1]));
-    const am = (TAU * (i + 0.5)) / gores;
-    mid.push(b.vert([R * 0.93 * Math.cos(am), top - 0.2, R * 0.93 * Math.sin(am)], [Math.cos(am) * 0.6, 0.8, Math.sin(am) * 0.6], [0, 0, 0, 1]));
-  }
-  for (let i = 0; i < gores; i++) {
-    const j = (i + 1) % gores;
-    b.tri(apex, rim[i], mid[i]);
-    b.tri(apex, mid[i], rim[j]);
-  }
+  // canopy: a dome over eight ribs, the cloth drawn in and up between their tips
+  const sheet = (yOff, nOf, info, dome) => {
+    b.begin();
+    const apex = b.vert([0, top + 0.02 + yOff, 0], nOf(0, 1), info);
+    const rings = [[], []];
+    for (let i = 0; i < gores * 2; i++) {
+      const a = (TAU * i) / (gores * 2);
+      const rib = i % 2 === 0;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      if (dome) rings[0].push(b.vert([R * 0.58 * c, top - 0.07 + yOff, R * 0.58 * s], nOf(c * 0.35, 0.94, s * 0.35), info));
+      const r = rib ? R : R * 0.93;
+      rings[1].push(b.vert([r * c, top - (rib ? 0.24 : 0.2) + yOff, r * s], nOf(c * 0.7, 0.7, s * 0.7), info));
+    }
+    for (let i = 0; i < gores * 2; i++) {
+      const j = (i + 1) % (gores * 2);
+      if (!dome) {
+        b.tri(apex, rings[1][i], rings[1][j]);
+        continue;
+      }
+      b.tri(apex, rings[0][i], rings[0][j]);
+      b.quad(rings[0][i], rings[1][i], rings[1][j], rings[0][j]);
+    }
+  };
+  sheet(0, (x, y = 0, z = 0) => (y === 1 && z === 0 && x === 0 ? [0, 1, 0] : [x, y, z]), [0, 0, 0, 1], true);
   b.smooth();
-  // underside (the same surface seen from below, darker)
-  b.begin();
-  const apex2 = b.vert([0, top + 0.015, 0], [0, -1, 0], [0, 1, 0, 0.55]);
-  const rim2 = [];
-  const mid2 = [];
-  for (let i = 0; i < gores; i++) {
-    const a = (TAU * i) / gores;
-    rim2.push(b.vert([R * Math.cos(a), top - 0.245, R * Math.sin(a)], [-Math.cos(a) * 0.3, -1, -Math.sin(a) * 0.3], [0, 1, 0, 0.55]));
-    const am = (TAU * (i + 0.5)) / gores;
-    mid2.push(b.vert([R * 0.93 * Math.cos(am), top - 0.205, R * 0.93 * Math.sin(am)], [-Math.cos(am) * 0.3, -1, -Math.sin(am) * 0.3], [0, 1, 0, 0.55]));
-  }
-  for (let i = 0; i < gores; i++) {
-    const j = (i + 1) % gores;
-    b.tri(apex2, rim2[i], mid2[i]);
-    b.tri(apex2, mid2[i], rim2[j]);
-  }
+  // underside (seen from below, darker: straight from the tip to the edge, hidden under the dome from every other side)
+  sheet(-0.005, (x, y = 0, z = 0) => (y === 1 && z === 0 && x === 0 ? [0, -1, 0] : [-x * 0.5, -1, -z * 0.5]), [0, 1, 0, 0.55], false);
+  // the tip above the cloth
+  b.box({ bone: 0, region: 2, c: [0, top + 0.05, 0], s: [0.012, 0.07, 0.012] });
   // shaft and handle
   b.box({ bone: 0, region: 2, c: [0, top / 2, 0], s: [0.016, top, 0.016] });
-  b.box({ bone: 0, region: 2, c: [0, -0.05, 0.02], s: [0.022, 0.1, 0.05] });
+  // (the handle: a hand closes round it, render.js "a hand that holds a thing upright")
+  b.box({ bone: 0, region: 2, c: [0, -0.05, 0.012], s: [0.024, 0.115, 0.027] });
   return b.finish();
 }

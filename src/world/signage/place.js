@@ -27,6 +27,9 @@ import {
 } from './build.js';
 
 import { ownTier } from '../facade/streets.js';
+import { TRADE_FOOD, TRADE_CLOTHES, TRADE_FLOWERS, TRADE_BOOKS, TRADE_PHARMACY, TRADE_CAFE, TRADE_BANK, TRADE_VACANT, TRADE_BEAUTY, TRADE_BAKERY, TRADE_LOBBY, TRADE_SHOES, TRADE_GOODS, TRADE_GIFTS, TRADE_PHONES, SHOP_DOOR_RECESS, SHOP_GLASS_RECESS } from '../facade/trades.js';
+import { shopHours, shopOn, hoursCode, hoursText, shopClock, doorSheet, DOOR_SHEET, DISPLAY } from '../facade/hours.js';
+import { drawDoorHours, drawHoursPlate, drawDoorCard, drawOpenSign, drawAllDay, drawMenuCase, menuRows, drawGlassWords, drawPoster, drawTub, drawMat, drawBoard, drawLantern, drawShutter, glassWords, boardWords } from './shopfront.js';
 const PAVE = 0.15;
 /** Shop spill lights: metres in front of the glass, and at most this many per tile. */
 const SPILL_OUT = 0.9;
@@ -136,6 +139,8 @@ class Placer {
     this.density = opts.density === undefined ? 1 : Math.max(0, Math.min(1, opts.density));
     /** draw the holiday flags in their holders (`opts.holiday`, default true); public buildings fly theirs always */
     this.holiday = opts.holiday === undefined ? true : !!opts.holiday;
+    /** the warm months (`opts.summer`, default true): flowers stand in the tubs at the shop doors */
+    this.summer = opts.summer === undefined ? true : !!opts.summer;
     this.isReplaced = opts.isReplaced || (() => false);
     /** `(e, n)`: a landmark model of a station at this point carries its own letter (`meta.clear` with the kind `metro`) */
     this.ownMetro = opts.ownMetro || (() => false);
@@ -162,6 +167,8 @@ class Placer {
     /** shop spill lights, `SPILL_STRIDE` numbers each (spillOf) */
     this.spill = [];
     this.stats = { plates: 0, lanterns: 0, names: 0, signs: 0, invented: 0, brackets: 0, crosses: 0, awnings: 0, plaques: 0, heritage: 0, blockade: 0, metro: 0, flags: 0, hydrants: 0, stair: 0, intercoms: 0, panels: 0, skipped: 0 };
+    // what hangs and stands at the shop doors (shopfront)
+    Object.assign(this.stats, { shopHours: 0, shopPlates: 0, shopCards: 0, shopOpen: 0, shopAllDay: 0, shopMenus: 0, shopWords: 0, shopPosters: 0, shopTubs: 0, shopMats: 0, shopBoards: 0, shopLanterns: 0, shopShutters: 0 });
     /** @type {Map<Object, Array>} */
     this.occ = new Map();
     /** @type {Map<Object, Object[]>} drainpipes by volume */
@@ -1231,7 +1238,253 @@ class Placer {
         hung = true;
       }
     }
+    if (!vacant) this.shopfront(w, f0, f1, t, openings);
     return hung;
+  }
+
+  /**
+   * A free place for a small thing on the pier beside a shop opening: `half` wide round the first centre from `u`
+   * stepping in `dir`, clear of the openings themselves (a shop window has no surround, the door of the house has)
+   * and of everything placed. Null when the pier has no room within `maxDist`.
+   */
+  pierSpot(w, u, dir, half, y0, y1, maxDist) {
+    for (let d = 0; d <= maxDist + 1e-6; d += 0.05) {
+      const uc = u + dir * d;
+      const u0 = uc - half;
+      const u1 = uc + half;
+      if (u0 < 0.15 || u1 > w.L - 0.15) return null;
+      const hit = w.ground.some((g) => {
+        const m = g.type === 'shop' || g.type === 'shopdoor' ? 0.05 : 0.28;
+        return u0 < g.u1 + m && u1 > g.u0 - m && y0 < g.y1 + m && y1 > g.y0 - m;
+      });
+      if (!hit && this.clear(w, u0, u1, y0, y1, 'misc', false)) return uc;
+    }
+    return null;
+  }
+
+  /** True when a thing `half` wide may stand on the pavement at `u`: before no other door or archway, at no drainpipe. */
+  footFree(w, u, half, own) {
+    if (u - half < 0.3 || u + half > w.L - 0.3) return false;
+    for (const g of w.ground) {
+      if (g === own || g.type === 'shop' || g.type === 'window') continue;
+      if (u + half > g.u0 - 0.3 && u - half < g.u1 + 0.3) return false;
+    }
+    for (const p of this.pipesOf(w.vp)) {
+      if (p.nx * w.normal[0] + p.ny * w.normal[1] < 0.9) continue;
+      const pu = (p.x - w.a[0]) * w.dir[0] + (p.y - w.a[1]) * w.dir[1];
+      const pd = (p.x - w.a[0]) * w.normal[0] + (p.y - w.a[1]) * w.normal[1];
+      if (Math.abs(pd) < 1 && Math.abs(pu - u) < half + 0.15) return false;
+    }
+    return true;
+  }
+
+  /**
+   * What hangs and stands at the door and the windows of one tenant (street.md 4.5 "At the door"; shopfront.js): the
+   * hours of the shop as its lamps keep them (facade/hours.js) on the sheet of the door or a plate beside it, the
+   * card and the sign of light that say «Открыто» by the game clock, «24 часа», a menu, words on the glass, a
+   * poster, a mat, tubs, a board on the pavement, lanterns, a roller shutter. Small things are close things (they
+   * fade at the close distance); none is built at a density under 0.45 (the «low» preset).
+   * @param {Object} w wall @param {number} f0 @param {number} f1 frontage @param {Object} t tenant (`k`, `text`)
+   * @param {Object[]|null} openings the shop openings of its run
+   */
+  shopfront(w, f0, f1, t, openings) {
+    const D = this.density;
+    if (!openings || D < 0.45) return;
+    const ops = openings.filter((o) => (o.u0 + o.u1) / 2 >= f0 - 0.05 && (o.u0 + o.u1) / 2 <= f1 + 0.05);
+    if (!ops.length) return;
+    const door = ops.find((o) => o.type === 'shopdoor');
+    const lead = door || ops[0];
+    const q0 = w.seg.open.find((q) => Math.abs(q.x0 - lead.u0) < 1e-3 && q.trade !== undefined);
+    if (!q0 || q0.trade === TRADE_VACANT) return;
+    const trade = q0.trade;
+    const ten = q0.tenant / 255;
+    const first = w.seg.flood ? 1 : 0;
+    const H = shopHours(trade, ten, first);
+    if (H.never) return;
+    const code = hoursCode(H);
+    const R = rng('signage.shopfront', w.bid, Math.round(f0 * 10), q0.tenant);
+    const tier = this.tierOf(w);
+    const lobby = trade === TRADE_LOBBY;
+    const k = t.k || '';
+    // a bank, a post office or an office keeps the working week; a parcel counter or a cobbler does not
+    const office = trade === TRADE_BANK && /^(amenity:(bank|post_office)|office)/.test(k);
+    const counter = trade === TRADE_BANK;
+    const st = this.stats;
+    const wins = ops.filter((o) => o.type === 'shop');
+    const face = this.face(w);
+    // free pavement before the wall: to the kerb of the street it faces, all of a pedestrian street
+    const room = !face ? 0 : FOOT.has(face.way.k) ? 9 : face.d - face.width / 2;
+    const gzDoor = -SHOP_DOOR_RECESS + 0.006;
+    const gzGlass = -SHOP_GLASS_RECESS + 0.006;
+
+    if (door) {
+      const dw = door.u1 - door.u0;
+      const two = dw > 1.25;
+      const dc = (door.u0 + door.u1) / 2;
+      const cw = this.closeAt(w, dc);
+      const days = office ? 'пн–пт' : 'ежедневно';
+      const note = H.all ? '' : office ? 'сб, вс – выходной' : 'без выходных';
+      const sheet = doorSheet(ten);
+      let plateSide = 0;
+      if (sheet) {
+        const us = door.u0 + (two ? 0.75 : 0.5) * dw;
+        drawDoorHours(cw.gw, this.m, this.frameAt(w, us, door.y0 + DOOR_SHEET.y, gzDoor), { days, open: shopClock(H.open), close: shopClock(H.close), all: H.all, note });
+        st.shopHours++;
+      } else if (R.chance(0.75)) {
+        const big = R.chance(0.5);
+        const pw = big ? 0.3 : 0.21;
+        const ph = big ? 0.4 : 0.3;
+        const y0 = PAVE + 1.3;
+        const style = tier === 'A' || lobby || counter ? R.weighted([0.2, 0.5, 0.2, 0.1]) : R.weighted([0.5, 0.12, 0.2, 0.18]);
+        for (const sgn of R.chance(0.5) ? [1, -1] : [-1, 1]) {
+          const up = this.pierSpot(w, sgn > 0 ? door.u1 + 0.1 + pw / 2 : door.u0 - 0.1 - pw / 2, sgn, pw / 2, y0, y0 + ph, 0.5);
+          if (up === null) continue;
+          const pc = this.closeAt(w, up);
+          drawHoursPlate(pc.bw, pc.gw, this.m, this.frameAt(w, up, y0 + ph / 2), { w: pw, h: ph, style, name: t.text, days, hours: hoursText(H), note });
+          this.addOcc(w, up - pw / 2, up + pw / 2, y0, y0 + ph, 'misc');
+          plateSide = sgn;
+          st.shopPlates++;
+          break;
+        }
+      }
+      // the card on the glass: «Открыто» or «Закрыто»
+      if (!lobby && !counter && R.chance(0.45)) {
+        const uc = two ? door.u0 + (sheet ? 0.25 : 0.75) * dw : dc;
+        const top = Math.min(door.y1 - door.y0, 2.15) - 0.15;
+        const yc = door.y0 + Math.min(sheet && !two ? 1.72 : 1.5, top - 0.18);
+        drawDoorCard(cw.bw, cw.gw, this.m, this.frameAt(w, uc, yc, gzDoor), { code, inverse: R.chance(0.35) });
+        st.shopCards++;
+      }
+      // «24 часа» on an arm, burning day and night: read from far, so not a close thing
+      if (H.all && !lobby) {
+        const yb = Math.max(PAVE + 2.6 + 0.17, Math.min((w.signBand ? w.signBand.y0 : PAVE + 3.2) - 0.22, PAVE + 3.0));
+        for (const sgn of [1, -1]) {
+          const ub = this.pierSpot(w, sgn > 0 ? door.u1 + 0.2 : door.u0 - 0.2, sgn, 0.06, yb - 0.17, yb + 0.17, 0.4);
+          if (ub === null) continue;
+          const col = trade === TRADE_PHARMACY ? hex('#18A558') : R.pick(['#C8202E', '#1F4FB0', '#F2F0EA', '#18A558'].map(hex));
+          drawAllDay(this.bw, this.gw, this.m, this.frameAt(w, ub, yb), { col, fg: lum(col) > 170 ? hex('#C8202E') : hex('#F6F4EE') });
+          this.addOcc(w, ub - 0.06, ub + 0.06, yb - 0.17, yb + 0.17, 'bracket');
+          st.shopAllDay++;
+          break;
+        }
+      }
+      // the menu in its case by the door of a cafe
+      if (trade === TRADE_CAFE && R.chance(0.5)) {
+        const y0 = PAVE + 1.18;
+        for (const sgn of plateSide ? [-plateSide] : [1, -1]) {
+          const um = this.pierSpot(w, sgn > 0 ? door.u1 + 0.29 : door.u0 - 0.29, sgn, 0.17, y0, y0 + 0.48, 0.5);
+          if (um === null) continue;
+          const mc = this.closeAt(w, um);
+          drawMenuCase(mc.bw, mc.gw, this.m, this.frameAt(w, um, y0 + 0.24), { frame: R.pick(['#2A2420', '#1C1E1F', '#5C4A32', '#3B1F1A'].map(hex)), code, lit: R.chance(0.6), rows: menuRows(R, 7) });
+          this.addOcc(w, um - 0.17, um + 0.17, y0, y0 + 0.48, 'misc');
+          st.shopMenus++;
+          break;
+        }
+      }
+      // lanterns at the door of a restaurant or a hotel on a first-class street
+      if ((trade === TRADE_CAFE || lobby) && (tier === 'A' || tier === 'B') && R.chance(0.3)) {
+        const yl = PAVE + 2.25;
+        for (const sgn of [-1, 1]) {
+          const ul = this.pierSpot(w, sgn > 0 ? door.u1 + 0.22 : door.u0 - 0.22, sgn, 0.05, yl - 0.2, yl + 0.2, 0.3);
+          if (ul === null) continue;
+          drawLantern(this.bw, this.frameAt(w, ul, yl), {});
+          this.addOcc(w, ul - 0.05, ul + 0.05, yl - 0.2, yl + 0.2, 'misc');
+          st.shopLanterns++;
+        }
+      }
+      if (room >= 1.2 && R.chance(0.5)) {
+        const col = R.pick(['#1B1B1B', '#26282B', '#2E5E34', '#6B5236', '#5A1F1F'].map(hex));
+        drawMat(cw.bw, this.frameAt(w, dc, PAVE, door.y0 > PAVE + 0.03 ? 0.33 : 0.03), { w: Math.min(dw - 0.1, 1.2), d: 0.5, col });
+        st.shopMats++;
+      }
+      // tubs with a thuja, a ball of box or, in the warm months, flowers
+      const pTub = lobby || trade === TRADE_CAFE ? 0.4 : trade === TRADE_FLOWERS ? 0.5 : trade === TRADE_BAKERY || trade === TRADE_BEAUTY ? 0.2 : trade === TRADE_CLOTHES || trade === TRADE_SHOES ? 0.12 : 0.04;
+      if (room >= 2.4 && R.chance(pTub * D)) {
+        const plant = R.chance(0.55) ? (R.chance(0.6) ? 'thuja' : 'ball') : this.summer ? 'flowers' : '';
+        const s = R.range(0.36, 0.46);
+        const o = {
+          s, h: R.range(0.38, 0.5), round: R.chance(0.35), plant, ph: R.range(0.85, 1.25),
+          col: R.pick(['#3A2C22', '#2B2D30', '#8A8C8A', '#A0553A', '#5C4A32', '#E4E0D6'].map(hex)),
+          leaf: R.pick(['#2F4A2A', '#27452E', '#3A5530'].map(hex)),
+          bloom: R.pick(['#C2377A', '#7A3FA8', '#D8402E', '#EDE7DA', '#E0A020'].map(hex)),
+        };
+        for (const sgn of plant ? [-1, 1] : []) {
+          const u = sgn < 0 ? door.u0 - 0.2 - s / 2 : door.u1 + 0.2 + s / 2;
+          if (!this.footFree(w, u, s / 2 + 0.05, door)) continue;
+          drawTub(this.closeAt(w, u).bw, this.frameAt(w, u, PAVE, s / 2 + 0.08), o);
+          st.shopTubs++;
+        }
+      }
+      // a board on the pavement while the shop trades: against the rules of street.md 4.1, so none on a first-class
+      // street and few elsewhere
+      const sets = boardWords(k);
+      const pBoard = tier === 'A' ? 0 : tier === 'B' ? 0.05 : tier === 'C' ? 0.14 : 0.08;
+      if (sets && room >= 3 && R.chance(pBoard * D)) {
+        const u = R.chance(0.5) ? door.u1 + 0.6 : door.u0 - 0.6;
+        if (this.footFree(w, u, 0.35, door)) {
+          const chalk = R.chance(0.6);
+          const bc = this.closeAt(w, u);
+          drawBoard(bc.bw, bc.gw, this.m, this.frameAt(w, u, PAVE, 0.95), {
+            code, lines: R.pick(sets), col: chalk ? hex('#1E211F') : hex('#F1EFE8'), fg: chalk ? R.pick(['#F1EFE8', '#F2D060', '#F4B6C2'].map(hex)) : R.pick(['#B3261E', '#1F3E7A', '#26282B'].map(hex)),
+            frame: R.pick(['#6B4A2E', '#2A2A2A', '#8E9296'].map(hex)),
+          });
+          st.shopBoards++;
+        }
+      }
+    }
+
+    // words on the glass along the top of the first windows
+    const words = glassWords(k);
+    let lettered = 0;
+    if (words && wins.length && R.chance(0.4)) {
+      const col = R.chance(0.7) ? [244, 242, 236, 235] : [201, 162, 74, 240];
+      const cap = R.range(0.06, 0.085);
+      const s0 = R.int(0, words.length - 1);
+      const left = R.chance(0.4);
+      lettered = Math.min(wins.length, 2);
+      for (let i = 0; i < lettered; i++) {
+        const o = wins[i];
+        const n = Math.min(words.length - (i ? 2 : 0), o.u1 - o.u0 > 1.5 ? 2 : 1);
+        const lines = [];
+        for (let j = 0; j < n; j++) lines.push(words[(s0 + i * 2 + j) % words.length]);
+        if (!lines.length || o.y1 - o.y0 < 1.4) continue;
+        const uc = (o.u0 + o.u1) / 2;
+        // under the head of the window, and never above the reach of a sign writer on a step ladder
+        const yw = Math.min(o.y1 - 0.26 - cap, Math.max(o.y0 + 1.1, PAVE + 2.3)) - o.y0;
+        drawGlassWords(this.closeAt(w, uc).gw, this.m, this.frameAt(w, uc, o.y0, gzGlass), { w: o.u1 - o.u0, lines, cap, y: yw, col, left });
+        st.shopWords++;
+      }
+    }
+    // a sign of light «Открыто» in a window of a small shop
+    if (tier !== 'A' && !lobby && !counter && wins.length > lettered && R.chance(0.16)) {
+      const o = wins[wins.length - 1];
+      const uc = (o.u0 + o.u1) / 2;
+      if (o.u1 - o.u0 > 0.8 && o.y1 - o.y0 > 1.2) {
+        const pair = R.pick([['#2D6BFF', '#FF3B30'], ['#FF3B30', '#2D6BFF'], ['#22C55E', '#FF3B30'], ['#FF3B30', '#F2D060']]);
+        const sc = this.closeAt(w, uc);
+        // at the height of the eyes of the street, whatever the height of the window
+        drawOpenSign(sc.bw, sc.gw, this.m, this.frameAt(w, uc, Math.min(o.y1 - 0.34, Math.max(o.y0 + 0.9, PAVE + 2.05)), gzGlass), { code, ring: hex(pair[0]), col: hex(pair[1]) });
+        st.shopOpen++;
+      }
+    }
+    if ((trade === TRADE_CLOTHES || trade === TRADE_SHOES) && wins.length && R.chance(0.2)) {
+      const o = wins[R.int(0, wins.length - 1)];
+      if (o.u1 - o.u0 > 1.3 && o.y1 - o.y0 > 1.7) {
+        const uc = o.u0 + (R.chance(0.5) ? 0.4 : o.u1 - o.u0 - 0.4);
+        const pc = this.closeAt(w, uc);
+        drawPoster(pc.bw, pc.gw, this.m, this.frameAt(w, uc, o.y0 + 0.95, gzGlass), { col: R.pick(['#C8202E', '#1D1D1D', '#B3261E'].map(hex)), pct: R.pick([20, 30, 50, 70]) });
+        st.shopPosters++;
+      }
+    }
+    // a roller shutter over the door and the windows of a shop that is dark once it has closed
+    const shut = trade === TRADE_GOODS || trade === TRADE_FOOD || trade === TRADE_BOOKS || trade === TRADE_PHARMACY || trade === TRADE_BEAUTY || trade === TRADE_SHOES || trade === TRADE_GIFTS || trade === TRADE_PHONES;
+    if (shut && !H.all && shopOn(trade, ten, Math.min(23.9, H.close + 0.25), first) < DISPLAY * 0.7 && R.chance(tier === 'A' ? 0.12 : 0.3)) {
+      const col = R.pick(['#B8BCBE', '#E6E6E2', '#5A4032', '#3A3D40', '#8E9296'].map(hex));
+      for (const o of ops) {
+        drawShutter(this.bw, this.frameAt(w, (o.u0 + o.u1) / 2, o.y0), { w: o.u1 - o.u0 - 0.02, h: o.y1 - o.y0, depth: o.type === 'shopdoor' ? SHOP_DOOR_RECESS : SHOP_GLASS_RECESS, col, code });
+        st.shopShutters++;
+      }
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------

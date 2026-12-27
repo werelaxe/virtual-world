@@ -27,6 +27,10 @@
  *
  * - up to some 25 m plaster, granite, porous stone and brick have the grain of the photo textures (render/phototex.js, `lmPhoto`):
  *   relative colour, tilt of the normal, roughness; the procedural grain steps back there. Statues, plain marble and metal have none.
+ * - photo surfaces (kit/photo.js, photos.js, docs/photos.md): what carries the pattern `photo` takes its albedo from the atlas
+ *   of its landmark (`uLmPhotoMap`, one sampler; `uLmPhotoMix` 0..1 fades it in over the coarse colours of the vertices, which
+ *   stay when there is no atlas). Light, shade, floodlight, fog, rain and snow fall on it as on any wall. A mosaic has a broad
+ *   sheen, and its gold smalt flashes tessera by tessera in the sun as one walks past ([E], `param` = how strongly).
  *
  * Every mesh gets its own clone (`forMesh`) that shares the compiled program but has its own small uniforms:
  * the screen-door fade between levels of detail and the floodlight colour of its model.
@@ -82,6 +86,8 @@ uniform vec4 uLmFloodRows;
 uniform vec2 uLmFloodRake;
 uniform float uWetness;
 uniform float uSnow;
+uniform sampler2D uLmPhotoMap;
+uniform float uLmPhotoMix;
 ${GLASS_UNIFORMS}centroid varying vec4 vLmCol;
 flat varying vec4 vLmMat;
 varying vec2 vLmUv;
@@ -316,6 +322,7 @@ const COLOR_FRAGMENT = /* glsl */ `
   lmGrad = vec2(0.0);
   lmEmit = vec3(0.0);
   vec2 lmFw = max(fwidth(vLmUv), vec2(1e-6));
+  vec2 lmPhDx = dFdx(vLmUv), lmPhDy = dFdy(vLmUv); // for the photograph: taken here, outside every branch
   float lmFp = length(fwidth(vLmPos));
   vec3 lmGN = (vec4(vNormal, 0.0) * viewMatrix).xyz;
   float lmGl = dot(lmGN, lmGN);
@@ -346,7 +353,30 @@ const COLOR_FRAGMENT = /* glsl */ `
     lmEnvK = 2.2;
   } else
 #endif
-  if (lmPat > 10.5) {
+  if (lmPat > 39.5 && lmK != 9) {
+    // a photograph (kit/photo.js): its colours over the coarse ones of the vertices, which stay where the atlas is not
+    // (yet) there and outside the shape it was cut to (alpha)
+#ifndef USE_ALPHATEST
+    if (uLmPhotoMix > 0.0) {
+      vec4 lmPhT = textureGrad(uLmPhotoMap, vLmUv, lmPhDx, lmPhDy);
+      lmAlbedo = mix(lmAlbedo, lmPhT.rgb, clamp(lmPhT.a * uLmPhotoMix, 0.0, 1.0));
+    }
+    if (lmK == 12) {
+      // a mosaic: thousands of small mirrors, each set a little askew. From afar a broad sheen; near, the tesserae
+      // (14 mm) catch the sun one by one. Gold smalt (yellow and saturated: red over green over hardly any blue) is
+      // half a metal and flashes as one walks past. All [E], tuned on the west front of the Savior on Blood.
+      float lmPhN = 1.0 - smoothstep(0.004, 0.014, lmFp);
+      float lmPhM = max(lmAlbedo.r, 1e-3), lmPhQ = lmAlbedo.g / lmPhM;
+      float lmPhGold = (vLmMat.z / 255.0) * smoothstep(0.22, 0.45, (min(lmAlbedo.r, lmAlbedo.g) - lmAlbedo.b) / lmPhM)
+        * smoothstep(0.38, 0.5, lmPhQ) * (1.0 - smoothstep(0.78, 0.92, lmPhQ)) * smoothstep(0.03, 0.12, lmAlbedo.g);
+      vec3 lmPhC3 = floor(vLmPos * 70.0);
+      lmTilt = (vec3(vwHash13(lmPhC3), vwHash13(lmPhC3 + 17.0), vwHash13(lmPhC3 + 41.0)) - 0.5) * (0.45 * lmPhN) * mix(0.4, 1.0, lmPhGold);
+      lmPk = max(lmPk, 0.001);
+      lmMetal = 0.35 * lmPhGold;
+      lmRough = mix(0.5, mix(0.42, 0.27, lmPhN), lmPhGold);
+    }
+#endif
+  } else if (lmPat > 10.5) {
     // far level: window openings (uv.x = bays, uv.y = storeys), lit at night
     float wsh = floor(vLmMat.z / 16.0) / 15.0, hsh = mod(vLmMat.z, 16.0) / 15.0;
     vec2 q = fract(vLmUv) - 0.5;
@@ -649,6 +679,9 @@ export class LandmarkMaterials {
       uLmLook: { value: new Vector4(40, 40, 40, 40) },
       uLmTrade: { value: -1 },
       uLmGrille: { value: 0 },
+      // the atlas of the landmark's photo surfaces and how much of it shows (photos.js sets both; null: three's empty texture)
+      uLmPhotoMap: { value: null },
+      uLmPhotoMix: { value: 0 },
     };
   }
 

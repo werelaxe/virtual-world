@@ -17,13 +17,27 @@
  * ```
  * The material is a `MeshStandardMaterial` extended through core/shader.js, so the sun, its cascaded shadows,
  * the sky reflection (`scene.environment`), fog and tone mapping apply as to everything else. Only the
- * nearest level casts shadows.
+ * nearest level casts shadows (with `nearShadows` into the nearest shadow map only).
+ *
+ * Near by the material is the physical one: a layer of lacquer over the paint and the face of the glass
+ * (`vvCoat`), which mirrors a street drawn in closed form (`vvStreet`: sky, a ragged line of fronts either side,
+ * the roadway) instead of the smooth reflection map, and takes the sun's glint with its shadow.
+ *
+ * The close-up level (`setClose`, `addClose`; geometry of close.js) is a fourth mesh for the few vehicles one
+ * stands beside. It casts no shadow: each of its vehicles leaves a stand-in at the nearest level (`aVMove.w`),
+ * which the picture does not show and the shadow maps do. Its wheels reuse three material codes on a wheel:
+ * trim is the barrel, chrome the brake disc, and the openings between the spokes are cut out of the rim face.
+ *
+ * Number plates are composed in the shader from the vehicle's seed out of a glyph atlas (`makePlateAtlas`,
+ * `vvPlate`), the same front and rear; `plateOf(seed, batch.regions)` gives the same plate as text.
  */
 import {
   BufferGeometry,
   BufferAttribute,
+  HalfFloatType,
   InstancedBufferAttribute,
   InstancedMesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   MeshDepthMaterial,
   RGBADepthPacking,
@@ -44,8 +58,7 @@ import {
 import { extendMaterial } from '../../core/shader.js';
 import { BODY, MAT, LIVERY, TANDEM, frontAxleZ, rearAxleZ, wheelX } from './catalog.js';
 import { bodyInfo } from './build.js';
-import { hashFloat } from '../../core/rng.js';
-import { theCity } from '../../cities/index.js';
+import { nearShadowsOnly } from '../../render/sky/cascades.js';
 
 /** Light bits of an instance (`add(..., lights)`). */
 export const LIGHTS = Object.freeze({
@@ -122,19 +135,86 @@ export function typeParams(bodies) {
     put(6, b.nose, b.tail, info.cowl - L2, info.wsEnd - L2);
     put(7, b.side[0] - L2, b.side[1] - L2, bp.length > 0 ? bp[0][0] - L2 : -99, bp.length > 1 ? bp[1][0] - L2 : -99);
     put(8, info.rgStart > 0 ? info.rgStart - L2 : 99, info.rgEnd > 0 ? info.rgEnd - L2 : 99, hwF, b.gc);
-    // wheel arches: axle z (front, rear), arch radius, cladding (1: black plastic flares and sills)
-    put(9, frontAxleZ(b), rearAxleZ(b), info.archR, b.cladding ? 1 : 0);
-    // the cargo box of a truck: its floor and its top
-    put(10, b.bottom ? b.bottom[b.bottom.length - 1][1] : 0, b.H, 0, 0);
+    // wheel arches: axle z (front, rear), arch radius, flags (1: black plastic flares and sills; 2: an old car,
+    // plain glass lamps without a strip of diodes)
+    put(9, frontAxleZ(b), rearAxleZ(b), info.archR, (b.cladding ? 1 : 0) + (b.old ? 2 : 0));
+    // the cargo box of a truck: its floor and its top; the wheels: where they stand across the car, how wide
+    put(10, b.bottom ? b.bottom[b.bottom.length - 1][1] : 0, b.H, wheelX(b), b.ww);
   });
   return { wheels, data, types: bodies.length };
 }
 
+/** Letters a Russian plate may carry (those that have a Latin twin), in the order of the atlas. */
+export const PLATE_LETTERS = 'АВЕКМНОРСТУХ';
+/** Most entries of the region table of the shader. */
+export const PLATE_REGIONS = 64;
+
 /**
- * Number-plate and livery-text atlas drawn on a canvas (life.md §3.2 plates, §3.3 texts).
- * @param {number} [seed] @param {string[]} [regions] region codes, each as often as it stands in the list (`plates.regions` of the city)
+ * The table the plates draw their region from: the regions of the city, each as often as it stands in its list; with
+ * `guests` (regions of visitors) those take the last `guestShare` of a full table.
+ * @param {{regions: string[], guests?: string[], guestShare?: number}|null} plates `plates` of the city module
+ * @returns {number[]} at most `PLATE_REGIONS` region codes as numbers
  */
-export function makePlateAtlas(seed = 1, regions = theCity().plates.regions) {
+export function plateRegions(plates) {
+  const home = (plates && plates.regions && plates.regions.length ? plates.regions : ['99']).map(Number);
+  const guests = ((plates && plates.guests) || []).map(Number);
+  const share = guests.length ? Math.min(0.5, Math.max(0, (plates && plates.guestShare) || 0)) : 0;
+  const N = PLATE_REGIONS;
+  const ng = Math.round(N * share);
+  const out = [];
+  if (ng === 0) {
+    // the list as it stands (a longer one thinned evenly)
+    const n = Math.min(N, home.length);
+    for (let i = 0; i < n; i++) out.push(home[Math.floor((i * home.length) / n)]);
+    return out;
+  }
+  for (let i = 0; i < N - ng; i++) out.push(home[i % home.length]);
+  for (let i = 0; i < ng; i++) out.push(guests[i % guests.length]);
+  return out;
+}
+
+const f32 = Math.fround;
+/**
+ * Multipliers of the plate hash, one per sign of the plate (0 letter, 1..3 digits, 4 and 5 letters, 9 region): large,
+ * so that the cars of a city do not share a few thousand plates, and primes in no progression, so that one sign does
+ * not follow from two others.
+ */
+const PLATE_MULT = Object.freeze([1013, 2399, 3181, 4447, 5653, 6841, 7213, 8111, 8887, 9811]);
+
+/** The hash of the plate shader (`vvPH`), in the same single precision. */
+function plateHash(seed, k) {
+  const v = f32(f32(f32(seed) * f32(PLATE_MULT[k])) + f32(0.618 * k));
+  return f32(v - Math.floor(v));
+}
+
+/**
+ * The plate of a vehicle as the shader composes it from the vehicle's seed: `А 123 ВС` and the region, the same
+ * front and rear; a police car `А 1234` and the region (white on blue).
+ * @param {number} seed 0..1, the seed of the instance @param {number[]} table `plateRegions(...)`
+ * @param {boolean} [police]
+ * @returns {{text: string, letters: string, digits: string, region: string}}
+ */
+export function plateOf(seed, table, police = false) {
+  const letter = (k) => PLATE_LETTERS[Math.min(11, Math.floor(plateHash(seed, k) * 11.999))];
+  const digit = (k) => String(Math.min(9, Math.floor(plateHash(seed, k) * 9.999)));
+  const reg = table[Math.min(table.length - 1, Math.floor(f32(plateHash(seed, 9) * f32(table.length - 0.01))))];
+  const region = String(reg).padStart(2, '0');
+  if (police) {
+    const digits = digit(1) + digit(2) + digit(3) + digit(4);
+    return { text: `${letter(0)} ${digits} ${region}`, letters: letter(0), digits, region };
+  }
+  const digits = digit(1) + digit(2) + digit(3);
+  const letters = letter(0) + letter(4) + letter(5);
+  return { text: `${letter(0)} ${digits} ${letter(4)}${letter(5)} ${region}`, letters, digits, region };
+}
+
+/**
+ * The glyphs of the number plates and the livery texts, drawn on a canvas (life.md §3.2 plates, §3.3 texts). The
+ * shader composes each plate from them (`vvPlate`): big digits (10 cells of 44 x 72 px at y 0), letters (12 cells
+ * of 40 x 72 at y 72), the digits of the region (10 cells of 32 x 56 at y 144), `RUS` and the flag (96 x 30 at
+ * 336, 152); the texts are white masks on black from y 400.
+ */
+export function makePlateAtlas() {
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = 512;
@@ -143,42 +223,38 @@ export function makePlateAtlas(seed = 1, regions = theCity().plates.regions) {
   if (!g) return null;
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 512);
-  const letters = 'АВЕКМНОРСТУХ';
-  for (let k = 0; k < 56; k++) {
-    const x = (k % 4) * 128;
-    const y = Math.floor(k / 4) * 28;
-    const h = (n) => Math.floor(hashFloat('plate', seed, k, n) * 1e6);
-    g.fillStyle = '#f4f4f2';
-    g.fillRect(x + 1, y + 1, 126, 26);
-    g.strokeStyle = '#111';
-    g.lineWidth = 1.5;
-    g.strokeRect(x + 2, y + 2, 124, 24);
-    g.beginPath();
-    g.moveTo(x + 97, y + 2);
-    g.lineTo(x + 97, y + 26);
-    g.stroke();
-    g.fillStyle = '#111';
-    g.textBaseline = 'middle';
-    g.font = 'bold 15px sans-serif';
-    const L = (n) => letters[h(n) % letters.length];
-    const num = String(h(9) % 999 + 1).padStart(3, '0');
-    g.font = 'bold 13px sans-serif';
-    g.fillText(L(1), x + 7, y + 16);
-    g.font = 'bold 18px sans-serif';
-    g.fillText(num, x + 20, y + 15);
-    g.font = 'bold 13px sans-serif';
-    g.fillText(L(2) + L(3), x + 60, y + 16);
-    g.font = 'bold 11px sans-serif';
-    g.fillText(regions[h(4) % regions.length], x + 101, y + 11);
-    g.font = 'bold 6px sans-serif';
-    g.fillText('RUS', x + 101, y + 22);
-    g.fillStyle = '#fff';
-    g.fillRect(x + 117, y + 19, 6, 2);
-    g.fillStyle = '#1c3f9a';
-    g.fillRect(x + 117, y + 21, 6, 2);
-    g.fillStyle = '#c0161a';
-    g.fillRect(x + 117, y + 23, 6, 2);
-  }
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 512, 208);
+  g.fillStyle = '#000';
+  g.textBaseline = 'alphabetic';
+  g.textAlign = 'left';
+  // a glyph stretched to fill its cell (2 px of margin): the plate's own proportions come from the slots of the shader
+  const glyph = (ch, x, y, w, h) => {
+    g.font = 'bold 100px "DejaVu Sans Condensed", "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif';
+    const m = g.measureText(ch);
+    const left = m.actualBoundingBoxLeft || 0;
+    const gw = Math.max(1, left + (m.actualBoundingBoxRight || m.width));
+    const asc = Math.max(1, m.actualBoundingBoxAscent || 72);
+    g.save();
+    g.translate(x + 2, y + h - 2);
+    g.scale((w - 4) / gw, (h - 4) / asc);
+    g.fillText(ch, left, 0);
+    g.restore();
+  };
+  for (let k = 0; k < 10; k++) glyph(String(k), k * 44, 0, 44, 72);
+  for (let k = 0; k < 12; k++) glyph(PLATE_LETTERS[k], k * 40, 72, 40, 72);
+  for (let k = 0; k < 10; k++) glyph(String(k), k * 32, 144, 32, 56);
+  // RUS and the flag
+  'RUS'.split('').forEach((ch, k) => glyph(ch, 336 + k * 19, 152, 19, 30));
+  g.fillStyle = '#fff';
+  g.fillRect(400, 152, 32, 30);
+  g.strokeStyle = '#555';
+  g.lineWidth = 1;
+  g.strokeRect(400.5, 153.5, 31, 27);
+  g.fillStyle = '#1c3f9a';
+  g.fillRect(401, 163, 30, 9);
+  g.fillStyle = '#c0161a';
+  g.fillRect(401, 172, 30, 9);
   // livery texts as white masks on black
   g.fillStyle = '#fff';
   g.textBaseline = 'middle';
@@ -204,22 +280,25 @@ uniform highp sampler2D uVNrm;
 uniform int uVWidth;
 uniform int uVRows;
 uniform vec4 uVWheels[${MAX_TYPES}];
+uniform float uVStandIn;
 #define TANDEM_M ${TANDEM.toFixed(3)}
 attribute vec4 aVBody;
 attribute vec4 aVPaint;
 attribute vec4 aVAccent;
 attribute vec4 aVMove;
-void vvFetch(out vec3 p, out vec3 n, out float mat, out vec2 wuv) {
+void vvFetch(out vec3 p, out vec3 n, out float mat, out vec3 wuv) {
   int vtype = int(aVBody.x + 0.5);
+  // the geometry is the block of the type, or (the close-up level) the block the instance names
+  int vblock = aVMove.z > 0.5 ? int(aVMove.z - 0.5) : vtype;
   int vid = gl_VertexID;
-  ivec2 tc = ivec2(vid % uVWidth, vtype * uVRows + vid / uVWidth);
+  ivec2 tc = ivec2(vid % uVWidth, vblock * uVRows + vid / uVWidth);
   vec4 A = texelFetch(uVPos, tc, 0);
   vec4 N = texelFetch(uVNrm, tc, 0);
   p = A.xyz;
   n = N.xyz;
   float wheel = floor(A.w / 16.0 + 0.01);
   mat = A.w - wheel * 16.0;
-  wuv = vec2(0.0);
+  wuv = vec3(0.0);
   // thrown water is there only while the truck washes, and throws no shadow
 #ifdef VV_DEPTH
   if (abs(mat - 14.0) < 0.1) p = vec3(0.0);
@@ -232,7 +311,7 @@ void vvFetch(out vec3 p, out vec3 n, out float mat, out vec2 wuv) {
     bool front = wheel < 2.5;
     vec3 c = vec3(right ? W.x : -W.x, W.y, front ? W.z : wheel > 4.5 ? W.w + TANDEM_M : W.w);
     vec3 q = p - c;
-    wuv = q.yz / W.y;
+    wuv = vec3(q.yz / W.y, q.x);
     float a = -aVMove.x;
     float ca = cos(a);
     float sa = sin(a);
@@ -247,6 +326,13 @@ void vvFetch(out vec3 p, out vec3 n, out float mat, out vec2 wuv) {
     }
     p = c + q;
   }
+  // the stand-in of a car that the close-up level draws: nothing in the picture, in the shadow maps the near body
+  // drawn a little inside the skin of the close-up one (which is tucked in at the sills), so that it does not shade it
+#ifdef VV_DEPTH
+  if (aVMove.w > 0.5) { p.x *= 0.93; p.y = 0.6 + (p.y - 0.6) * 0.95; }
+#else
+  if (aVMove.w > 0.5 && uVStandIn < 0.5) p = vec3(0.0);
+#endif
 }
 `;
 
@@ -254,7 +340,7 @@ const MAIN_VERTEX_HEADER = /* glsl */ `
 varying vec3 vVCam;
 varying vec3 vVLocal;
 varying vec3 vVNrmL;
-varying vec3 vVWheel;
+varying vec4 vVWheel;
 flat varying vec4 vVInst0;
 flat varying vec4 vVInst1;
 flat varying vec4 vVInst2;
@@ -263,7 +349,7 @@ flat varying vec4 vVInst2;
 const FRAGMENT_HEADER = /* glsl */ `
 varying vec3 vVLocal;
 varying vec3 vVNrmL;
-varying vec3 vVWheel;
+varying vec4 vVWheel;
 varying vec3 vVCam;
 flat varying vec4 vVInst0;
 flat varying vec4 vVInst1;
@@ -278,11 +364,20 @@ uniform float uAmbientIntensity;
 uniform vec3 uSkyHorizon;
 uniform float uVHasAtlas;
 uniform sampler2D uVAtlas;
+uniform float uVRegions[${PLATE_REGIONS}];
+uniform float uVRegionCount;
+uniform vec3 uSkyZenith;
+uniform vec3 uAmbientGround;
+uniform float uLampsOn;
 vec3 vvAlbedo;
 float vvRough;
 float vvMetal;
 vec3 vvEmit;
 int vvType;
+// the lacquer over the paint, the surface of the glass: how much of it, how rough, and what of the street it mirrors
+float vvCoat;
+float vvCoatRough;
+vec3 vvCoatEnv;
 
 vec4 vvT(int k) { return texelFetch(uVType, ivec2(k, vvType), 0); }
 float vvBit(float bits, float b) { return mod(floor(bits / b + 0.001), 2.0); }
@@ -302,16 +397,102 @@ float vvLine(float d, float w) {
   return 1.0 - smoothstep(w, w + f * 1.5, abs(d));
 }
 
-// number plate: uv 0..1 across the plate; samples the atlas or draws a plain plate
-vec3 vvPlate(vec2 uv, float seed) {
-  if (uVHasAtlas > 0.5) {
-    float k = floor(seed * 56.0);
-    vec2 cell = vec2(mod(k, 4.0), floor(k / 4.0));
-    vec2 a = (cell * vec2(128.0, 28.0) + vec2(1.0, 1.0) + uv * vec2(126.0, 26.0)) / 512.0;
-    return texture2D(uVAtlas, vec2(a.x, 1.0 - a.y)).rgb;
+// the hash of the plates (plateOf in JavaScript is its twin)
+const float VV_PM[10] = float[10](${PLATE_MULT.map((m) => m.toFixed(1)).join(', ')});
+float vvPH(float seed, float k) { return fract(seed * VV_PM[int(k)] + 0.618 * k); }
+// ink (0..1) of a glyph of the atlas: its cell (origin and size in pixels) at q, 0..1 across the slot, y down
+float vvGlyph(vec2 org, vec2 size, vec2 q) {
+  vec2 a = (org + clamp(q, 0.0, 1.0) * size) / 512.0;
+  return 1.0 - texture2D(uVAtlas, vec2(a.x, 1.0 - a.y)).r;
+}
+/* Number plate (life.md 3.2), uv 0..1 across its 520 x 112 mm, composed from the seed of the vehicle, so each has
+   its own and the same front and rear: a letter, three digits, two letters, then the region over RUS and the flag;
+   on a police car white on blue, a letter and four digits. */
+vec3 vvPlate(vec2 uv, float seed, float police) {
+  if (uVHasAtlas < 0.5) {
+    float g = step(0.08, uv.y) * step(uv.y, 0.92) * step(0.05, uv.x) * step(uv.x, 0.75) * step(0.5, fract(uv.x * 9.0));
+    return mix(vec3(0.9), vec3(0.02), g);
   }
-  float g = step(0.08, uv.y) * step(uv.y, 0.92) * step(0.05, uv.x) * step(uv.x, 0.75) * step(0.5, fract(uv.x * 9.0));
-  return mix(vec3(0.9), vec3(0.02), g);
+  vec2 m = uv * vec2(520.0, 112.0);
+  vec2 e = min(m, vec2(520.0, 112.0) - m);
+  float edge = min(e.x, e.y);
+  float ink = (edge > 2.5 && edge < 6.0) ? 1.0 : 0.0;
+  if (abs(m.x - 410.0) < 1.7 && e.y > 2.5) ink = 1.0;
+  vec3 flag = vec3(-1.0);
+  if (m.x < 404.0 && m.x > 40.0) {
+    float cx = 69.0;
+    float digit = 0.0;
+    float k = 0.0;
+    if (m.x >= 100.0) {
+      float last = police > 0.5 ? 3.0 : 2.0;
+      float j = floor((m.x - 102.0) / 52.0);
+      if (j <= last) {
+        cx = 128.0 + 52.0 * j;
+        digit = 1.0;
+        k = 1.0 + j;
+      } else {
+        j = m.x < 315.0 ? 0.0 : 1.0;
+        cx = 291.0 + 48.0 * j;
+        k = 4.0 + j;
+      }
+    }
+    float w = digit > 0.5 ? 46.0 : 42.0;
+    float h = digit > 0.5 ? 76.0 : 58.0;
+    vec2 q = vec2((m.x - cx) / w + 0.5, (m.y - (94.0 - h)) / h);
+    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && !(police > 0.5 && digit < 0.5 && k > 0.5)) {
+      float hsh = vvPH(seed, k);
+      ink = digit > 0.5 ? vvGlyph(vec2(min(9.0, floor(hsh * 9.999)) * 44.0, 0.0), vec2(44.0, 72.0), q)
+        : vvGlyph(vec2(min(11.0, floor(hsh * 11.999)) * 40.0, 72.0), vec2(40.0, 72.0), q);
+    }
+  } else if (m.x > 416.0) {
+    float R = uVRegions[int(clamp(floor(vvPH(seed, 9.0) * (uVRegionCount - 0.01)), 0.0, uVRegionCount - 1.0))];
+    if (m.y < 70.0) {
+      float cnt = R > 99.5 ? 3.0 : 2.0;
+      float w = cnt > 2.5 ? 29.0 : 36.0;
+      float x0 = 465.0 - cnt * w * 0.5;
+      float j = floor((m.x - x0) / w);
+      vec2 q = vec2((m.x - x0 - j * w) / w, (m.y - 13.0) / 54.0);
+      if (j >= 0.0 && j < cnt && q.y > 0.0 && q.y < 1.0) {
+        float p10 = cnt - 1.0 - j < 0.5 ? 1.0 : cnt - 1.0 - j < 1.5 ? 10.0 : 100.0;
+        float d = mod(floor(R / p10 + 0.001), 10.0);
+        ink = vvGlyph(vec2(d * 32.0, 144.0), vec2(32.0, 56.0), q);
+      }
+    } else {
+      vec2 q = vec2((m.x - 424.0) / 84.0, (m.y - 76.0) / 26.0);
+      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && !(police > 0.5 && q.x > 0.62)) {
+        vec2 a = (vec2(336.0, 152.0) + q * vec2(96.0, 30.0)) / 512.0;
+        vec3 t = texture2D(uVAtlas, vec2(a.x, 1.0 - a.y)).rgb;
+        if (q.x > 0.62) flag = t;
+        else ink = 1.0 - t.r;
+      }
+    }
+  }
+  if (flag.r >= 0.0) return flag;
+  return police > 0.5 ? mix(vec3(0.02, 0.07, 0.3), vec3(0.9), ink) : mix(vec3(0.9, 0.9, 0.89), vec3(0.012), ink);
+}
+
+/* What the lacquer mirrors, by the direction R of the reflection in the car's own frame (up = +y; a car stands
+   along its street, so the fronts rise beside it, +-x, and the street runs open fore and aft): the sky, the lit
+   fronts up to a ragged line of roofs, the roadway below. blur widens the edges (dirt, a rough coat). */
+#define VV_COAT_GAIN 1.9
+vec3 vvStreet(vec3 R, float blur) {
+  float l = max(length(R), 1e-4);
+  float e = R.y / l;
+  float hl = length(R.xz);
+  float side = hl > 1e-3 ? abs(R.x) / hl : 0.0;
+  float az = hl > 1e-3 ? atan(R.z, R.x) : 0.0;
+  // the same sky and the same lit ground as the reflection map of the scene (render/sky/envmap.js), with sharp edges
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, sqrt(clamp(e, 0.0, 1.0)));
+  vec3 glow = vec3(0.13, 0.098, 0.062) * uLampsOn;
+  vec3 fronts = (uAmbientGround * 0.85 + uSkyHorizon * 0.16) * vec3(1.06, 0.98, 0.84);
+  // storeys of windows break the fronts
+  fronts *= 0.9 + 0.1 * sin(az * 31.0) * sin(e * 37.0 + 1.0);
+  fronts += glow;
+  vec3 ground = uAmbientGround * 0.5 + glow * 0.35;
+  float line = mix(0.05, 0.6, side * side) + 0.07 * sin(az * 5.0 + 0.7) + 0.035 * sin(az * 13.0 + 2.1);
+  float w = 0.015 + blur * 0.5;
+  vec3 c = mix(fronts, sky, smoothstep(line - w, line + w, e));
+  return mix(ground, c, smoothstep(-w, w, e + 0.015));
 }
 
 float vvText(vec2 uv, float row) {
@@ -569,10 +750,16 @@ void vvSurface() {
   float indL = vvBit(bits, 4.0) * blink;
   float indR = vvBit(bits, 8.0) * blink;
   bool side = abs(N.x) > 0.55;
+  // a part of a wheel (its vertices carry where they are on it); the close-up wheel reuses three codes for its barrel, disc and back
+  bool onWheel = dot(vVWheel.xy, vVWheel.xy) > 1e-6;
+  float police = abs(livery - 4.0) < 0.5 ? 1.0 : 0.0;
   vvEmit = vec3(0.0);
   vvMetal = 0.0;
   vvRough = 0.6;
   vvAlbedo = vec3(0.05);
+  vvCoat = 0.0;
+  vvCoatRough = 0.08;
+  vvCoatEnv = vec3(0.0);
 
   if (mat < 0.5 || abs(mat - 9.0) < 0.5 || abs(mat - 11.0) < 0.5) {
     // paint (or the cargo box of a truck, or a door handle)
@@ -584,10 +771,20 @@ void vvSurface() {
     vvAlbedo = base;
     vvMetal = metallic > 0.5 ? 0.55 : 0.0;
     vvRough = metallic > 0.5 ? 0.28 : 0.22;
+#ifdef VV_NEAR
+    // under the lacquer the colour coat is dull (the flakes of a metallic glow broadly); the lacquer carries the gloss
+    if (abs(mat - 9.0) > 0.5) {
+      vvRough = metallic > 0.5 ? 0.42 : 0.55;
+      vvCoat = 1.0;
+      // one car in six is old: its lacquer has gone a little dull
+      vvCoatRough = fract(seed * 29.3) < 0.17 ? 0.16 : 0.08;
+    }
+#endif
     if (abs(mat - 11.0) < 0.5 && fract(seed * 17.3) < 0.3) {
       vvAlbedo = vec3(0.6);
       vvMetal = 1.0;
       vvRough = 0.12;
+      vvCoat = 0.0;
     }
     // liveries
     if (livery > 0.5) {
@@ -636,7 +833,7 @@ void vvSurface() {
       // a crossover's wheel-arch flares: a band of grained black plastic round each arch, with a lip along its
       // outer edge (the rocker below the doors is black trim geometry)
       vec4 T9 = vvT(9);
-      if (T9.w > 0.5) {
+      if (mod(T9.w, 2.0) > 0.5) {
         float wc = T9.z - 0.07;
         float dA = min(length(vec2(P.z - T9.x, P.y - wc)), length(vec2(P.z - T9.y, P.y - wc)));
         float band = dA - T9.z;
@@ -682,6 +879,7 @@ void vvSurface() {
       }
       vvAlbedo *= 1.0 - 0.78 * gap;
       vvRough = mix(vvRough, 0.8, gap);
+      vvCoat *= 1.0 - gap;
     }
     // black lacquer with the dust on it still sends back 3 % besides its gloss: a black car in the shade or under the lamps keeps its shape
     vvAlbedo += 0.03 * exp(-max(dot(vvAlbedo, vec3(0.2126, 0.7152, 0.0722)), 0.0) / 0.015);
@@ -690,6 +888,13 @@ void vvSurface() {
     vvAlbedo = vec3(0.012, 0.015, 0.018);
     vvRough = 0.04;
     vvMetal = 0.25;
+#ifdef VV_NEAR
+    // the pane itself mirrors the street sharply (the lacquer layer of the material); below it only the cabin
+    vvRough = 1.0;
+    vvMetal = 0.0;
+    vvCoat = 1.0;
+    vvCoatRough = 0.03;
+#endif
     vec3 D = normalize(P - vVCam);
     bool rearPart = P.z > vvT(7).z + 0.02 && vvT(7).z > -90.0;
     bool screen = N.z < -0.3;
@@ -700,7 +905,7 @@ void vvSurface() {
     float outside;
     vec3 c = vvCabin(P + D * 0.02, D, seed, !parked, outside);
     vec3 light = uAmbientSky * uAmbientIntensity * 0.35;
-    vec3 outC = mix(vec3(0.004, 0.005, 0.008), uSkyHorizon * 0.5, 1.0 - uNight * 0.97);
+    vec3 outC = mix(vec3(0.004, 0.005, 0.008), uSkyHorizon * 0.2 + uAmbientGround * 0.12, 1.0 - uNight * 0.97);
     vvEmit += (outside > 0.5 ? outC : c * light) * trans;
 #else
     vvEmit += uAmbientSky * uAmbientIntensity * 0.012 * trans;
@@ -715,16 +920,65 @@ void vvSurface() {
     float grain = fract(sin(dot(floor(P.zy * 260.0 + P.x * 31.0), vec2(12.9898, 78.233))) * 43758.5453);
     vvAlbedo = vec3(0.024 + 0.008 * grain);
     vvRough = 0.62;
+#ifdef VV_NEAR
+    // the frames and pillars round the glass are polished black, the bumpers and sills grained
+    if (P.y > belt - 0.02 && !onWheel) {
+      vvAlbedo = vec3(0.012);
+      vvRough = 0.35;
+      vvCoat = 0.7;
+      vvCoatRough = 0.1;
+    }
+#endif
+#ifdef VV_CLOSE
+    // inside the rim: the barrel, bare cast alloy in the shade of the wheel
+    if (onWheel) {
+      vvAlbedo = vec3(0.07, 0.07, 0.072);
+      vvMetal = 0.6;
+      vvRough = 0.55;
+    }
+#endif
   } else if (mat < 3.5) {
     vvAlbedo = vec3(0.5);
     vvMetal = 1.0;
     vvRough = 0.08;
+#ifdef VV_CLOSE
+    // behind the spokes: the brake disc, turned steel with a rusty hat, the swept ring brighter
+    if (onWheel) {
+      float r = length(vVWheel.xy);
+      float ring = step(0.24, r);
+      vvAlbedo = mix(vec3(0.07, 0.05, 0.04), vec3(0.3, 0.3, 0.31) * (0.9 + 0.1 * sin(r * 520.0)), ring);
+      vvMetal = mix(0.2, 0.85, ring);
+      vvRough = mix(0.8, 0.34, ring);
+    }
+#endif
   } else if (mat < 4.5) {
     // tyre: black rubber, the sidewall a touch lighter with a faint lettering band
     vvAlbedo = vec3(0.021);
     vvRough = 0.82;
     float r = length(vVWheel.xy);
     if (abs(N.x) > 0.8 && r > 0.8 && r < 0.92 && fract(atan(vVWheel.y, vVWheel.x) * 3.0) < 0.35) vvAlbedo = vec3(0.022);
+#ifdef VV_CLOSE
+    {
+      float a = atan(vVWheel.y, vVWheel.x);
+      float lat = vVWheel.w;
+      float ww = max(vvT(10).w, 0.1);
+      if (r > 0.965) {
+        // the tread: three grooves round the tyre, blocks cut across the shoulders, sipes between
+        float gx = abs(fract(lat / ww * 3.6 + 0.5) - 0.5) / 3.6 * ww;
+        float groove = 1.0 - smoothstep(0.004, 0.007, gx);
+        float blocks = abs(lat) > ww * 0.3 ? 1.0 - smoothstep(0.1, 0.16, abs(fract(a * 9.55) - 0.5)) : 0.0;
+        float sipe = 1.0 - smoothstep(0.03, 0.06, abs(fract(a * 19.1 + lat * 14.0) - 0.5));
+        vvAlbedo = vec3(0.024) * (1.0 - 0.75 * max(groove, blocks)) * (1.0 - 0.25 * sipe);
+        vvRough = 0.9;
+      } else if (r > 0.7) {
+        // the sidewall: the rim protector, a band of raised lettering, fine rings
+        float band = smoothstep(0.80, 0.815, r) * (1.0 - smoothstep(0.885, 0.9, r));
+        float letters = band * step(0.5, fract(a * 1.2732 + 0.13)) * step(0.35, fract(a * 21.0)) * step(fract(a * 21.0 + r * 30.0), 0.8);
+        vvAlbedo = vec3(0.02 + 0.007 * letters + 0.003 * sin(r * 600.0));
+        vvRough = 0.78 - 0.1 * letters;
+      }
+    }
+#endif
   } else if (mat < 5.5) {
     // rim: alloy with spokes, or black steel with a plastic cap; the brake disc shows between the spokes
     float r = length(vVWheel.xy);
@@ -737,6 +991,10 @@ void vvSurface() {
     if (spokes > 0.0 && r > 0.2 && r < 0.6) {
       float sw = spokes > 8.0 ? 0.3 : 0.05 + 0.25 * smoothstep(0.6, 0.2, r);
       if (cos(a * spokes) < sw) {
+#ifdef VV_CLOSE
+        // the openings between the spokes are open: the barrel and the brake disc stand behind them
+        if (r > 0.21 && r < 0.6 && onWheel) discard;
+#endif
         vvAlbedo = r > 0.36 ? vec3(0.09, 0.085, 0.08) : vec3(0.02);
         vvMetal = 0.6;
         vvRough = 0.5;
@@ -747,6 +1005,20 @@ void vvSurface() {
     if (spokes == 0.0 && k < 0.9 && abs(r - 0.42) < 0.06 && fract(a * 1.9099) < 0.3) vvAlbedo = vec3(0.02);
     if (r < 0.12) { vvAlbedo = vec3(0.05); vvMetal = 0.3; }
     if (r > 0.6) { vvAlbedo *= 0.8; }
+#ifdef VV_CLOSE
+    // five wheel bolts round the hub of an alloy wheel, the spokes a little hollow along their middle
+    if (k < 0.9 && r > 0.12) {
+      float sp = max(spokes, 4.0);
+      if (r < 0.2) {
+        vec2 q = vec2(fract(a * 0.7958 + 0.5) - 0.5, (r - 0.155) * 5.0);
+        if (length(q * vec2(1.0, 1.0)) < 0.16) { vvAlbedo = vec3(0.05); vvMetal = 0.4; vvRough = 0.5; }
+      } else if (r < 0.6) {
+        vvAlbedo *= 0.86 + 0.14 * smoothstep(0.0, 0.5, abs(cos(a * sp) - 0.6));
+      }
+      vvCoat = 0.6;
+      vvCoatRough = 0.12;
+    }
+#endif
   } else if (mat < 6.5) {
     vvAlbedo = vec3(0.006);
     vvRough = 1.0;
@@ -779,8 +1051,10 @@ void vvSurface() {
       float py = fr ? T3.x : T3.y;
       // the front plate faces -z, so its left edge (as read) is at +x
       vec2 uv = vec2(fr ? (0.26 - P.x) / 0.52 : (P.x + 0.26) / 0.52, (py + 0.056 - P.y) / 0.112);
-      vvAlbedo = vvPlate(clamp(uv, 0.0, 1.0), fr ? seed : fract(seed * 3.1 + 0.37));
+      vvAlbedo = vvPlate(clamp(uv, 0.0, 1.0), seed, police);
       vvRough = 0.4;
+      vvCoat = 0.35;
+      vvCoatRough = 0.2;
       // the rear plate lamp lights the white field, the print stays dark
       if (!fr) vvEmit += vvAlbedo * vec3(1.0, 0.95, 0.85) * 0.35 * lowBeam;
     }
@@ -823,7 +1097,7 @@ void vvSurface() {
   }
 
   // lamps, grille, intakes on the faces looking forwards or backwards (and wrapping round the corners)
-  if (mat < 0.5 || (mat > 1.5 && mat < 3.5)) {
+  if ((mat < 0.5 || (mat > 1.5 && mat < 3.5)) && !onWheel) {
     vec4 Hd = vvT(1);
     vec4 R = vvT(2);
     vec4 T3 = vvT(3);
@@ -857,6 +1131,13 @@ void vvSurface() {
         vvAlbedo = vec3(0.045, 0.047, 0.05);
         vvMetal = 0.6;
         vvRough = 0.12;
+#ifdef VV_NEAR
+        // seen from beside the car the lamp is a silvered housing under a clear cover (the cover is the lacquer
+        // layer): light by day, with the dark lens in it; a dark mirror of the sky read as blue goggles
+        vvAlbedo = vec3(0.3, 0.3, 0.305);
+        vvMetal = 0.35;
+        vvRough = 0.38;
+#endif
         float bowl = d1 < lr * 1.9 ? d1 / (lr * 1.9) : d2 < lr * 1.5 ? d2 / (lr * 1.5) : 2.0;
         if (bowl < 1.0) {
           // a reflector bowl: chrome, darker towards its rim, with faint facet rings. Seen through the cover
@@ -865,6 +1146,9 @@ void vvSurface() {
           vvAlbedo = vec3(0.33, 0.315, 0.29) * (1.0 - 0.45 * bowl) * (0.85 + 0.15 * step(0.5, fract(bowl * 5.0)));
           vvMetal = 0.75;
           vvRough = 0.3;
+#ifdef VV_NEAR
+          vvAlbedo = vec3(0.62, 0.61, 0.59) * (1.0 - 0.3 * bowl) * (0.88 + 0.12 * step(0.5, fract(bowl * 5.0)));
+#endif
         }
         // the projector lens: dark glass in a chrome ring; at night a bright core that falls off to its rim
         // (values kept within what the bloom handles: a point of light in the lamp, not a white disc)
@@ -892,7 +1176,7 @@ void vvSurface() {
         float drlOn = parked ? 0.0 : 1.0;
         float top = yc + hh - 0.018;
         bool strip = abs(P.y - top) < 0.011 * sl && t > 0.04 && t < 0.95;
-        if (strip || (t > 0.885 && t < 0.925 && P.y > yc - hh * 0.4)) {
+        if (vvT(9).w < 1.5 && (strip || (t > 0.885 && t < 0.925 && P.y > yc - hh * 0.4))) {
           vvAlbedo = vec3(0.55);
           vvMetal = 0.0;
           vvRough = 0.2;
@@ -929,8 +1213,9 @@ void vvSurface() {
           }
           // the chrome surround: brushed a little, else it draws a bright blue frame of mirrored sky by day
           if (abs(ax - gw) < 0.012 || abs(abs(gy) - 1.0) * T3.w < 0.012) { vvAlbedo = vec3(0.44, 0.425, 0.4); vvMetal = 0.85; vvRough = 0.27; }
-          vec2 bq = vec2(P.x / 0.055, (P.y - T3.z) / 0.035);
-          if (length(bq) < 1.0) { vvAlbedo = vec3(0.6); vvMetal = 1.0; vvRough = 0.1; }
+          // a plain round boss where a maker's badge would sit: brushed, so that it mirrors no blue sky, and no sign on it
+          vec2 bq = vec2(P.x, P.y - T3.z) / 0.04;
+          if (length(bq) < 1.0) { vvAlbedo = vec3(0.4, 0.39, 0.37); vvMetal = 0.85; vvRough = 0.34; }
         }
         // the lower intake under the plate and the fog lamps at its corners
         float iy1 = T3.x - 0.075;
@@ -982,8 +1267,10 @@ void vvSurface() {
       // red reflectors low on the bumper corners, the exhaust on the left
       if (N.z > 0.3 && cls < 1.5) {
         if (abs(P.y - (T3.y - 0.14)) < 0.012 && ax > hw * 0.62 && ax < hw * 0.85) { vvAlbedo = vec3(0.25, 0.01, 0.01); vvRough = 0.1; }
+#ifndef VV_CLOSE
         float ed = length(vec2((P.x + hw * 0.55) / 1.6, P.y - (T8.w + 0.15)));
         if (ed < 0.035) vvAlbedo = ed < 0.025 ? vec3(0.004) : vec3(0.35);
+#endif
       }
     }
   }
@@ -995,7 +1282,7 @@ void vvSurface() {
     bool fr = P.z < 0.0;
     float py = fr ? T3p.x : T3p.y;
     if (abs(P.y - py) < 0.056) {
-      vvAlbedo = vvPlate(vec2(fr ? (0.26 - P.x) / 0.52 : (P.x + 0.26) / 0.52, (py + 0.056 - P.y) / 0.112), fr ? seed : fract(seed * 3.1 + 0.37));
+      vvAlbedo = vvPlate(vec2(fr ? (0.26 - P.x) / 0.52 : (P.x + 0.26) / 0.52, (py + 0.056 - P.y) / 0.112), seed, police);
       vvRough = 0.4;
       vvMetal = 0.0;
       vvEmit = vec3(0.0);
@@ -1011,6 +1298,9 @@ void vvSurface() {
     vvAlbedo = mix(vvAlbedo, dc, clamp(k, 0.0, 0.85));
     vvRough = mix(vvRough, 0.85, clamp(k * 1.3, 0.0, 1.0));
     vvMetal *= 1.0 - clamp(k, 0.0, 1.0);
+    // the film dulls the lacquer: a dirty sill mirrors nothing
+    vvCoat *= 1.0 - clamp(k * 1.5, 0.0, 1.0);
+    vvCoatRough = mix(vvCoatRough, 0.45, clamp(k * 1.5, 0.0, 1.0));
   }
   // wet bodywork is glossier
   if (mat < 1.5 || mat > 8.5) vvRough *= 1.0 - 0.45 * uWetness;
@@ -1028,7 +1318,18 @@ void vvSurface() {
     vvRough = mix(vvRough, 0.85, cap);
     vvMetal *= 1.0 - cap;
     vvEmit *= 1.0 - cap;
+    vvCoat *= 1.0 - cap;
   }
+#ifdef VV_NEAR
+  // (the sky and the sunlit fronts are far brighter than the paint in reality and not in our tone-mapped picture:
+  // the gain stands for that, or the lacquer would not show by day)
+  if (vvCoat > 0.001) {
+    vec3 vvV = normalize(P - vVCam);
+    // none of the gain at grazing angles, where the lacquer mirrors all of the light anyway
+    float graze = 1.0 - clamp(-dot(N, vvV), 0.0, 1.0);
+    vvCoatEnv = vvStreet(reflect(vvV, N), vvCoatRough) * mix(VV_COAT_GAIN, 1.0, clamp(graze * graze * 1.6, 0.0, 1.0));
+  }
+#endif
 }
 `;
 
@@ -1039,6 +1340,7 @@ void vvSurface() {
  */
 
 class LodMesh {
+  /** @param {boolean|'close'} near true: the nearest level (cabin, lacquer); 'close': the close-up level over it */
   constructor(batch, packed, capacity, castShadow, near) {
     this.capacity = capacity;
     this.packed = packed;
@@ -1061,7 +1363,7 @@ class LodMesh {
     this.aAccent = mk(this.accent, 'aVAccent');
     this.aMove = mk(this.move, 'aVMove');
     const posTex = new DataTexture(packed.pos, packed.width, packed.rows * packed.types, RGBAFormat, FloatType);
-    const nrmTex = new DataTexture(packed.nrm, packed.width, packed.rows * packed.types, RGBAFormat, FloatType);
+    const nrmTex = new DataTexture(packed.nrm, packed.width, packed.rows * packed.types, RGBAFormat, packed.nrm instanceof Uint16Array ? HalfFloatType : FloatType);
     for (const t of [posTex, nrmTex]) {
       t.minFilter = NearestFilter;
       t.magFilter = NearestFilter;
@@ -1118,6 +1420,10 @@ export class VehicleBatch {
     tt.needsUpdate = true;
     this.typeTex = tt;
     this.atlas = opts.atlas !== undefined ? opts.atlas : makePlateAtlas();
+    /** The regions of the plates (`plateRegions`), read by `plateOf(seed, batch.regions)`. */
+    this.regions = plateRegions(opts.plates || null);
+    const regionTable = new Float32Array(PLATE_REGIONS);
+    regionTable.set(this.regions);
     const env = ctx.env;
     const u = env.uniforms;
     this._shared = {
@@ -1131,29 +1437,92 @@ export class VehicleBatch {
       uSkyHorizon: u.uSkyHorizon || { value: new Color(0.7, 0.75, 0.8) },
       uVHasAtlas: { value: this.atlas ? 1 : 0 },
       uVAtlas: { value: this.atlas },
+      uVRegions: { value: regionTable },
+      uVRegionCount: { value: this.regions.length },
+      uSkyZenith: u.uSkyZenith || { value: new Color(0.3, 0.45, 0.8) },
+      uAmbientGround: u.uAmbientGround || { value: new Color(0.2, 0.19, 0.18) },
+      uLampsOn: u.uLampsOn || { value: 0 },
+      // 1 while the water draws its reflection: the stand-ins of the close-up level show there in its place
+      uVStandIn: { value: 0 },
     };
     const capacity = opts.capacity || [300, 800, 2000];
     this.lods = packed.map((p, i) => new LodMesh(this, p, capacity[i] || 500, opts.shadows !== false && i === 0, i === 0));
+    // a car's shadow matters where one stands: the nearest level goes into the nearest shadow map only, which pays
+    // for the draw call of the close-up level
+    if (opts.nearShadows && this.lods[0].mesh.castShadow) nearShadowsOnly(this.lods[0].mesh);
+    const standIn = this._shared.uVStandIn;
+    this.lods[0].mesh.onBeforeRender = (renderer, scene, camera) => {
+      standIn.value = camera.userData.waterReflection ? 1 : 0;
+    };
+    /** The close-up level (`setClose`), or null. @type {LodMesh|null} */
+    this.close = null;
+    this._levels = this.lods.slice();
     /** Objects to add to the scene. */
     this.meshes = this.lods.map((l) => l.mesh);
     this._dyn = false;
   }
 
+  /**
+   * Give the batch its close-up level (close.js `packCloseLod`): the few vehicles one stands beside. It does not cast
+   * shadows; a stand-in in the nearest level does (see `addClose`).
+   * @param {PackedLod & {index: number[]}} packed @param {number} capacity
+   * @returns {import('three').InstancedMesh} the mesh, to add to the scene
+   */
+  setClose(packed, capacity) {
+    if (this.close) return this.close.mesh;
+    this.close = new LodMesh(this, packed, capacity, false, 'close');
+    // the water mirrors the stand-ins at the nearest level instead: no draw call of the reflection pass for this one
+    this.close.mesh.userData.noWaterReflection = true;
+    this._levels.push(this.close);
+    this.meshes.push(this.close.mesh);
+    return this.close.mesh;
+  }
+
+  /** Can this body type be drawn at the close-up level, and is there room? */
+  closeRoom(type) {
+    const c = this.close;
+    return !!c && c.count < c.capacity && c.packed.index[type] >= 0;
+  }
+
+  /**
+   * Add an instance at the close-up level (arguments as `add` without the level), with its stand-in at the nearest
+   * level that only casts the shadow and shows in the water's reflection. False when there is no such level, no
+   * close-up model of the type or no room: then add it at level 0.
+   */
+  addClose(x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin) {
+    const c = this.close;
+    if (!c || c.count >= c.capacity) return false;
+    const block = c.packed.index[look.type];
+    if (!(block >= 0)) return false;
+    const i = this._put(c, x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin);
+    c.move[i * 4 + 2] = block + 1;
+    const n = this.lods[0];
+    if (n.count < n.capacity) {
+      const j = this._put(n, x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin);
+      n.move[j * 4 + 3] = 1;
+    }
+    return true;
+  }
+
   /** A standard material with the vehicle extension, for one level's texture set. */
   materialFor(vu, near = false) {
-    const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
+    // near by, a layer of lacquer over the paint (and the face of the glass): the physical material's clearcoat, which
+    // mirrors the street drawn by `vvStreet` instead of the smooth reflection map
+    const m = near
+      ? new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06 })
+      : new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
     m.userData.lampBody = true;
     m.envMapIntensity = 1.0;
     extendMaterial(m, {
       id: 'vehicles',
       uniforms: { ...vu, ...this._shared },
-      defines: near ? { VV_NEAR: 1 } : {},
+      defines: near === 'close' ? { VV_NEAR: 1, VV_CLOSE: 1 } : near ? { VV_NEAR: 1 } : {},
       vertexHeader: VERTEX_HEADER + MAIN_VERTEX_HEADER,
       fragmentHeader: FRAGMENT_HEADER,
       vertex: {
         beginnormal_vertex: {
-          replace: `vec3 vvP; vec3 objectNormal; float vvMat; vec2 vvW; vvFetch(vvP, objectNormal, vvMat, vvW);
-vVLocal = vvP; vVNrmL = objectNormal; vVWheel = vec3(vvW, vvMat);
+          replace: `vec3 vvP; vec3 objectNormal; float vvMat; vec3 vvW; vvFetch(vvP, objectNormal, vvMat, vvW);
+vVLocal = vvP; vVNrmL = objectNormal; vVWheel = vec4(vvW.xy, vvMat, vvW.z);
 vVCam = (cameraPosition - instanceMatrix[3].xyz) * mat3(instanceMatrix);
 vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
         },
@@ -1164,6 +1533,14 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
         roughnessmap_fragment: 'roughnessFactor = vvRough;',
         metalnessmap_fragment: 'metalnessFactor = vvMetal;',
         emissivemap_fragment: 'totalEmissiveRadiance += vvEmit;',
+        ...(near
+          ? {
+              lights_physical_fragment:
+                'material.clearcoat = clamp(vvCoat, 0.0, 1.0); material.clearcoatF0 = vec3(0.06); material.clearcoatRoughness = min(1.0, max(vvCoatRough, 0.0525) + geometryRoughness);',
+              lights_fragment_end:
+                'clearcoatSpecularIndirect = vvCoatEnv * EnvironmentBRDF(geometryClearcoatNormal, geometryViewDir, material.clearcoatF0, material.clearcoatF90, material.clearcoatRoughness);',
+            }
+          : {}),
       },
     });
     return m;
@@ -1178,7 +1555,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
       defines: { VV_DEPTH: 1 },
       vertexHeader: VERTEX_HEADER,
       vertex: {
-        begin_vertex: { replace: 'vec3 vvP; vec3 vvN; float vvMat; vec2 vvW; vvFetch(vvP, vvN, vvMat, vvW); vec3 transformed = vvP;' },
+        begin_vertex: { replace: 'vec3 vvP; vec3 vvN; float vvMat; vec3 vvW; vvFetch(vvP, vvN, vvMat, vvW); vec3 transformed = vvP;' },
       },
     });
     return m;
@@ -1186,7 +1563,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
 
   /** Start replacing the static instances of every level (the dynamic ones are dropped too). */
   beginStatic() {
-    for (const l of this.lods) {
+    for (const l of this._levels) {
       l.count = 0;
       l.staticCount = 0;
     }
@@ -1195,7 +1572,7 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
 
   /** Close the static range. */
   endStatic() {
-    for (const l of this.lods) {
+    for (const l of this._levels) {
       l.staticCount = l.count;
       l.staticDue = l.count > 0;
       this._flush(l, 0, l.count);
@@ -1204,13 +1581,13 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
 
   /** Start the dynamic instances of this frame (after the static ones). */
   beginDynamic() {
-    for (const l of this.lods) l.count = l.staticCount;
+    for (const l of this._levels) l.count = l.staticCount;
     this._dyn = true;
   }
 
   /** Upload the dynamic range. */
   endDynamic() {
-    for (const l of this.lods) this._flush(l, l.staticCount, l.count - l.staticCount);
+    for (const l of this._levels) this._flush(l, l.staticCount, l.count - l.staticCount);
     this._dyn = false;
   }
 
@@ -1252,6 +1629,12 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
   add(lod, x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin) {
     const l = this.lods[lod];
     if (l.count >= l.capacity) return false;
+    this._put(l, x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin);
+    return true;
+  }
+
+  /** Write an instance into a level that has room; returns its index. */
+  _put(l, x, y, z, yaw, pitch, roll, look, seed, spin, steer, lights, paintLin) {
     const i = l.count++;
     // rotation: yaw about Y, then pitch about X (nose up is a rotation that lifts -Z), then roll about Z
     const cy = Math.cos(yaw);
@@ -1312,23 +1695,28 @@ vVInst0 = aVBody; vVInst1 = aVPaint; vVInst2 = aVAccent;`,
     l.move[q + 1] = steer;
     l.move[q + 2] = 0;
     l.move[q + 3] = 0;
-    return true;
+    return i;
   }
 
-  /** Instances drawn per level right now. */
+  /** Instances per level right now (the nearest one counts the shadow stand-ins of the close-up level too). */
   counts() {
     return this.lods.map((l) => l.count);
+  }
+
+  /** Vehicles drawn at the close-up level right now. */
+  closeCount() {
+    return this.close ? this.close.count : 0;
   }
 
   /** Triangles drawn per level right now (main pass). */
   triangles() {
     let t = 0;
-    for (const l of this.lods) t += l.count * (l.packed.vertices / 3);
+    for (const l of this._levels) t += l.count * (l.packed.vertices / 3);
     return t;
   }
 
   dispose() {
-    for (const l of this.lods) l.dispose();
+    for (const l of this._levels) l.dispose();
     if (this.atlas) this.atlas.dispose();
     this.typeTex.dispose();
   }

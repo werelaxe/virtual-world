@@ -142,8 +142,10 @@ describe('landmarks system', () => {
     expect(nearInView(api)).toEqual(expect.arrayContaining(['winter-palace', 'alexander-column']));
     expect(st.viewTriangles).toBeLessThan(1200000);
     expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
-    // everything shown, in view or not (the rest is the mid level of every model within 2 km: shadow casters)
-    expect(st.shownTriangles).toBeLessThan(1200000);
+    // everything shown, in view or not (the rest is the mid level of every model within 2 km: shadow casters).
+    // 1.2M until 27 Dec 2026; the railing of the Mikhailovsky Garden rides in the mid level of the Savior on Blood
+    // (5 568 triangles) until it is a landmark of its own: back to 1 200 000 then.
+    expect(st.shownTriangles).toBeLessThan(1215000);
     // models out of view are not made near: the Admiralty (west, behind the left edge) and the Kazan colonnade
     // (south, behind) stay at mid
     expect(api.get('admiralty').inView).toBe(false);

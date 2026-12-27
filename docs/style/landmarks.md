@@ -716,30 +716,66 @@ embankment was pushed ≈ 8 m into the water to carry it.
 | # | part | size [E] | detail |
 |---|---|---|---|
 | 1 | bell tower | base 14 × 14 m, to 62.5 m | square shaft; lower part covered with rows of small mosaic coats of arms of the provinces; an octagonal belfry with 8 arched openings divided by columns [S:W]; a large **gilded onion dome** ≈ 9 m across. On its west face, over the canal, a big marble-and-mosaic Crucifixion under a gilded canopy |
-| 2 | two porches | 8 × 8 m each, to 20 m | on the north and south sides of the bell tower; each a double staircase under a steep **tent roof of glazed coloured tiles** (green, yellow, blue, white in a diamond pattern) with a double-headed eagle on the point |
+| 2 | two porches | 8 × 8 m each, eagle to ≈ 23.5 m (see "Measured on photographs") | on the north and south sides of the bell tower; each a double staircase under a steep **tent roof of glazed coloured tiles** (green, yellow, blue, white in a diamond pattern) with a double-headed eagle on the point |
 | 3 | main cube | 32 × 32 m, cornice ≈ 24 m | three tiers of windows in carved surrounds, rows of kokoshniks (keel-shaped gables) at the top; in the big central kokoshnik of the south and north facades a **mosaic panel** on gold ground (south: Christ in Glory, north: Resurrection) |
 | 4 | central tent | 81 m [S:W] | octagonal, brick, eight tall windows at its base in kokoshnik frames [S:W], narrowing to a lantern with a small onion dome ≈ 4 m across and a cross |
-| 5 | four corner domes | onions ≈ 5.5 m across, tops ≈ 50 m | on tall cylindrical drums around the tent |
+| 5 | four corner domes | onions ≈ 8.3 m across on drums ≈ 5.5 m, tip ≈ 46 m, cross to ≈ 52.8 m (before: 5.5 m across; measured, see below) | on tall cylindrical drums around the tent |
 | 6 | three apses | semicircular, to 22 m | at the east end, each roofed by a small **gilded** onion dome [S:W] |
+
+**Mosaics of the west end, from photographs** (Wikimedia Commons, А. Байдуков, 2020, CC BY-SA 4.0; `docs/photos.md`;
+all sizes [E], read off the photographs against the railing and the arches). (1) The Crucifixion of the west face: a
+panel about 3.6 × 4.1 m with a round head, its foot on the granite plinth, gold ground, a carved stone cross with
+the figure in mosaic, four small icons beside it; under a **gilded keel-shaped hood** about 5.8 m wide on iron
+brackets (not a canopy on columns), two square mosaic tiles beside it. (2) Each porch ends towards the west and
+towards its outer side in a **steep gable** (not a kokoshnik) with gilded verges; in each gable a pointed mosaic
+panel about 3.05 × 2.8 m over the arch (before: 3.6 × 3.3; the porch as a whole was drawn too tall below and too low
+above): north porch, west face: the Crucifixion; south porch, west face: the Removal from the Cross; north porch,
+north face: the Carrying of the Cross; south porch, south face: the Descent into Hell (both settled by free
+photographs, `docs/photos.md`). The tents of the porches rise from a square tower behind the gables, from about 15.5
+to 22 m, the eagle to about 23.5 m [E].
 
 **The domes** [S:W].
 
 | dome | finish |
 |---|---|
 | central (on the tent) | enamel, three stripes twisting like a rope: white, green, blue |
-| north-west | enamel, vertical stripes blue and green |
-| north-east | enamel, blue with gold equal-armed crosses |
-| south-west | enamel, small squares blue, green, white running diagonally |
-| south-east | enamel, squares white, blue, green with gold lozenges |
+| north-west | enamel, vertical stripes blue and green [S:W]; seen only in a black-and-white photograph of 1974 (stripes parted by a row of points): colours not verified |
+| north-east | enamel points white and green, with flat equal-armed crosses gold and blue in staggered rows (PastVu 1721746; [S:W] says "blue with gold crosses") |
+| south-west | enamel, four-sided points blue, white, pale blue and green running diagonally, blue dominant (Je-str 2016) |
+| south-east | enamel, gilded points on every other square, between them white, blue and green |
 | bell tower | gilded |
 | three apse domes | gilded |
 
-Enamel colours: blue `#2F5FA8`, green `#3E8E63`, white `#F0EEE6`, yellow `#E2B33C`. Every dome carries a gilded
-openwork cross with chains.
+Enamel colours, measured as medians of one hue inside a region of a photograph (2026-12-27; before: blue `#2F5FA8`,
+green `#3E8E63`, white `#F0EEE6`, yellow `#E2B33C`): blue `#2F6F8E` (`#347590` and `#2C6984`, Je-str 2016 and
+PastVu 2396810 of 1998), green `#4B742F` (`#557139`, `#4B722B`, `#44762D`), white `#E4EDE6` (`#BFDBD4` in shade), gold
+of the domes `#D9B64B`. Every dome carries a gilded openwork cross with chains.
 
-**Walls.** Red-brown facing brick `#9B4A35` with tight joints; all frames, columns, cornices and kokoshnik edges in
-pale stone and marble `#E3DCCB`; bands of glazed tiles and ceramic insets in green `#3E8E63`, ochre `#C9973A` and
-blue; grey granite plinth 1.5 m `#5C6064` carrying the 20 dark red granite tablets with gilded text. The amount of
+**Measured on photographs (2026-12-27)** against the 81 m of the tent and the 62.5 m of the bell tower, on PastVu
+2396810 (1998, from across the canal; looked at only) and Wikimedia Commons "Auferstehungskirche (Sankt
+Petersburg).JPG" (Je-str, 2016, CC BY-SA 3.0), solved as cameras on the mapped outline; ± 0.5 m [E]. **The axis of the
+tent lies about 3 m west of its mapped part** (the mapped parts of the tall elements are shifted east by the lean of
+the aerial picture); the corner domes stand 9 m from it. Cornice of the cube 24.5; keel pediments of the north and
+south fronts 15.4 m wide, apex 32.7, their mosaic a lunette of 9.8 × 4.0 m. Octagon 14.2 m across up to 50.2 with
+windows from 39.2 to 46.6; tent 51.6 to 63 (12.6 to 4.6 m across) in dark blue tiles (`#243B5B`) with two tiers of
+dormers; lantern to 68; the rope dome 6 m across, 68 to 73. **Bell tower:** shaft to 27, eight-sided foot to 32.8,
+belfry 32.8 to 42.3 (12.5 m across), drum 9 m across to 47.7, dome 9.8 m across (only 1.08 of its drum), tip 56.5.
+Central apse: wall to 19.6, dome 4.9 m across at 33, cross 40.5; side apses: wall to 14, domes at 23, crosses 27.
+**Tiers of a side front:** granite to 1.5 to 1.8; a pale zone of blind arches holding the dark red tablets to 5.4;
+tile band 7.3; lower windows 8.6 to 12.2 with keel heads to 15.8; band 16.4; upper windows 17.8 to 20.3; arcade
+frieze 23; piers 2.9 m wide with two columns of sunk squares, each with a turquoise or blue majolica tile in a red
+frame. **Porches:** cornice 7.3, arch crown 5.9 (opening 3.3 m), gable apex ≈ 12.3, kokoshniks with icons on blue 13
+to 15.5; the gable roofs in diamonds of yellow, blue, green and white tiles with a gilded crest, green verges with
+gilded lace; massive pot-bellied columns of grey granite. **North face of the bell tower:** a gold-ground Deesis
+of about 4.6 × 3.5 m among the coats of arms, from 16 m up (Commons, А. Байдуков 2020); the panel that answers it on
+the south face was not verified.
+
+**Walls.** Red-brown facing brick with tight joints, `#935640` (measured 2026-12-27: `#976648` in sun, Je-str 2016;
+`#8B4E3B` under cloud, Commons "Храм Спаса на Крови - геральдика.jpg", Rave 2009; before `#9B4A35`); all frames,
+columns, cornices and kokoshnik edges in pale stone and marble `#D2C4AB` (`#BBA991` in the shade of the relief; before
+`#E3DCCB`); bands of glazed tiles and ceramic insets: blue `#35548A` and `#22365A`, yellow `#D2A640`, green `#5E8A62`,
+verges of the porch roofs `#7FA690` (same photographs); granite plinth 1.5 m, warm grey `#7A6C67` (`#817668` in sun,
+`#714D54` at the foot of the tower; before `#5C6064`) carrying the 20 dark red granite tablets with gilded text. The amount of
 ornament is extreme: no plain surface larger than about 2 m². If the budget forces a choice, spend it on the
 silhouette and the dome patterns, then on the kokoshniks.
 
@@ -747,7 +783,12 @@ silhouette and the dome patterns, then on the kokoshniks.
 bridge-square (Novo-Konyushenny Bridge) lies in front of the west end, full of souvenir stalls, street musicians
 and carriages. On the east side the church is wrapped by the semicircular **fence of the Mikhailovsky Garden**
 (Parland, 1903–1907): wrought iron with big Art Nouveau flowers and leaves, between brick-and-tile pillars. Sett
-paving.
+paving. From photographs of 1977–1994 (PastVu 1561469, 2466617, 2143046) [E]: round posts ≈ 0.8 m across and ≈ 3.6 m
+high, faced with pale glazed brick `#C9AA7C`, with a moulded stone cap, on a plinth of dark red granite ≈ 0.9 m;
+panels of scrolls and flowers ≈ 2 m high without upright bars, spans ≈ 4 m; the gate on the axis of the church between
+two square panelled pylons with a lantern each. Drawn with the church (`savior-on-blood/fence.js`) along the mapped
+line, from the canal side in the south to the tile boundary in the north; the pattern of the panels is a likeness,
+not the true drawing.
 
 **Must get right.** (1) The asymmetric cluster of nine onion domes, each different. (2) Red brick with white trim
 and gold-ground mosaics. (3) The bell tower stepping out into the canal. (4) Seen at the end of the canal from

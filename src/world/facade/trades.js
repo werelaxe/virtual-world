@@ -11,7 +11,7 @@ import { rng, hashFloat } from '../../core/rng.js';
 import { INVENTED_TRADES } from '../signage/text.js';
 
 /** Interiors known to the shader (4 bits of `aWin.w` of a shop window or shop door). */
-export const TRADE_GOODS = 0; // gifts, phones, hardware: small things on glass shelves
+export const TRADE_GOODS = 0; // hardware, houseware and whatever has no interior of its own: small things on glass shelves
 export const TRADE_FOOD = 1;
 export const TRADE_CLOTHES = 2;
 export const TRADE_FLOWERS = 3;
@@ -24,13 +24,26 @@ export const TRADE_BEAUTY = 9; // hairdressers, beauty, dentists, tattoo
 export const TRADE_BAKERY = 10;
 export const TRADE_LOBBY = 11; // hotels, hostels, museums, theatres
 export const TRADE_SHOES = 12; // shoes, bags, jewellery
+export const TRADE_GIFTS = 13; // souvenirs, toys, crafts: nesting dolls, painted trays and shawls (street.md 4.5)
+export const TRADE_PHONES = 14; // phones, electronics and their repair: screens on the wall, handsets on a white table
+
+/**
+ * How deep the leaf of a shop door and the glass of a shop window stand in the wall at the near level, metres
+ * (elements/openings.js): what the signage system puts on the glass (signage/shopfront.js) stands there too.
+ */
+export const SHOP_DOOR_RECESS = 0.18;
+export const SHOP_GLASS_RECESS = 0.14;
 
 const RULES = [
-  [/^vacant$/, TRADE_VACANT],
+  [/^(vacant|shop:vacant)$/, TRADE_VACANT],
+  [/^(shop:(gift|souvenir|toys|games|craft|collector|religion|pottery|party)|craft:(pottery|handicraft))/, TRADE_GIFTS],
+  [/^(shop:(mobile_phone|electronics|computer|photo|camera|hifi|radiotechnics|electrical|telecommunication|video_games|appliance)|craft:(electronics_repair|photographer))/, TRADE_PHONES],
   [/^shop:(bakery|pastry|confectionery|chocolate)/, TRADE_BAKERY],
   [/^shop:(supermarket|convenience|alcohol|wine|beverages|tea|coffee|deli|greengrocer|butcher|seafood|cheese|dairy|food|farm|kiosk|general|variety_store|chemist|cosmetics|perfumery|pet|tobacco|e-cigarette|health_food|spices|nuts)/, TRADE_FOOD],
-  [/^shop:(shoes|bag|jewelry|watches|leather|fashion_accessories)/, TRADE_SHOES],
-  [/^shop:(clothes|boutique|fashion|fabric|tailor|second_hand|wedding|underwear|baby_goods|sports|outdoor|department_store|mall|curtain|sewing)/, TRADE_CLOTHES],
+  // a cobbler, a key cutter and a parcel pick-up point are a counter in a plain room, like an agency
+  [/^(shop:(shoe_repair|outpost)|craft:(shoemaker|key_cutter|watchmaker))/, TRADE_BANK],
+  [/^(shop:(shoes|bag|jewelry|watches|leather|fashion_accessories)|craft:jeweller)/, TRADE_SHOES],
+  [/^(shop:(clothes|boutique|fashion|fabric|tailor|second_hand|wedding|underwear|baby_goods|sports|outdoor|department_store|mall|curtain|sewing)|craft:(tailor|dressmaker))/, TRADE_CLOTHES],
   [/^shop:(florist|garden_centre|plant)/, TRADE_FLOWERS],
   [/^shop:(books|stationery|newsagent|antiques|art|frame|music|musical_instrument|video)/, TRADE_BOOKS],
   [/^(amenity:pharmacy|shop:(optician|medical_supply|hearing_aids))/, TRADE_PHARMACY],
