@@ -8,7 +8,7 @@
 Нужны только [Node.js](https://nodejs.org) (20.19+ или 22.12+) и git.
 
 ```bash
-git clone -b claude/peaceful-bardeen-r2qrds https://github.com/werelaxe/virtual-world.git
+git clone -b main https://github.com/werelaxe/virtual-world.git
 cd virtual-world
 npm run bundle
 ```
