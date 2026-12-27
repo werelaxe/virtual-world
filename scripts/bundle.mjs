@@ -90,8 +90,8 @@ if (CITIES.length < ALL.length) writeFileSync(path.join(FOLDER, 'data/cities.jso
 const total = sizeOf(FOLDER);
 writeFileSync(path.join(FOLDER, 'README.txt'), `${CITIES.length === 1 && CITIES[0].id === 'spb' ? 'Виртуальный Петербург' : `Виртуальный мир: ${CITIES.map((c) => c.name.ru).join(', ')}`} — статическая сборка.
 
-Это обычный статический сайт: залейте содержимое этой папки (index.html, assets/, data/) в корень
-бакета или в любую подпапку — все пути относительные. Сервер не нужен.
+Это обычный статический сайт: залейте содержимое этой папки (index.html, assets/, cards/, data/) в корень
+бакета или в любую подпапку — все пути относительные. Серверный код не нужен.
 
 S3:
   aws s3 sync . s3://<бакет>/<папка>/ --exclude README.txt
@@ -104,7 +104,8 @@ S3:
 Локально: python3 -m http.server 8080 в этой папке, затем http://localhost:8080/
 (открыть index.html двойным щелчком нельзя: браузер запрещает загрузку модулей и данных с file://).
 
-Нужен браузер с WebGL2 (Chrome, Edge, Firefox, Safari 16.4+). Первая загрузка ~${Math.round(total / 1048576)} МБ.
+Нужен браузер с WebGL2 (Chrome, Edge, Firefox, Safari 16.4+). Вся папка — ${Math.round(total / 1048576)} МБ, но город
+загружается по частям${CITIES.some((c) => c.first) ? `; первая загрузка: ${CITIES.filter((c) => c.first).map((c) => `${c.name.ru} — около ${Math.round(c.first / 1e6)} МБ`).join(', ')}` : ''}.
 `);
 
 // ---- 5. Zip
