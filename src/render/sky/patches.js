@@ -75,9 +75,23 @@ export const skyUniforms = {
   uVwSkyMap: { value: skyTexture() },
   uVwSkyBox: { value: new Float32Array([0, 0, 1, 0]) },
   uVwSkyFade: { value: new Float32Array([0, 0, 1, 1]) },
-  uVwSkyFloor: { value: new Float32Array([0.52, 0.52, 0.52, 0]) },
+  uVwSkyFloor: { value: new Float32Array([0.4, 0.4, 0.4, 0]) },
   uVwSkyYard: { value: new Float32Array([0, 0, 0, 0]) },
+  /** rgb: the sky low over the roofs times `SHEEN` (lighting.js writes it), a: 1 when on. */
+  uVwSheen: { value: new Float32Array([0, 0, 0, 0]) },
 };
+
+/**
+ * The sky lying on the ground [E]. Asphalt and paving are not chalk: seen at a glancing angle they throw the bright
+ * low sky back, and a street runs lighter and bluer into the distance. It is what keeps the roadway of a dusk or a
+ * White Night from being a black floor under a light sky: on a photograph of such an hour the roadway 10-30 m ahead
+ * reads half as light as the sky overhead (life.md §9.2), where its paint alone would give a tenth. Share of the
+ * horizon's radiance returned at a full glance by a dry rough surface that faces up, and how much more by a wet one;
+ * it falls with the fifth power of the cosine as a Fresnel term does (four tenths of it 10 m ahead of a walker's eye,
+ * a tenth 5 m ahead). 0.34 made the dry paving of an overcast day glare white in the distance.
+ */
+export const SHEEN = 0.24;
+export const SHEEN_WET = 2.2;
 
 /** What was applied; filled by `applyShaderPatches`. */
 export const patchState = { applied: false, cascades: false, fog: false, noIblDiffuse: false, neutralToe: false, safeNormal: false, shadowFilter: false, skyVisibility: false };
@@ -165,6 +179,15 @@ ${shadowed}
   return true;
 }
 
+/**
+ * The air of a clear day [E]. The fog of three.js goes with the square of the distance: nothing for the first two
+ * kilometres, then a wall. Real haze takes contrast away from the first hundred metres on (the meteorological law is
+ * exp(-3.9 d / V)): the far end of an avenue is paler and bluer than its near end on every photograph. This much of
+ * the linear law is added to the squared one: at visibility V the fog is as closed as before (99 % against 98 %), at
+ * a tenth of V it takes 16 % instead of 4 %, at 500 m of a clear day 3 % instead of 0.2 % (life.md §9.3).
+ */
+export const FOG_AIR = 0.7;
+
 function patchFog() {
   const pv = ShaderChunk.fog_pars_vertex;
   const v = ShaderChunk.fog_vertex;
@@ -204,7 +227,8 @@ function patchFog() {
 	#define VW_FOG_APPLIED
 	float vwFogDist = max( length( vVwFogRay ), vFogDepth );
 	#ifdef FOG_EXP2
-		float vwFogFactor = 1.0 - exp( - fogDensity * fogDensity * vwFogDist * vwFogDist );
+		float vwFogX = fogDensity * vwFogDist;
+		float vwFogFactor = 1.0 - exp( - vwFogX * ( vwFogX + ${FOG_AIR.toFixed(2)} ) );
 	#else
 		float vwFogFactor = smoothstep( fogNear, fogFar, vwFogDist );
 	#endif
@@ -223,7 +247,8 @@ function patchFog() {
 	#else
 
 		#ifdef FOG_EXP2
-			float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+			float vwFogX = fogDensity * vFogDepth;
+			float fogFactor = 1.0 - exp( - vwFogX * ( vwFogX + ${FOG_AIR.toFixed(2)} ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
 		#endif
@@ -374,6 +399,7 @@ uniform vec4 uVwSkyBox;
 uniform vec4 uVwSkyFade;
 uniform vec4 uVwSkyFloor;
 uniform vec4 uVwSkyYard;
+uniform vec4 uVwSheen;
 vec3 vwSkyLeft( vec3 p, vec3 n ) {
 	float w = uVwSkyBox.w * ( 1.0 - smoothstep( 0.0, 1.0, ( length( p.xz - uVwSkyFade.xy ) - uVwSkyFade.z ) * uVwSkyFade.w ) );
 	if ( ! ( w > 0.0 ) ) return vec3( 1.0 );
@@ -419,6 +445,26 @@ function patchSky() {
 		if ( uVwSkyBox.w > 0.0 ) radiance *= mix( vec3( 1.0 ), min( vwSky, vec3( 1.0 ) ), material.roughness ); // (above 1: the windows of a yard)
 	#endif`,
   );
+  const end = ShaderChunk.lights_fragment_end;
+  if (end.includes('RE_IndirectSpecular( radiance')) {
+    ShaderChunk.lights_fragment_end = `${end}
+#if defined( STANDARD ) && defined( VW_SKY_PARS ) && defined( RE_IndirectDiffuse ) && defined( RE_IndirectSpecular )
+	// vw: the low sky thrown back by the ground at a glancing angle, see SHEEN in src/render/sky/patches.js
+	// (a material that knows its surface better names its share as VW_SHEEN_GAIN: grass and earth drink the rain, groundShader.js)
+	#ifndef VW_SHEEN_GAIN
+		#define VW_SHEEN_GAIN 1.0
+	#endif
+	if ( uVwSheen.a > 0.0 ) {
+
+		float vwUp = smoothstep( 0.7, 0.95, dot( geometryNormal, viewMatrix[ 1 ].xyz ) );
+		float vwGlance = 1.0 - clamp( dot( geometryNormal, geometryViewDir ), 0.0, 1.0 );
+		float vwGlance2 = vwGlance * vwGlance;
+		reflectedLight.indirectSpecular += uVwSheen.rgb * min( vwSky, vec3( 1.0 ) ) * ( vwUp * vwGlance2 * vwGlance2 * vwGlance * ( 0.35 + 0.65 * material.roughness ) * VW_SHEEN_GAIN );
+
+	}
+#endif
+`;
+  }
   for (const name of Object.keys(skyUniforms)) {
     UniformsLib.lights[name] = skyUniforms[name];
     for (const id of Object.keys(ShaderLib)) {

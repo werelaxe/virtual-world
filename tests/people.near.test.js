@@ -21,11 +21,13 @@ describe('the near figures', () => {
   it('keep to the budget: some six and a half thousand triangles on a dressed person close by, a fifth of it further off', () => {
     const typical = FEAT.COLLAR | FEAT.SHOULDERBAG;
     const winter = FEAT.SKIRT | FEAT.BEANIE | FEAT.SCARF;
-    expect(visibleTriangles(figs[0], typical)).toBeLessThan(6600);
-    expect(visibleTriangles(figs[0], winter)).toBeLessThan(7000);
-    // (with every hat, bag and cape, of which a person wears a few: 6000 to 7200 are drawn)
-    // (10 121 with the three joints of every finger, tests/people.close.test.js)
-    expect(figs[0].triangles).toBeLessThan(10150);
+    // (840 more since the faces: the rounder profile and the two layers of loose strands over the hair, tests/people.faces.test.js;
+    //  under a hat the strands are hidden by the shader, which this count does not know)
+    expect(visibleTriangles(figs[0], typical)).toBeLessThan(7450);
+    expect(visibleTriangles(figs[0], winter)).toBeLessThan(7850);
+    // (with every hat, bag and cape, of which a person wears a few: 6800 to 8000 are drawn)
+    // (10 121 with the three joints of every finger, tests/people.close.test.js; 10 961 with the faces)
+    expect(figs[0].triangles).toBeLessThan(11000);
     expect(visibleTriangles(figs[1], typical)).toBeLessThan(1300);
     expect(figs[1].triangles).toBeLessThan(2200);
   });

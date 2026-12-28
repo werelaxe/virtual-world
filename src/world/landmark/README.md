@@ -61,7 +61,10 @@ all three. The development server has no table: there every module is loaded at 
 A statue sculpted for this project comes as baked files; its module exports one more function, `sculpts`, and its
 `meta` two distances, `nearTo` and `midTo`. See §11. A model that names no `midTo` shows its far level from 50 of its
 heights on (plus its radius), where it is some 13 pixels tall: give low and long things (a railing, a group of garden
-statues) a true `height`, and a `midTo` of their own if their detail reads from further away.
+statues) a true `height`, and a `midTo` of their own if their detail reads from further away. A railing may also name
+`farTo` (metres to its centre, like the other two): beyond it nothing of the model is drawn, so it costs no draw call
+where it is a few pixels tall (`mikhailovsky-garden-railing.js`: near to 120 m, mid to 260 m, gone past 450 m). A long
+railing is cut into models whose spheres lie on it (two halves there), so that the level goes by the railing in view.
 
 `env`: `{ lod: 'near'|'mid'|'far', quality, seed, meta, frame, outline(osmId?), curbHeight, waterLevel, studio }`.
 `quality` is the tessellation factor of the settings (0.5 low .. 1 high .. 1.4 ultra): `g.seg()` applies it for

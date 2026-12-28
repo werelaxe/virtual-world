@@ -35,8 +35,9 @@ export const NEUTRAL = Object.freeze({
   // `sunny`: factors of the north and the south pavement of the show street, `weeknight`: the evening places outside Friday and Saturday
   people: Object.freeze({ zoneOf: () => '', table: Object.freeze({}), months: null, squares: Object.freeze({}), squareLandmarks: Object.freeze({}), sites: Object.freeze({}), walkBikesOver: () => false, cycleStreet: () => false, cadets: false, sunny: null, weeknight: 0.35 }),
   // the kerbs (src/sim/traffic/parked.js): names of the termini, streets where coaches wait, posts of the patrol cars,
-  // streets without a parked car, `share` of the kerb taken by tier where it differs
-  parking: Object.freeze({ terminus: /вокзал/i, coach: () => false, police: Object.freeze([]), never: () => false, share: Object.freeze({}) }),
+  // streets without a parked car, `share` of the kerb taken by tier where it differs, `lined(name)`: the share of the kerb taken on a
+  // street that is lined with cars at both kerbs whatever its tier (an embankment of a canal), 0 elsewhere
+  parking: Object.freeze({ terminus: /вокзал/i, coach: () => false, police: Object.freeze([]), never: () => false, share: Object.freeze({}), lined: () => 0 }),
   // rules of the ground (src/world/roads/cityGround.js) and of the planting (src/world/vegetation/gardens.js)
   ground: Object.freeze({ ground: null, plazaGlsl: '' }),
   gardens: Object.freeze({ gardens: Object.freeze([]), boulevards: Object.freeze([]), clippedRows: Object.freeze([]) }),

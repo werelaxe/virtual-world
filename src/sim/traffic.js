@@ -341,6 +341,8 @@ export class ParkedRows {
     this._seen = new Uint32Array(this.g.edgeCount);
     this._stamp = 0;
     this._at = { x: Infinity, z: Infinity, r: 0 };
+    /** Metres to the nearest bank, negative on land; set by the system once the water has its shore field. @type {?function(number, number): number} */
+    this.shore = null;
     this.stops = stopGrid(nav.transit);
     /** Where taxis wait: by the stations, round the squares. */
     this.ranks = taxiRanks(nav);
@@ -613,7 +615,7 @@ export class ParkedRows {
 
   _make(e) {
     const g = this.g;
-    const n = parkedOnEdge(g, e, { stops: this.stops, rails: this.rails, ranks: this.ranks, posts: this.posts, coaches: this.coaches, dayOfYear: this.dayOfYear, density: this.density }, this._tmp, 0, PARK_TMP);
+    const n = parkedOnEdge(g, e, { stops: this.stops, rails: this.rails, ranks: this.ranks, posts: this.posts, coaches: this.coaches, dayOfYear: this.dayOfYear, density: this.density, shore: this.shore }, this._tmp, 0, PARK_TMP);
     if (n === 0) {
       this.edges.set(e, { n: 0, recs: null, x: 0, z: 0, r: 0 });
       return;
@@ -1192,6 +1194,14 @@ export default {
     // ---- parked rows
     const parked = s.parked;
     if (parked) {
+      if (!parked.shore) {
+        // the banks, once the water knows them: the rows are laid out anew, clear of the footways by the railings
+        const water = ctx.world.water;
+        if (water && water.field) {
+          parked.shore = (x, z) => water.shoreDistanceAt(x, z);
+          parked.clear();
+        }
+      }
       parked.density = set.get('traffic.parkedDensity');
       parked.update(cp.x, cp.z, set.get('traffic.parkedDistance'));
     }

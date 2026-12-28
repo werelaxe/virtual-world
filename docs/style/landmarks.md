@@ -140,7 +140,7 @@ signature from the air and from the Neva. These verticals must be present, at th
 | Mosque minarets / dome | 48 / 39 | two grey minarets with blue tops, blue ribbed dome | [S:W] |
 | Alexander Column | 47.5 | red granite shaft with a dark angel | [S:W] |
 | City Duma tower | 47 | red tower with a clock on Nevsky | [K] |
-| Singer House globe | 47 | glass tower on Nevsky | [E] |
+| Singer House globe | 40.5 | glass tower on Nevsky (47 until 2026-12-28: measured against the globe of 2.8 m, §3.9) | [E] |
 | Bolsheokhtinsky Bridge towers | 36 above the water | two granite towers between steel arches | [S:B] |
 | Obelisk on Vosstaniya Square | 36 | granite needle with a gold star | [S:O] |
 | Rostral Columns | 32 | two red columns | [S:W] |
@@ -630,7 +630,7 @@ Nevsky Prospekt (17°).
 | length (west door to apse) / width across the transepts | 72.5 / 56.7 m | [S:Q] |
 | whole outline including the colonnade | 121 m along Nevsky × 115 m deep | [M] |
 | colonnade | **96 Corinthian columns in 4 rows**, with a 6-column portico in the middle | [S:W] |
-| colonnade column | ≈ 13 m high [K], D ≈ 1.3 m [E], fluted, Pudost stone | |
+| colonnade column | ≈ 13 m high [K], D ≈ 1.45 m [E; 1.3 m before wave p2: on photographs the columns of the garden row stand 2.3 to 2.8 diameters apart], fluted, Pudost stone, on a dark cast-iron base | |
 | dome diameter | 17.7 m | [S:W] |
 | main cornice of the body | 22 m | [S:O] |
 
@@ -638,39 +638,62 @@ Nevsky Prospekt (17°).
 From the end of the north transept the colonnade swings forward in two wings like open arms and ends in two square
 gate pavilions on the Nevsky pavement line.
 
-Colonnade geometry [E, fitted to the outline]: the outer row lies on a circle of radius ≈ 56 m whose centre is
-≈ 56 m in front of (17° from) the north portico; each wing sweeps ≈ 75° of it. The four rows are concentric,
-≈ 3.6 m apart; about 10 columns per row per wing, plus the portico, must total 96. Each wing ends in a pavilion
-≈ 14 × 14 m, as high as the colonnade, with a passage arch through it and a relief panel on its attic: "Moses
-drawing water from the rock" (I. Martos) on one and "The Brazen Serpent" (I. Prokofiev) on the other. **Which
-relief is on which pavilion is not confirmed**: this dossier had west = Moses, east = Serpent [K]; the fact
-check could not find a source for that, and the usual wording in guidebooks is the reverse (Moses on the
-eastern passage, the Serpent on the western). Both are long many-figured friezes, so one relief texture can
-serve both until a photograph settles it. A **south colonnade was planned and never
+Colonnade geometry [E, fitted to the outline of OSM and, in wave p2, to photographs]: the four rows are concentric
+round a centre 72.5 m in front of the dome axis, their axes at 44.0, 47.1, 50.2 and 53.3 m (3.1 m apart: about 2.1
+diameters, as the views along the colonnade show; 3.6 m before wave p2), radial lines of columns every 5° from 24°
+off the axis. The **wings do not end in separate pavilions**: the garden face of the arc runs on to 90° and then
+straight to the square, and from about 67° the roof widens into a straight end piece 14.2 m wide and 28 m long
+(the rectangle that the outline of OSM shows there). Its face on the square has two square piers with paired
+fluted pilasters and a carved square between their capitals, a **tall square-headed opening** 6.4 m wide between
+them (the full height of the order, not an arch) and a plain attic, narrower than the entablature, with a long
+relief in a sunk frame (11.7 × 1.5 m, measured against the pilasters). The road passes at ground level through
+that piece, beside the last columns of the arc; towards the canal (and towards Kazanskaya street on the west
+wing) a straight row of columns stands between two piers. Sources: Shakko's photograph of the east attic, a view
+from the canal (both Commons), views along the colonnade (PastVu). **Where each column of the last 25° stands is
+an estimate**: no plan was found, and the model has 52 columns a wing and 24 in the portico, not the 96 of the
+books (which may count the wings alone: 12 lines × 4 rows × 2). The reliefs: **"Moses brings water out of the
+rock" (I. Martos) is on the east passage** [S: Shakko's photograph of it on Commons is titled so and shows the
+balustrade of the colonnade to its right, i.e. the view from Nevsky at the east end], "The Brazen Serpent"
+(I. Prokofiev) on the west one. The east one is a photo panel (docs/photos.md); no free photograph of the west one
+was found: figures by code stand in.
+A **south colonnade was planned and never
 built**: the south side is plain.
 
 **Parts from the ground up** (levels [E]).
 
 | # | part | from–to, m | detail |
 |---|---|---|---|
-| 1 | granite plinth and steps | 0–1.5 | |
+| 1 | granite plinth and steps | 0–1.5 | grey granite (`#8F9195`): eight steps to the garden all along the arc, the floors of the colonnade and the porticos |
 | 2 | colonnade | 1.5–14.5 | columns as above; flat coffered ceiling between the rows |
 | 3 | colonnade entablature + balustrade | 14.5–18.5 | balustrade of stone balusters all along the top |
 | 4 | body walls | 1.5–22 | faced with the same stone; pilasters matching the columns; two rows of windows; a relief frieze |
 | 5 | three porticos | 1.5–22 | north (inside the colonnade), west (the real entrance) and south: six Corinthian columns and a pediment each. Pediments carry only a radiant "eye of Providence" in a triangle (gilded) |
-| 6 | drum | 30–50 | cylinder ≈ 20 m across, 16 tall windows between pilasters |
-| 7 | dome | 50–62 | hemisphere, diameter 17.7 m [S:W], ribbed metal |
-| 8 | lantern-less finial and cross | 62–71.5 | a small gilded ball and a tall gilded cross [S:Q for 71.5] |
+| 6 | drum | 30.5–50.2 | on a plain round foot (30.5–38) the wall ≈ 19.4 m across with 16 tall square-headed windows with light bars between Corinthian pilasters (38–47), a full entablature (47–49), a blocking course |
+| 7 | dome | 50.2–61 | at its foot an upright band of the dome's copper with **16 round windows in stone frames with little pediments** (50.2–53.8); above it the ribbed dome, diameter 17.7 m [S:W], a little lower than a hemisphere |
+| 8 | lantern, ball and cross | 61–71.5 | a slim round lantern of the same green copper with a concave skirt and a cap (61–66), a large gilded ball (r ≈ 0.8 m), a tall gilded cross [S:Q for 71.5] |
 
-**North portico** (the one people photograph): bronze doors, a copy of Ghiberti's "Gates of Paradise" in Florence;
-in four niches bronze statues ≈ 4 m tall of St Vladimir, St Alexander Nevsky, John the Baptist and St Andrew
-[S:W]; relief panels above.
+Levels of rows 6 to 8 [E, wave p2]: read off a telephoto view from the square (Perituss, Commons, CC0, 2013) and
+scaled by the dome's 17.7 m and the cross at 71.5 m. Before, the model had a 17 m drum straight from the roofs, a
+plain ring under a smaller dome and a stone lantern with a gilded onion.
+
+**North portico** (the one people photograph): bronze doors, a copy of Ghiberti's "Gates of Paradise" in Florence,
+cast from the plaster moulds of the original and therefore of its size (leaves 5.06 × 2.87 m; with the bronze frame
+≈ 2.9 × 5.5 m [E]), in a carved stone portal with a cornice (≈ 3.4 × 7.1 m); on the cornice two bronze angels hold
+a vase, over them a dark window and a carved tablet [S: Shakko, Commons]. In four niches bronze statues ≈ 4 m tall
+of St Vladimir, St Alexander Nevsky, John the Baptist and St Andrew [S:W]; over the niches square reliefs by
+F. Gordeev: the Annunciation, the Adoration of the Shepherds, the Adoration of the Magi, the Flight into Egypt
+(which hangs where, and their size, 2.4 m [E], are not verified). The pediment carries a **wide gilded glory**: the
+eye in a triangle with rays over about two fifths of the tympanum; the south and west pediments have the same in
+stone. The doors with their portal and three of the reliefs are photo panels (docs/photos.md).
 
 **Materials.**
 
 | surface | hex | note |
 |---|---|---|
-| columns, walls, balustrades, reliefs | `#A69C88` | Pudost stone [S:W]: porous, matt, grey-ochre, darker and greyer near the ground. **Not painted, not yellow, not white** |
+| columns, pilasters, entablatures, balustrades, reliefs | `#A8A091` (columns `#ADA596`) | Pudost stone [S:W]: porous, matt, a pale warm grey, sooty in the hollows of friezes, capitals and coffers. **Not painted, not yellow, not white.** [E, wave p2: `#A69C88` before; columns measure `#BEB6AB` under an overcast sky on a photograph of 2020] |
+| walls between the pilasters, drum wall | `#A08A6C` | ochre plaster painted to go with the stone: on photographs 0.92 / 0.83 / 0.71 of the columns beside it [E] |
+| bases of columns and pilasters | `#4B5158` | cast iron, dark grey-blue [S: photographs of the north doors] |
+| plinth, steps, floors | `#84868A`–`#8F9195` | grey granite [E from the same photographs; pinkish before] |
 | dome and roofs | `#5F8F7A` | green-grey painted metal (`#43b391` in OSM [S:O] is too vivid) |
 | statues, doors | `#3B3A33` | bronze |
 | cross, ball, pediment rays | gilding | |
@@ -786,9 +809,11 @@ and carriages. On the east side the church is wrapped by the semicircular **fenc
 paving. From photographs of 1977–1994 (PastVu 1561469, 2466617, 2143046) [E]: round posts ≈ 0.8 m across and ≈ 3.6 m
 high, faced with pale glazed brick `#C9AA7C`, with a moulded stone cap, on a plinth of dark red granite ≈ 0.9 m;
 panels of scrolls and flowers ≈ 2 m high without upright bars, spans ≈ 4 m; the gate on the axis of the church between
-two square panelled pylons with a lantern each. Drawn with the church (`savior-on-blood/fence.js`) along the mapped
-line, from the canal side in the south to the tile boundary in the north; the pattern of the panels is a likeness,
-not the true drawing.
+two square panelled pylons with a lantern each. Drawn by two landmark entries of its own, one south of the gate and
+one with the gate and north of it (`mikhailovsky-garden-railing.js`, `-north.js`; geometry in
+`savior-on-blood/fence.js`), along the mapped line from the canal side in the south to the tile boundary in the north:
+a railing keeps its full detail to 120 m, its coarse level to 260 m and is not drawn beyond 450 m (`meta.farTo`),
+whether the church is in view or not. The pattern of the panels is a likeness, not the true drawing.
 
 **Must get right.** (1) The asymmetric cluster of nine onion domes, each different. (2) Red brick with white trim
 and gold-ground mosaics. (3) The bell tower stepping out into the canal. (4) Seen at the end of the canal from
@@ -838,24 +863,46 @@ east wing of the Kazan colonnade. The tower is on the south-east corner, facing 
 |---|---|---|
 | storeys | 6 + mansard | [S:W] |
 | cornice | 23.5 m (the legal limit) | [S:W] |
-| top of the mansard | ≈ 29 m | [E] |
-| top of the globe | ≈ 47 m | [E] |
+| top of the mansard | ≈ 28.2 m | [E] |
+| foot of the glass dome | ≈ 27.4 m | [E] |
+| glass dome | ⌀ ≈ 6.6 m at the widest, ≈ 5.8 m of glass, a copper cap of ≈ 2.5 m | [E] |
+| top of the globe | ≈ 40.5 m (47 until 2026-12-28) | [E] |
 | diameter of the glass globe | 2.8 m | [S:Q] |
+
+**Measured on photographs, 2026-12-28** (wave p2; the globe of 2.8 m and the cornice of 23.5 m are the two scales).
+Against the globe the dome is 2.2 to 2.5 globes wide on a view from the bridge and from the garden of the cathedral
+(6.2 to 7.1 m, taken as 6.6) and the whole tower from the foot of the glass to the top of the globe is 4.6 to 4.8
+globes high (≈ 13 m): the old 18 m (29 to 47) made the tower a thin tall bulb, which is the first thing the eye
+caught. The balcony over the shop floors stands at ≈ 7.5 m, not 8.5 (floors of 4 m above it: 7.5, 11.5, 15.5, 19.5,
+23.5).
 
 **Parts from the ground up** (levels [E]).
 
 | # | part | from–to, m | detail |
 |---|---|---|---|
-| 1 | floors 1–2 | 0–8.5 | polished **red granite**; shop windows two storeys high under flat arches, bronze frames |
-| 2 | floors 3–5 | 8.5–19.5 | polished **grey granite**; very large windows (3 m wide) with thin metal mullions, grouped in threes; bronze balcony railings with plant ornament |
-| 3 | floor 6 | 19.5–23.5 | arched windows, bronze cartouches |
-| 4 | mansard | 23.5–29 | steep, dark metal, round and oval dormers |
-| 5 | corner | 0–29 | the corner is cut at 45° and slightly bowed. At the level of floors 3–4, on each side of the corner, a **bronze Valkyrie on a ship's prow** (sculptor Amandus Adamson): a helmeted woman holding a spindle, a sewing machine at her feet [S:W] |
-| 6 | tower | 29–43 | an elongated ribbed dome of glass in a metal frame, oval in section, like a tall lantern. At its foot, facing the corner, an **eagle with spread wings** [S:W] |
-| 7 | globe | 43–47 | three bronze female figures support a **glass sphere 2.8 m** across, girdled by a metal band with the word «ЗИНГЕРЪ» in gold letters [S:W]; lit from inside at night |
+| 1 | floors 1–2 | 0–7.5 | **red-brown granite**, rough-faced blocks with open joints over a polished plinth of 0.6 m; one great **round arch** to a bay through both floors (≈ 4.5 m wide, crown at 6.4 m), archivolt of radial blocks, toothed jamb blocks, a bronze mask in a wreath on every keystone. In the arch: a shop window, a dark bronze band at the floor between (3.5–4.1 m) with the word of the shop in gold, the lunette of the first floor above. Oak frames (`#9C723B` on a photograph). On every pier a dark polished panel with a gilded bracket of two volutes and a white globe lamp |
+| 2 | balcony | 7.5 | a stone shelf on brackets along both fronts with a grille of bronze, bowed at the corner and at the two risalits; on the parapets of those three, a gold mosaic band with red letters **«КОМПАНІЯ ЗИНГЕРЪ»** (restored; photo panels `band-1..3`) |
+| 3 | floors 3–5 | 7.5–19.5 | **grey granite** in level bands (rustication of ≈ 0.42 m); in every bay one tall opening ≈ 3.4 m wide through the three floors with a **round head at the fifth**, three windows in it one over the other with thin bronze bars; under the upper two a gold mosaic band and a bronze grille |
+| 4 | floor 6 | 19.5–23.5 | three small upright windows to a bay over a sill course; a cornice with a stone parapet pierced by slots |
+| 5 | risalits | 0–26 | one on Nevsky and one on the canal, each the third bay from the corner: they stand 0.45 m proud, with windows of floors 3 and 4, a small bowed balcony on a corbel at the fifth floor, and from it a **great arch** of glass and green bronze through floors 5 and 6 that **breaks through the cornice** (glass to ≈ 24.1 m, the round gable over it to ≈ 26 m). On each side of the arch, at 17.4–23 m, a **green bronze Valkyrie on a ship's prow** (sculptor Amandus Adamson): a helmeted woman holding a spindle, a sewing machine at her feet [S:W] |
+| 6 | corner | 0–26 | not cut at 45° but **bowed** (radius ≈ 3.6 m [E]): two piers and three windows; the same great arch as the risalits, the same pair of figures on prows. Below, the entrance: a door of oak and glass in the arch, over it a dark bronze cartouche with **«ДОМ КНИГИ»** in gold capitals and a gilded mask |
+| 7 | mansard | 23.5–28.2 | steep, dark grey (today composite shingles on bitumen with standing-seam copper parts [S: dp.ru, 2026-04-01]), dormers with round heads, skylights on the flat top; the **two inner courts are roofed with glass** (the atrium of the bookshop and the court behind) |
+| 8 | tower | 27.4–35.7 | a stone ring, then an elongated dome of glass in a frame of sixteen ribs (broad pale green ones `#CBE3C8` alternate with thin ones), a cornice, a ribbed copper cap that narrows to a neck. At its foot, facing the corner, the **eagle with spread wings** over a wreath: lost after 1917, put back with the dome in the restoration of the 2000s (sculptor A. Arkhipov), so it **stands there today**; its wing tips reach a little over half the height of the glass |
+| 9 | globe | 35.7–40.5 | on a gadrooned cushion **three seated draped women** (not standing: they sit back to back and hold the frame up with raised arms) carry a **glass sphere of 2.8 m** in a frame of meridians and parallels, girdled by a broad **plain cream band** `#E7EBD5` — the photographs of 2011 and 2015 show no letters on it (the «ЗИНГЕРЪ» of the old description is not there today); lit from inside at night |
 
-**Materials.** Grey granite `#8E8A84`, red granite `#7B4A45`, bronze details with green patina `#4F6F62`, mansard
-`#4D5A55`, glass green-tinted and reflective. Signs: «ДОМ КНИГИ» in gold capitals over the corner entrance.
+**Today** (2026). «Дом книги» on the ground and first floors, a café on the first floor over Nevsky (the map calls
+it «René»), both open 09:00–23:00 [S: t-j.ru guide]; offices above (the map names «ВКонтакте») [M]. Lettering: the historical mosaic
+bands, «ДОМ КНИГИ» over the corner door, the words of the shop in gold on the dark bands of the arches: a press
+photograph from the bridge shows the name of the café on the first arch of the canal front, the other bands could not
+be read [E]. The game writes only «ДОМ КНИГИ», «КНИГИ» and «КАФЕ» there, in neutral capitals; the map's shop
+«VK Store» (west end bay on Nevsky) is not written, because the goods behind the glass are one trade a model (books).
+
+**Materials, measured on photographs** (overcast and sunlit; the model's albedos in brackets). Upper granite
+`#888889`–`#C9C9C6` overcast, `#A7A898`–`#D6D6C4` in the sun (`#A9A7A0`); lower granite wet `#44423F`, dry and sunlit
+a dull red-brown (`#5F4E4A`, polished plinth `#56423E`): **far less red than the old `#7B4A45`**; patina of the
+figures and the cap `#7D8E73`–`#8E9D92` (`#6F8873`, cap `#5E8C6C`): **paler and greener than the old `#4F6F62`**;
+gold bands `#B5A36A`–`#BB926D`; red letters `#AE544E`; dark panels and bands `#313124`; glass of the dome `#88A2AC`;
+mansard in shade `#3A3C41` (was `#4D5A55`).
 
 **Must get right.** (1) The glass tower and globe on the corner. (2) Two-tone polished granite with huge windows:
 it is darker and glossier than every plastered neighbour. (3) Green bronze figures on the corner. (4) The pairing

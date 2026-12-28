@@ -143,11 +143,47 @@ describe('post chain: the bloom always reads a sanitized frame', () => {
     }
   }
 
+  it('keeps the AO module out of the first load: no pass before the first frame, the pass after it', async () => {
+    ctx = fakeCtx('high');
+    await post.init(ctx);
+    expect(ctx.settings.get('post.ao')).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 0));
+      post.update(1 / 60, ctx);
+    }
+    expect(ctx.post.composer).toBeTruthy();
+    expect(ctx.post.composer.passes.some((p) => p.name === 'N8AOPostPass')).toBe(false);
+    expect(ctx.post.ao).toBe(0);
+    ctx.events.emit('engine:ready', {});
+    for (let i = 0; i < 200 && !ctx.post.composer.passes.some((p) => p.name === 'N8AOPostPass'); i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      post.update(1 / 60, ctx);
+    }
+    const passes = ctx.post.composer.passes;
+    const at = passes.findIndex((p) => p.name === 'N8AOPostPass');
+    expect(at).toBeGreaterThan(1);
+    expect(isSanitizePass(passes[at + 1])).toBe(true);
+    // half the frame size, 8 depth samples and 4 for the denoise on «высокое»; transparent things are not drawn again
+    const c = passes[at].configuration;
+    expect(c.halfRes).toBe(true);
+    expect(c.aoSamples).toBe(8);
+    expect(c.denoiseSamples).toBe(4);
+    expect(c.transparencyAware).toBe(false);
+  });
+
+  it.each(['low', 'medium'])('preset %s has no occlusion pass', async (preset) => {
+    ctx = fakeCtx(preset);
+    ctx.renderer.getContext = () => null; // the low preset has no post chain and asks the canvas for its samples
+    await post.init(ctx);
+    expect(ctx.settings.get('post.ao')).toBe(false);
+  });
+
   it.each(cases)('preset $preset, ao $ao, bloom $bloom, aa $aa', async ({ preset, ao, bloom, aa }) => {
     ctx = fakeCtx(preset);
     // post.enabled is off on the low preset: switch it on so that its other values are exercised too
     ctx.settings.set('post.enabled', true, { persist: false });
     await post.init(ctx); // defines the settings with the preset values
+    ctx.events.emit('engine:ready', {}); // the AO module is not asked for before the first frame of the game
     ctx.settings.set('post.ao', ao, { persist: false });
     ctx.settings.set('post.bloom', bloom, { persist: false });
     ctx.settings.set('post.aa', aa, { persist: false });

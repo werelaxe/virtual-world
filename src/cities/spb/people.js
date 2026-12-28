@@ -46,7 +46,28 @@ const STRETCHES = Object.freeze({
 });
 
 /** Squares where the tourists of 6.2 crowd (people per 1 000 m2 at the peak). */
-const squares = { 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
+const squares = { 'у спаса на крови': 100, 'дворцовая площадь': 15, 'сенатская площадь': 10, 'исаакиевская площадь': 8, 'казанская площадь': 15, 'сенная площадь': 17, 'площадь восстания': 17, 'площадь искусств': 5.5, 'площадь островского': 5.5 };
+/**
+ * Paved ground for people on foot that the walk data has no square for, added to its squares when the crowd starts (no re-bake of the map):
+ * `ring` the outline, planar (e, n); `name` its key in `squares` above.
+ * The walk round the Church of the Saviour: the paving of OpenStreetMap (`highway=pedestrian` areas, read off the baked ground of 2026-12 with
+ * tools/dump_area.py) from the canal railing south of the church, round the apse between the church's fence and the fence of the Mikhailovsky
+ * Garden, to the ticket pavilion on the north side: some 1 550 m². The thickest crowd of the walk along the canal (life.md 6.5): 100 a
+ * 1 000 m² at the peak is an estimate.
+ */
+const squaresMore = [
+  {
+    id: 'saviour',
+    name: 'у спаса на крови',
+    ring: [
+      [696, 69], [701.9, 70.3], [708.8, 71.4], [721.6, 72.5], [731.9, 72], [741.1, 71.5], [750, 73.1], [758.8, 76.9], [766.5, 82.8], [772.7, 90.4],
+      [776.1, 97.5], [777.7, 103.8], [782.2, 105.5], [782.3, 109.8], [781.2, 119.5], [778.2, 128.5], [773.6, 136.3], [770.5, 140.5], [763.6, 143.3],
+      [755.3, 148.4], [750, 150], [737.5, 153.6], [740, 166.8], [732, 167.4], [729.1, 152.8], [729.1, 150.1], [729.4, 148.6], [731.7, 146.9],
+      [750, 141.7], [751.7, 141.3], [758.3, 137.3], [763.9, 131.8], [768, 125.1], [770.3, 117.6], [770.8, 109.8], [768.7, 100.5], [766.1, 95],
+      [761.3, 88.8], [755.1, 84], [750, 81.8], [740.2, 79.5], [731.9, 80], [721.4, 80.5], [711, 79.9], [700.6, 78.2], [697.5, 77.1],
+    ],
+  },
+];
 /** Squares known by the landmark standing on them (their outline often has no name): people per 1 000 m². */
 const squareLandmarks = { 'alexander-column': 15, 'bronze-horseman': 10, isaac: 8, kazan: 15 };
 
@@ -73,6 +94,7 @@ export default {
   zoneOf,
   squares,
   squareLandmarks,
+  squaresMore,
   sites,
   // nobody rides a bicycle over Nevsky (life.md 6.5: off at the stop line, across on foot)
   walkBikesOver: (name) => NEVSKY.test(name),

@@ -10,11 +10,12 @@
  * in frost. Residents wear black, grey and navy (life.md 14 item 16); colour comes from tourists, children and
  * the summer.
  */
+import { gaitStride, runOf, strideK as gaitK } from './gait.js';
 import { FEAT, REGION } from './model.js';
 import { dressUp } from './outfit.js';
 
 /** Floats per figure instance (the GPU record of render.js). */
-export const STRIDE = 40;
+export const STRIDE = 44;
 /** Floats per umbrella instance. */
 export const UMB_STRIDE = 8;
 
@@ -44,6 +45,7 @@ export const LAYOUT = Object.freeze({
   CLOTHES: 36, // cut + 16 * pattern + 256 * how far open (0..15); next: trousers + 8 * shoes + marks (outfit.js)
   FACE: 38, // row of the head in the table of shapes.js
   HAIRDO: 39, // row of the hair, -1 a shaven head
+  FEET: 40, // 40..43: where the two feet stand, packed (gait.js Steps.write); all zero: the walk is a function of the phase
 });
 
 /** Arm poses (render.js `pedArm`). */
@@ -88,21 +90,19 @@ export const KIND = Object.freeze({
 });
 
 /**
- * Stride factor of a person (0.92 .. 1.08) from the record's seed: the vertex shader of render.js lengthens or
- * shortens the step by it, so whoever advances the gait phase must divide by the same stride.
- * @param {number} seed LAYOUT.SEED, 0..1
+ * Stride factor of a person from the record's seed (0.92 .. 1.08), shorter with age and for a small child: the vertex shader of render.js
+ * lengthens or shortens the step by it, so whoever advances the gait phase must divide by the same stride (gait.js).
+ * @param {number} seed LAYOUT.SEED, 0..1 @param {number} [old] LAYOUT.OLD @param {number} [child] LAYOUT.CHILD
  */
-export function strideK(seed) {
-  const x = seed * 17.31;
-  return 0.92 + 0.16 * (x - Math.floor(x));
-}
+export const strideK = gaitK;
 
 /**
- * Gait stride in metres (one full cycle, two steps) at speed v for height h and seed (render.js `S`).
- * @param {number} h @param {number} v m/s @param {number} seed
+ * Gait stride in metres (one full cycle, two steps) at speed v for height h and seed (render.js `S`, gait.js `gaitStride`).
+ * @param {number} h @param {number} v m/s @param {number} seed @param {number} [old] LAYOUT.OLD @param {number} [child] LAYOUT.CHILD
+ * @param {number} [k] the stride factor of the weather (render.js `uPedStep`)
  */
-export function strideOf(h, v, seed) {
-  return h * (0.48 + 0.25 * Math.min(v, 2.2)) * strideK(seed);
+export function strideOf(h, v, seed, old = 0, child = 0, k = 1) {
+  return gaitStride(h, v, gaitK(seed, old, child) * k, runOf(v));
 }
 
 /** '#RRGGBB' -> 0xRRGGBB */

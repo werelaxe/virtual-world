@@ -143,9 +143,10 @@ describe('landmarks system', () => {
     expect(st.viewTriangles).toBeLessThan(1200000);
     expect(st.nearViewTriangles).toBeLessThanOrEqual(st.budget);
     // everything shown, in view or not (the rest is the mid level of every model within 2 km: shadow casters).
-    // 1.2M until 27 Dec 2026; the railing of the Mikhailovsky Garden rides in the mid level of the Savior on Blood
-    // (5 568 triangles) until it is a landmark of its own: back to 1 200 000 then.
-    expect(st.shownTriangles).toBeLessThan(1215000);
+    // The railing of the Mikhailovsky Garden is a landmark of its own since 28 Dec 2026 (it names `midTo` and `farTo`:
+    // nothing of it is shown from here), so the line is 1.2M again. Measured that day: 1 199 449 with the other models
+    // as committed; a mid level that grows (the Singer House of the same day: 9 954 triangles against 6 048) breaks it.
+    expect(st.shownTriangles).toBeLessThan(1200000);
     // models out of view are not made near: the Admiralty (west, behind the left edge) and the Kazan colonnade
     // (south, behind) stay at mid
     expect(api.get('admiralty').inView).toBe(false);

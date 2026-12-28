@@ -132,7 +132,7 @@ describe('photo surfaces in the landmark system', () => {
     expect(api.stats().photos).toMatchObject({ atlases: 1, bytes: 14e6, loaded: 1, failed: 0 });
     // the far level has no panels and was not built again: it is what the start table holds
     expect(look(api, 'far').panels).toBe(0);
-    expect(await api.photoCredits()).toEqual({ authors: ['Je-str', 'Александр Байдуков'], licences: ['CC BY-SA 3.0', 'CC BY-SA 4.0'] });
+    expect(await api.photoCredits()).toEqual({ authors: ['Irenzya', 'Je-str', 'Shakko', 'Shesmax', 'Александр Байдуков'], licences: ['CC BY-SA 3.0', 'CC BY-SA 4.0'] });
     expect(ctx.city.fetchJson).toHaveBeenCalledTimes(1);
   }, 120000);
 

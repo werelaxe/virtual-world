@@ -51,6 +51,7 @@ import { WaterReflection, WaterVisibility } from './water/reflection.js';
 import { Wakes } from './water/wakes.js';
 import { Kelvin, kelvinReach } from './water/kelvin.js';
 import { iceForDay } from './water/ice.js';
+import { leafLitter } from './vegetation/species.js';
 import { WATER_KINDS } from './geom/terrain.js';
 
 /** Margin of the water plane around the city rectangle, metres: the camera's far plane (25 km) from the edge. */
@@ -474,6 +475,8 @@ class Water {
       if (had !== ice > 0.001) this._features();
     }
     u.uIce.value = ice;
+    // fallen leaves on the canals in the weeks they lie on the lawns (the calendar of the vegetation)
+    u.uCanalLeaves.value = ice > 0.5 ? 0 : leafLitter(env.dayOfYear);
     // plates drift while the ice forms and breaks up, and stand still in midwinter
     u.uIceDrift.value = ice > 0 && ice < 0.9 ? 0.8 : 0;
 

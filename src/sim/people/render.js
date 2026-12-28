@@ -27,6 +27,7 @@ import {
   ClampToEdgeWrapping,
   DataTexture,
   FloatType,
+  RGBAFormat,
   LinearFilter,
   LinearMipmapLinearFilter,
   NearestFilter,
@@ -42,22 +43,30 @@ import {
   MeshDepthMaterial,
   RGBADepthPacking,
   DoubleSide,
+  Vector3,
 } from 'three';
 import { extendMaterial } from '../../core/shader.js';
 import { DecalLevel, makeDecalMaterial, setupDecalMesh } from '../../core/decal.js';
 import { nearShadowsOnly } from '../../render/sky/cascades.js';
 import { buildFigure, buildUmbrella, BONE, REGION, FEAT, SKEL } from './model.js';
 import { buildPerson, FINGERS } from './near.js';
-import { SIZE_COL, LINE_COL, CAP } from './shapes.js';
+import { SIZE_COL, LINE_COL, CAP, ROUND, UNDER_MID } from './shapes.js';
 import { CUT, LEGS, MARK, QUILTED } from './outfit.js';
 import { PERSON_FRAG_HEADER, PERSON_PAINT, PERSON_GLOSS } from './paint.js';
-import { STRIDE, UMB_STRIDE } from './look.js';
+import { STRIDE, UMB_STRIDE, ARM } from './look.js';
+import { GAIT_GLSL, FEET_GLSL, FOOT, FEET } from './gait.js';
+
+/** Figures to a row of the texture of the planned feet. */
+const FEET_W = 256;
 import { BIKE, SCOOTER, ACT, DOVE_HOLD, PUSH_X, DOVE_UP } from './rig.js';
 
 /**
  * What goes from the vertex to the fragment shader, packed: colour and place with the two coordinates along the cloth; flat: bone, region, bulk + 4 *
  * quilted, seed | skin, cut | hair, pattern | mask, flags, long top + 2 * hips in the colour of the trousers, trousers + 8 * shoes | inner layer, open +
- * 2 * painted lips | female, old, child, how far the eyes are open. The far levels carry the first two and the tag.
+ * 2 * painted lips | female, old, child, the eyes and the mouth in one number (0.98 * how far the lids are open + 2 * the glance in twelfths of a
+ * millimetre from -4 mm + 256 * how far the mouth is open in fifteenths: read in paint.js). The hair's fourth: on a strand its part (0 the cap, 1 what
+ * hangs) + 2 * its layer of loose strands; on the skin 1 for dark glasses. Not flat: the round of the whole head at a corner of the face, in view
+ * space, its length how much of the sun's light is taken by it (the light in the skin). The far levels carry the first two and the tag.
  */
 const VARYINGS = (near) => /* glsl */ `
 varying vec4 vPedCu;
@@ -72,6 +81,7 @@ ${near ? `flat varying vec4 vPedHa;
 flat varying vec4 vPedMF;
 flat varying vec4 vPedIn;
 flat varying vec4 vPedBody;
+varying vec3 vPedSoft;
 #define vPedHair vPedHa.xyz
 #define vPedInner vPedIn.xyz` : ''}
 `;
@@ -89,7 +99,14 @@ attribute vec4 iF1;
 attribute vec4 iF2;
 attribute vec4 iF3;
 attribute vec4 iG;
+#ifdef PED_FEET
+// where the simulation put the feet down (gait.js Steps), a texel a figure: the sixteen attributes a program may have are all taken
+// (three.js declares uv, and a declared attribute counts)
+uniform highp sampler2D uPedFeet;
+#endif
 uniform float uTime;
+uniform float uPedStep;
+${GAIT_GLSL}${FEET_GLSL}
 
 mat3 pedRx(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 pedRy(float a) { float c = cos(a); float s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -122,28 +139,21 @@ void pedIK(float f, float dy, float Lt, float Ls, out float th, out float kn) {
   kn = 3.14159265 - acos(ck);
 }
 
-// Where the ankle of a leg is at phase p (0 = heel strike): x forward of the hip, y above its standing height;
-// z: the pitch of the foot (toe up positive); w: 1 while the foot carries weight.
-// push: the angle at which the foot leaves the ground (a stroller hardly rolls off his toes)
-vec4 pedFootPath(float p, float S, float D, float lift, float toe, float push) {
-  float reach = S * D;
+// The simpler walk of the far levels: where the ankle of a leg is at its phase p (0 = heel strike): x forward of the hips, y above its standing
+// height; z: the pitch of the foot (toe up positive); w: 1 while the foot carries weight. S, D, lead: gait.js; push: the angle at which the
+// foot leaves the ground
+vec4 pedFootPath(float p, float S, float D, float lead, float lift, float toe, float push) {
   if (p < D) {
     float u = p / D;
     float heel = 1.0 - smoothstep(0.0, 0.18, u);
     float rise = smoothstep(0.5, 1.0, u);
     float ang = push * rise * rise;
-    float f = reach * (0.44 - u) + toe * (1.0 - cos(ang));
-    float y = toe * sin(ang);
-    return vec4(f, y, 0.3 * heel - ang, 1.0);
+    return vec4(S * (lead - p) + toe * (1.0 - cos(ang)), toe * sin(ang), 0.3 * heel - ang, 1.0);
   }
   float w = (p - D) / (1.0 - D);
-  float e = w * w * (3.0 - 2.0 * w);
-  float f0 = reach * (0.44 - 1.0) + toe * (1.0 - cos(push));
-  float f1 = reach * 0.44;
-  float f = mix(f0, f1, e);
+  float f0 = S * (lead - D) + toe * (1.0 - cos(push));
   float y = toe * sin(push) * (1.0 - w) * (1.0 - w) + lift * sin(3.14159265 * pow(w, 0.7));
-  float pitch = mix(-push, 0.3, smoothstep(0.0, 0.75, w));
-  return vec4(f, y, pitch, 0.0);
+  return vec4(mix(f0, S * lead, w * w * (3.0 - 2.0 * w)), y, mix(-push, 0.3, smoothstep(0.0, 0.75, w)), 0.0);
 }
 
 // Arm pose for a code: x shoulder flexion, y elbow flexion, z abduction (outwards positive), w wrist.
@@ -151,7 +161,7 @@ vec4 pedFootPath(float p, float S, float D, float lift, float toe, float push) {
 // swl: the swing a moment earlier (the forearm lags the upper arm), eb: this person's resting elbow bend.
 vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float bulk, float eb) {
   float abd0 = 0.028 + 0.075 * bulk;
-  vec4 swing = vec4(amp * sw + 0.01, eb + amp * (0.3 + 1.25 * max(0.0, swl) * max(0.0, swl) + 0.25 * swl) + run * 1.25, abd0 + 0.05 * amp * max(0.0, -sw), 0.1 - 0.35 * amp * (sw - swl));
+  vec4 swing = vec4(amp * (sw - 0.4 * (1.0 - run)) + 0.01, eb + amp * (0.3 + 1.25 * max(0.0, swl) * max(0.0, swl) + 0.25 * swl) + run * 1.25, abd0 + 0.05 * amp * max(0.0, -sw), 0.1 - 0.35 * amp * (sw - swl));
   if (code == 1) return vec4(0.15, 2.1, 0.05, 0.25);             // phone in front of the chest
   if (code == 2) return vec4(1.39, 2.62, 0.19, -0.15);           // phone at the ear (solved for the ear of the close head)
   if (code == 3) return vec4(0.55, 1.05, -0.06, 0.0);            // umbrella
@@ -165,7 +175,11 @@ vec4 pedArm(int code, float sw, float swl, float amp, float run, float t, float 
   if (code == 11) return vec4(0.5 + 0.22 * sin(t * 2.4), 0.45, -0.22, 0.0); // sweeping
   if (code == 12) return vec4(0.1, 2.0, 0.1, 0.0);               // a cup
   if (code == 13) return vec4(0.03, 0.14, abd0, 0.05);           // hanging, at rest
-  if (code == 14) return vec4(0.6 + 0.08 * sin(t * 3.0), 1.1, 0.1, 0.0); // gesturing
+  if (code == 14) { // gesturing: the hand beats with the words for a few seconds, then rests lower
+    float g = smoothstep(-0.2, 0.5, sin(t * 0.53));
+    float b = 0.5 * sin(t * 4.1) + 0.5 * sin(t * 2.7 + 1.0);
+    return vec4(mix(0.3, 0.62 + 0.1 * b, g), mix(0.75, 1.15 + 0.22 * b, g), 0.1 + 0.06 * g * sin(t * 1.3), 0.12 * g * b);
+  }
   return swing;
 }
 
@@ -281,40 +295,110 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   float walk = smoothstep(0.04, 0.5, spd) * (1.0 - sitW) * (1.0 - ride);
   float run = smoothstep(2.3, 3.0, spd);
   float ph = iB.x;
-  // how this person walks (look.js strideK keeps the simulation's gait phase in step with the stride)
-  float gStride = 0.92 + 0.16 * fract(seed * 17.31);
+  // how this person walks (gait.js: the stride, the stance and the roll of the foot are its functions; look.js strideOf keeps the simulation's
+  // gait phase in step with the stride; uPedStep: short steps on ice)
+  float gStride = (0.92 + 0.16 * fract(seed * 17.31)) * (1.0 - 0.16 * old) * (1.0 - 0.06 * child) * uPedStep;
   float gArm = 0.7 + 0.6 * fract(seed * 7.13);
   float gPost = (fract(seed * 3.71) - 0.5) * 0.07;
-  float S = H * mix(0.48 + 0.25 * min(spd, 2.2), 0.55 + 0.25 * spd, run) * gStride;
-  float D = mix(0.61, 0.4, run);
+  float S = gaitStride(H, spd, gStride, run);
+  float D = gaitDuty(spd, run);
+  float lead = gaitLead(D, run);
+  float fk = kH * (1.0 - 0.08 * child) * (1.0 - 0.06 * fem);
+  float idle = (1.0 - walk) * (1.0 - sitW) * (1.0 - ride);
+  // standing: the weight rests on one leg for a good while, then goes over to the other
+  float shift = gaitShift(t, seed);
+  float toeOut = 0.05 + 0.12 * fract(seed * 2.37) + 0.16 * idle * fract(seed * 6.3);
+  float track = kH * mix((0.078 + 0.05 * fract(seed * 29.1)) * mix(1.0, 0.8, fem), mix(0.05, 0.036, fem) * (1.0 - 0.5 * run) + 0.03 * smoothstep(0.1, 0.5, old + max(build - 1.1, 0.0)), walk);
+  // the feet: x before the body, y the ankle above its standing height, z the pitch (toe up positive), w 1 while it carries weight;
+  // gl, gr: to the right of the body, and the turn of the foot
+  vec4 fl;
+  vec4 fr;
+  vec2 gl = vec2(-track, toeOut);
+  vec2 gr = vec2(track, -toeOut);
+  float standL = (0.02 + 0.012 * shift) * kH;
+  float standR = -(0.015 + 0.012 * shift) * kH;
+#ifdef PED_FEET
+  vec4 iH = texelFetch(uPedFeet, ivec2(gl_InstanceID & ${FEET_W - 1}, gl_InstanceID / ${FEET_W}), 0);
+  if (iH.x > 0.5 && sitW < 0.001 && ride < 0.5 && low <= 0.0) {
+    // the feet stand where the simulation put them down (gait.js Steps)
+    gaitFeet(iH.x, iH.y, fl, gl);
+    gaitFeet(iH.z, iH.w, fr, gr);
+  } else if (walk <= 0.0) {
+    // (who sits, rides or stands without a plan: the feet at rest, and none of the roll of a step to work out)
+    fl = vec4(standL, 0.0, 0.0, 1.0);
+    fr = vec4(standR, 0.0, 0.0, 1.0);
+  } else {
+    float strike = gaitStrike(spd, run) * walk;
+    float push = gaitPush(spd, run) * walk;
+    float lift = gaitLift(spd, run);
+    float kick = gaitKick(spd, run) * walk;
+    float rock0 = gaitRock(-push);
+    float rock1 = gaitRock(strike);
+    float h0 = gaitLow(-push, gaitToes(-push));
+    float h1 = gaitLow(strike, 0.0);
+    float qL = fract(ph);
+    float qR = fract(ph + 0.5);
+    float pL = gaitFootPitch(qL, D, strike, push);
+    float pR = gaitFootPitch(qR, D, strike, push);
+    float rL = fk * gaitFootRock(qL, D, pL, rock0, rock1);
+    float rR = fk * gaitFootRock(qR, D, pR, rock0, rock1);
+    fl = vec4(mix(standL, gaitFootBase(qL, S, D, lead), walk) + rL, fk * (gaitFootH(qL, D, pL, h0, h1, lift, kick) - ${FOOT.ankle}), pL, qL < D ? 1.0 : 0.0);
+    fr = vec4(mix(standR, gaitFootBase(qR, S, D, lead), walk) + rR, fk * (gaitFootH(qR, D, pR, h0, h1, lift, kick) - ${FOOT.ankle}), pR, qR < D ? 1.0 : 0.0);
+    // (a foot rolls along itself, and the toes point outwards)
+    gl.x -= toeOut * rL;
+    gr.x += toeOut * rR;
+  }
+#else
   // (the foot of a slow walker clears the ground by little: lifted as in a march, he crouches on his bent knees)
   float lift = mix(0.012 + 0.03 * spd, 0.26, run) * legS;
-  float push = 0.78 * mix(0.35, 1.0, smoothstep(0.1, 1.2, spd));
-  float toe = 0.13 * kH;
-
-  vec4 fl = pedFootPath(fract(ph), S, D, lift, toe, push);
-  vec4 fr = pedFootPath(fract(ph + 0.5), S, D, lift, toe, push);
-  // standing: the weight moves slowly from foot to foot, one knee a little bent
-  float shift = sin(t * 0.37) * 0.7 + sin(t * 0.13 + 1.7) * 0.3;
-  vec4 sl = vec4(0.02 * kH + 0.02 * shift * kH, 0.0, 0.0, 1.0);
-  vec4 sr = vec4(-0.015 * kH - 0.02 * shift * kH, 0.0, 0.0, 1.0);
-  fl = mix(sl, fl, walk);
-  fr = mix(sr, fr, walk);
+  float push = gaitPush(spd, run);
+  fl = pedFootPath(fract(ph), S, D, lead, lift, 0.15 * kH, push);
+  fr = pedFootPath(fract(ph + 0.5), S, D, lead, lift, 0.15 * kH, push);
+  fl = vec4(mix(standL, fl.x, walk), fl.yz * walk, fl.w);
+  fr = vec4(mix(standR, fr.x, walk), fr.yz * walk, fr.w);
+#endif
   if (scoot > 0.5) {
     // on the deck: one foot before the other; stopped, the left one on the road
     fl = vec4(mix(0.15, 0.04, put) * kH, -${SCOOTER.deckY} * put, 0.0, 1.0);
     fr = vec4(-0.13 * kH, 0.0, 0.0, 1.0);
+    gl = vec2(-track, toeOut);
+    gr = vec2(track, -toeOut);
   }
-  float L2 = (Lt + Ls) * (Lt + Ls) * 0.997;
-  float hipTop = ankle + (Lt + Ls) * mix(0.993, 0.985, walk) - (1.0 - walk) * (0.006 + 0.006 * abs(shift)) * kH;
-  float hipL = ankle + fl.y + sqrt(max(L2 - fl.x * fl.x, 0.0));
-  float hipR = ankle + fr.y + sqrt(max(L2 - fr.x * fr.x, 0.0));
-  float hipY = hipTop;
-  if (fl.w > 0.5) hipY = min(hipY, hipL);
-  if (fr.w > 0.5) hipY = min(hipY, hipR);
-  hipY = max(hipY, hipTop - (0.045 + 0.06 * run) * legS);
-  // running: the body is highest in flight
-  hipY += run * 0.03 * legS * sin(6.2831853 * (ph - D * 0.5) * 2.0 + 1.57);
+  // the pelvis: over the foot that carries; the side of the leg in the air goes forward with it and sinks a little (one who stands on one leg
+  // lets the other hip sink)
+  float wp = 6.2831853 * ph;
+  float sway = -walk * (1.0 - run) * gaitSwayA(spd) * kH * (1.0 + 0.3 * fem) * sin(wp - 0.31) + idle * 0.04 * shift * kH;
+  float pelYaw = -walk * gaitTurnA(spd, run) * cos(wp) + idle * 0.1 * (fract(seed * 13.9) - 0.5);
+  float pelRoll = -walk * (1.0 - run) * gaitListA(spd) * (1.0 + 0.5 * fem) * sin(wp - 0.25) + idle * 0.06 * shift;
+  mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
+  float free = (1.0 - ride) * (low > 0.0 ? 0.0 : 1.0);
+  float hipX = ${SKEL.hipHalf} * wid * hpW * mix(1.0, 1.12, fem);
+  vec3 hipR3 = Rp * vec3(hipX, 0.0, 0.0);
+  // (a foot on the ground stays there: the pelvis turns, lists and sways over it, so the ankle's place is what the leg is bent to, from
+  // wherever the hip joint is now)
+  float latL = gl.x - (sway - hipR3.x);
+  float latR = gr.x - (sway + hipR3.x);
+  float fxL = fl.x;
+  float fxR = fr.x;
+  if (free > 0.5) {
+    fxL -= hipR3.z;
+    fxR += hipR3.z;
+  }
+  // the hips rise over the leg that carries and fall between two steps, and are never further from a foot than the leg is long: with both feet
+  // on the ground, a step apart, the nearly straight leading leg decides how low they are (gait.js gaitDepth)
+  float legMax = (Lt + Ls) * 0.9985;
+  float hipTop = ankle + (Lt + Ls) * mix(0.9965, 0.9976, walk) - idle * 0.004 * abs(shift) * kH - walk * (1.0 - run) * gaitListA(spd) * (1.0 + 0.5 * fem) * hipX;
+#ifdef PED_FEET
+  float strike0 = gaitStrike(spd, run) * walk;
+  float bobA = mix(gaitDepth(hipTop - ankle, legMax, (S * lead - hipX * gaitTurnA(spd, run)) * walk - 0.075 * fk * strike0, hipX - track, 0.05 * fk * strike0) + 0.0015 * kH * walk, 0.085 * kH, run);
+  float hipY = hipTop - gaitBob(ph, bobA, gaitTop(D, run));
+  hipY = min(hipY, ankle + fl.y + hipR3.y + sqrt(max(legMax * legMax - latL * latL - fxL * fxL, 0.0)));
+  hipY = min(hipY, ankle + fr.y - hipR3.y + sqrt(max(legMax * legMax - latR * latR - fxR * fxR, 0.0)));
+  hipY = max(hipY, hipTop - 0.14 * legS);
+#else
+  // (far away the simpler walk: the rise and fall alone; the leg is bent to wherever its foot is)
+  float hipY = hipTop - gaitBob(ph, gaitBobA(spd, run) * kH * walk, gaitTop(D, run));
+#endif
 
   // sitting
   float seat = 0.45 * mix(1.0, 0.85, child) + 0.06 * kH;
@@ -347,14 +431,8 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
     pdL = mix(pdL, vec2(0.1, hipY - ankle), put);
   }
 
-  float idle = (1.0 - walk) * (1.0 - sitW) * (1.0 - ride);
-  float sway = walk * (1.0 - run) * 0.022 * kH * (1.0 + 0.45 * fem) * sin(6.2831853 * ph) + idle * 0.026 * shift * kH;
-  float pelYaw = -walk * (0.07 + 0.04 * run) * cos(6.2831853 * ph) + idle * 0.1 * (fract(seed * 13.9) - 0.5);
-  // (standing on one leg more than on the other, the hip over it stands higher)
-  float pelRoll = walk * (1.0 - run) * 0.035 * (1.0 + 0.6 * fem) * sin(6.2831853 * ph) + idle * 0.05 * shift;
   float lean = -(walk * (0.035 + 0.025 * min(spd, 2.0)) + run * 0.13 + old * 0.22 + iE.w + gPost * (1.0 - sitW)) + sitW * 0.08 - low * 0.3 - 2.0 * sitW * (1.0 - sitW) - slouch * (1.0 - ride); // (rising from a seat: the chest over the feet)
   vec3 pelvisPos = vec3(sway, hipY, pelZ);
-  mat3 Rp = pedRy(pelYaw) * pedRz(pelRoll);
   // (the shoulders turn against the hips, some people's more than others')
   float gTurn = 1.5 + 0.8 * fract(seed * 5.77);
   // (one shoulder a little lower: from a bag, from a desk)
@@ -363,24 +441,13 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
   skirtA = vec3(0.0);
   sc = vec3(1.0);
 
-  // thigh angles of both legs (the skirt follows them). A foot on the ground stays there: the pelvis turns, rolls and sways over it, so the ankle's
-  // place (its track beside the line of walking, narrower than the hips) is what the leg is bent to, from wherever the hip joint is now
+  // thigh angles of both legs (the skirt follows them)
   float thL; float knL; float thR; float knR;
-  float free = (1.0 - ride) * (low > 0.0 ? 0.0 : 1.0);
-  float hipX = ${SKEL.hipHalf} * wid * hpW * mix(1.0, 1.12, fem);
-  vec3 hipR3 = Rp * vec3(hipX, 0.0, 0.0);
-  float track = kH * mix((0.078 + 0.05 * fract(seed * 29.1)) * mix(1.0, 0.8, fem), mix(0.05, 0.036, fem) * (1.0 - 0.5 * run) + 0.025 * smoothstep(0.1, 0.35, old + max(build - 1.1, 0.0)), walk);
-  float latL = -track - (sway - hipR3.x);
-  float latR = track - (sway + hipR3.x);
   float dyL = hipY - ankle - fl.y;
   float dyR = hipY - ankle - fr.y;
-  float fxL = fl.x;
-  float fxR = fr.x;
   if (free > 0.5) {
     dyL = length(vec2(latL, dyL - hipR3.y));
     dyR = length(vec2(latR, dyR + hipR3.y));
-    fxL -= hipR3.z;
-    fxR += hipR3.z;
   }
   pedIK(fxL, dyL, Lt, Ls, thL, knL);
   pedIK(fxR, dyR, Lt, Ls, thR, knR);
@@ -502,12 +569,11 @@ void pedPose(int bone, vec3 p0, out mat3 R, out vec3 T, out vec3 sc, out vec3 sk
       sc = vec3(limb * 0.95, legS, limb * 0.95);
       return;
     }
-    R = (free > 0.5 ? mat3(1.0) : Rp * pedRz(splay)) * pedRy(-side * (0.05 + 0.12 * fract(seed * 2.37) + 0.16 * idle * fract(seed * 6.3))) * pedRx(pitch);
+    R = (free > 0.5 ? mat3(1.0) : Rp * pedRz(splay)) * pedRy(left ? gl.y : gr.y) * pedRx(pitch);
     T = knee + Rsh * vec3(0.0, -Ls, 0.0);
-    sc = vec3(kH * (1.0 - 0.08 * child) * (1.0 - 0.06 * fem));
-    // how far the toes bend: they stay on the ground while the heel rises, and straighten in the air (poseCode)
-    float pedUp = max(0.0, -pitch);
-    skirtA.x = fp.w > 0.5 ? pedUp : pedUp * pedUp / 0.78;
+    sc = vec3(fk);
+    // how far the toes bend: they lie on the ground while the heel rises (poseCode)
+    skirtA.x = gaitToes(pitch);
     return;
   }
   // arms
@@ -633,8 +699,20 @@ vec3 pedOct(float w, out float shade) {
   if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return n / max(length(n), 1e-4);
 }
+// A corner half-way between two of the head's net, on the round of the two (shapes.js roundOf, its twin): not over a fold.
+vec3 pedRound(vec3 a, vec3 na, vec3 b, vec3 nb, out vec3 n) {
+  vec3 m = 0.5 * (a + b);
+  vec3 s = na + nb;
+  n = s / max(length(s), 1e-4);
+  return m + ${(ROUND * 0.5).toFixed(4)} * smoothstep(0.3, 0.8, dot(na, nb)) * (dot(a - m, na) * na + dot(b - m, nb) * nb);
+}
+uniform vec3 uWind;
 `;
-const vertHeader = (lod) => VARYINGS(lod < 2) + (lod < 2 ? NEAR_VERT_HEADER : 'attribute vec3 aMorph;\nattribute vec3 aHeavy;\n') + FIGURE_VERT_HEADER;
+// (PED_FEET: the levels near the camera take the feet the simulation planned, gait.js Steps, and the full roll of the foot)
+const vertHeader = (lod) => (lod < 2 ? '#define PED_FEET\n' : '') + VARYINGS(lod < 2) + (lod < 2 ? NEAR_VERT_HEADER : 'attribute vec3 aMorph;\nattribute vec3 aHeavy;\n') + FIGURE_VERT_HEADER;
+
+/** Beyond this many metres the loose strands of the hair lie in it and are not drawn (well inside the close level of every preset but "low"). */
+export const LOOSE_END = 6;
 
 /**
  * The body of the vertex extension: computes `transformed`, `objectNormal` and `vPedCol`.
@@ -689,6 +767,14 @@ function poseCode(lod, depth = false) {
   bool pedStrand = pedHead && pedRegion == ${REGION.HAIR};
   int pedMarks = int(iG.y + 0.5);
   if (pedStrand && (iG.w < 0.0 || ((pedFlags & ${FEAT.HOOD}) != 0 && int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}))) pedHidden = true; // (long hair stays inside a hood)
+  // hair pressed flat by what is worn on it
+  bool pedHat = (pedFlags & ${FEAT.BEANIE | FEAT.CAP | FEAT.HOOD | FEAT.HEADSCARF | FEAT.TRICORN}) != 0 && (pedFlags & ${FEAT.COURT}) != ${FEAT.COURT};
+  // the loose strands over the hair (near.js HAIR_LAYERS): none under a hat, none in the shadow map, none beyond ${LOOSE_END} m, where they lie in the hair anyway
+  float pedLoose = 0.0;
+  if (pedStrand && aMorph.z > 0.5) {
+    ${depth ? 'pedHidden = true;' : `pedLoose = 1.0 - smoothstep(${(LOOSE_END * 0.55).toFixed(1)}, ${LOOSE_END.toFixed(1)}, distance(cameraPosition, iA.xyz));
+    if (pedHat || pedLoose <= 0.0) pedHidden = true;`}
+  }
   if (pedMask == ${FEAT.GLASSES} && pedRegion == ${REGION.EYE} && (pedMarks & ${MARK.SUN}) == 0) pedHidden = true;` : ''}
   vec3 pedTransformed = iA.xyz;
   vec3 objectNormal = vec3(0.0, 1.0, 0.0);
@@ -696,7 +782,7 @@ function poseCode(lod, depth = false) {
   vPedLu = vec4(0.0);
   vPedTag = vec4(0.0);
   vPedSk = vec4(0.0);
-  ${near ? 'vPedHa = vPedMF = vPedIn = vPedBody = vec4(0.0);' : ''}
+  ${near ? 'vPedHa = vPedMF = vPedIn = vPedBody = vec4(0.0); vPedSoft = vec3(0.0);' : ''}
   // (a corner that is not drawn costs nothing more)
   if (!pedHidden) {
   vec3 pedNor = normal;
@@ -705,15 +791,29 @@ function poseCode(lod, depth = false) {
   float pedShade = 1.0;
   ${near ? `int pedCut = int(mod(iG.x, 16.0) + 0.5);
   vec2 pedLn = vec2(0.0);
+  vec3 pedSoftL = vec3(0.0);
   if (pedHead) {
     int pedCol0 = int(aMorph.x + 0.5);
     int pedRow = int(iG.z + 0.5);
     if (pedStrand) {
-      bool pedHat = (pedFlags & ${FEAT.BEANIE | FEAT.CAP | FEAT.HOOD | FEAT.HEADSCARF | FEAT.TRICORN}) != 0 && (pedFlags & ${FEAT.COURT}) != ${FEAT.COURT};
       vec4 pedTx = texelFetch(uPedShape, ivec2(pedCol0, int(iG.w + 0.5) + (pedHat ? 1 : 0)), 0);
       vec3 pedSz = texelFetch(uPedShape, ivec2(${SIZE_COL}, pedRow), 0).xyz;
       pedP = vec3(0.0, 0.183, -0.008) + (pedTx.xyz - vec3(0.0, 0.183, -0.008)) * pedSz;
       pedNor = pedOct(pedTx.w, pedShade);
+      // the loose strands stand off the hair by the style's measure (shapes.js looseOf), a layer over a layer
+      // (least at the whorl, where they would stand up like needles)
+      if (pedLoose > 0.0) pedP += pedNor * (0.001 * texelFetch(uPedShape, ivec2(${LINE_COL}, int(iG.w + 0.5)), 0).z * aMorph.z * pedLoose * (0.3 + 0.7 * smoothstep(0.05, 0.4, pedExt.w)));
+      // what hangs moves: it lags behind the step, and the wind takes it (more at the ends; the hair on the skull stays)
+      if (pedCol0 >= ${CAP.cols * CAP.rows} && !pedHat) {
+        float pedHg = smoothstep(0.34, 1.0, pedExt.w);
+        pedHg *= pedHg;
+        float pedPh = 6.2831853 * iB.x;
+        vec3 pedWl = vec3(uWind.x * cos(iA.w) - uWind.z * sin(iA.w), 0.0, uWind.x * sin(iA.w) + uWind.z * cos(iA.w));
+        float pedWs = min(length(pedWl), 12.0);
+        float pedGu = 0.6 + 0.4 * sin(uTime * 1.3 + iE.y * 40.0) + 0.25 * sin(uTime * 4.1 + pedExt.z * 23.0 + iE.y * 9.0);
+        pedP += pedHg * (min(iB.y, 2.0) * vec3(0.006 * sin(pedPh + 0.9), 0.003 * sin(2.0 * pedPh + 2.2), 0.009 * sin(2.0 * pedPh + 0.6) + 0.006 * iB.y)
+          + pedWl * (0.0022 * pedGu) + vec3(0.0, 0.0, 0.0012 * pedWs * sin(uTime * 6.3 + pedExt.z * 31.0)));
+      }
       // long hair lies on the coat, however thick
       float pedFl = length(pedP.xz);
       pedP.xz *= 1.0 + 0.036 * iD.w * (1.0 - smoothstep(-0.03, 0.075, pedP.y)) / max(pedFl, 0.05);
@@ -727,13 +827,28 @@ function poseCode(lod, depth = false) {
       vec4 pedTx = texelFetch(uPedShape, ivec2(pedCol0, pedRow), 0);
       pedP = pedTx.xyz;
       pedNor = pedOct(pedTx.w, pedShade);
+      // (close by the face has a corner between every two of the net: near.js head)
+      if (aMorph.z > 0.5) {
+        vec4 pedT2 = texelFetch(uPedShape, ivec2(int(aMorph.z - 0.5), pedRow), 0);
+        float pedS2;
+        vec3 pedN2 = pedOct(pedT2.w, pedS2);
+        vec3 pedNm;
+        pedP = pedRound(pedP, pedNor, pedT2.xyz, pedN2, pedNm);
+        pedNor = pedNm;
+        pedShade = 0.5 * (pedShade + pedS2);
+      }
+      // (the round of the whole head at this corner, for the light in the skin: on the face, not on the neck or behind the ears)
+      pedSoftL = normalize((pedP - vec3(0.0, 0.2, 0.0)) / vec3(0.0061, 0.0132, 0.01)) * (smoothstep(0.045, 0.075, pedP.y) * (1.0 - smoothstep(-0.035, 0.0, pedP.z)));
       // the hairline of the style, painted on the skin (paint.js); a shaven head shows its stubble; hanging hair presses the ears flat
       if (iG.w >= 0.0) {
         vec4 pedSt = texelFetch(uPedShape, ivec2(${LINE_COL}, int(iG.w + 0.5)), 0);
         pedLn = vec2(pedSt.x, 1.0);
         // (the forehead and the scalp keep a little below the hair that lies on them)
         vec3 pedO = pedP - vec3(0.0, 0.183, -0.008);
-        pedP -= pedO * 0.035 * smoothstep(0.05, 0.07, pedO.y) * (1.0 - smoothstep(-0.05, -0.01, pedO.z)) * (1.0 - smoothstep(4.0, 10.0, pedSt.x)); // (a bald one has nothing on it)
+        // (from where the hair begins to lie on it: under a fringe from its lower edge; shapes.js underHair is the twin. A bald one has nothing on it.)
+        float pedLw = pedSt.w > 0.5 ? 0.001 * pedSt.w - 0.006 : 0.05;
+        // (the coarser fringe of the level behind cuts deeper into the round of the forehead: that one keeps further below it)
+        pedP -= pedO * ${lod === 0 ? '0.035' : `(pedSt.w > 0.5 ? ${(0.035 * UNDER_MID).toFixed(4)} : 0.035)`} * smoothstep(pedLw, pedLw + (pedSt.w > 0.5 ? 0.012 : 0.02), pedO.y) * (1.0 - smoothstep(-0.05, -0.01, pedO.z)) * (1.0 - smoothstep(4.0, 10.0, pedSt.x));
         if ((pedSt.y > 0.5 || (pedFlags & ${FEAT.BEANIE}) != 0) && pedP.y > 0.12 && pedP.y < 0.225 && pedP.z > -0.022) pedP.x = clamp(pedP.x, -0.071 + 0.004 * pedSt.y, 0.071 - 0.004 * pedSt.y);
       } else pedLn = vec2(0.0, 0.34);
       // a full beard stands off the jaw
@@ -965,6 +1080,32 @@ function poseCode(lod, depth = false) {
   vec3 pedBody = pedR * pedLocal + pedT;
   vec3 pedN0 = pedN;
   pedN = pedR * pedN;
+  ${near ? `if (pedStrand && !pedHat && int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}) {
+    // Long hair and a tail lie on the back, whichever way the head is turned (the locks before the ears go into the shoulder): in the frame of the
+    // trunk they are kept out of its section (model.js TORSO0 between the chest and the base of the neck, with the clothes on it), the hem a little under.
+    mat3 pedRk; vec3 pedTk2; vec3 pedSk3; vec3 pedKk;
+    pedPose(${BONE.TORSO}, vec3(0.0, 0.4, 0.0), pedRk, pedTk2, pedSk3, pedKk);
+    vec3 pedQ = (transpose(pedRk) * (pedBody - pedTk2)) / pedSk3;
+    // (a turned-up collar stands round the neck up to the nape, near.js collar: the hair falls over it)
+    float pedCl = (pedFlags & ${FEAT.COLLAR}) != 0 ? 1.0 : 0.0;
+    float pedLie = 1.0 - smoothstep(0.4 + 0.075 * pedCl, 0.432 + 0.07 * pedCl, pedQ.y);
+    if (pedLie > 0.0) {
+      float pedKy = clamp((pedQ.y - 0.33) / 0.1, 0.0, 1.0);
+      float pedKc = pedCl * smoothstep(0.375, 0.4, pedQ.y);
+      // (as much room as the clothes take, model.js; over the collar less: hair that ends there would stand off like a brush)
+      float pedGrow = mix(0.012, 0.005, pedKc) + 0.03 * iD.w + 0.012 * pedQuilt + 0.018 * pedHv + mix(0.0035, 0.0015, pedKc) * aMorph.z - 0.006 * smoothstep(1.0, 1.04, pedExt.w);
+      float pedCy = clamp((pedQ.y - 0.4) / 0.08, 0.0, 1.0);
+      float pedUx = clamp(pedQ.x / (max(mix(0.176, 0.085, pedKy * pedKy), pedKc * mix(0.112, 0.082, pedCy)) + pedGrow), -0.98, 0.98);
+      float pedSurf = (max(mix(0.107, 0.063, pedKy), pedKc * mix(0.098, 0.08, pedCy)) + pedGrow) * sqrt(1.0 - pedUx * pedUx);
+      float pedCz = mix(0.0, 0.014, pedKy) + 0.006 * pedKc * pedCy;
+      float pedZb = pedQ.z - pedCz;
+      float pedTo = mix(pedZb, max(pedZb, pedSurf), smoothstep(-0.035, 0.015, pedZb));
+      float pedMv = clamp(abs(pedTo - pedZb) / 0.015, 0.0, 1.0) * pedLie;
+      pedQ.z = pedCz + mix(pedZb, pedTo, pedLie);
+      pedBody = pedRk * (pedQ * pedSk3) + pedTk2;
+      pedN = normalize(mix(pedN, pedRk * normalize(vec3(0.7 * pedUx, 0.12, 1.0)), pedMv));
+    }
+  }` : ''}
   ${near ? `if (pedMask == 0 && pedExt.x != 0.0 && pedBone >= ${BONE.THIGH_L} && pedBone != ${BONE.SKIRT}) {
     // cloth over a joint follows both bones: where this corner would be on the other one (their frames differ by the length of a bone)
     bool pedUp0 = pedExt.x > 0.0;
@@ -998,6 +1139,8 @@ function poseCode(lod, depth = false) {
   mat3 pedYaw = pedRy(iA.w);
   pedTransformed = iA.xyz + pedYaw * (pedBody * pedFade);
   objectNormal = pedYaw * pedN;
+  ${near ? `// the face takes the light of the sun partly as the round of the whole head does (paint.js, the light in the skin): its length is how much
+  if (pedSoftL != vec3(0.0)) vPedSoft = normalMatrix * (pedYaw * (pedR * pedSoftL));` : ''}
   // colour
   vec3 pedSkin = pedUnpack(iF0.x);
   pedSkin = mix(vec3(dot(pedSkin, vec3(0.3, 0.55, 0.15))), pedSkin, 0.74) * vec3(1.0, 0.972, 0.985);
@@ -1041,7 +1184,7 @@ function poseCode(lod, depth = false) {
   vPedLu.w = pedMask == ${FEAT.COLLAR} ? 0.0 : pedExt.w;
   if (pedHead && !pedStrand) { vPedCu.w = pedLn.x; vPedLu.w = pedLn.y; }
   vPedSk.w = float(pedCut);
-  vPedHa = vec4(pedHair, pedStrand ? float(int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}) : floor(mod(iG.x, 256.0) / 16.0));
+  vPedHa = vec4(pedHair, pedStrand ? float(int(aMorph.x + 0.5) >= ${CAP.cols * CAP.rows}) + 2.0 * aMorph.z : floor(mod(iG.x, 256.0) / 16.0));
   // (the head has no pattern: dark glasses there; the trunk no hair: the colour of the bag, for its straps)
   if (pedHead && !pedStrand) vPedHa.w = (pedMarks & ${MARK.SUN}) != 0 ? 1.0 : 0.0;
   if (pedBone == ${BONE.TORSO}) vPedHa.rgb = pedBag * 0.55;
@@ -1050,7 +1193,16 @@ function poseCode(lod, depth = false) {
   vPedIn = vec4(pedUnpack(iF0.w), floor(iG.x / 256.0) / 15.0 + ((pedMarks & ${MARK.LIPS}) != 0 ? 2.0 : 0.0));
   // a blink every four to seven seconds
   float pedBk = fract(uTime * (0.14 + 0.1 * fract(iE.y * 3.3)) + iE.y * 19.0) / 0.018;
-  vPedBody = vec4(iC.z, iE.x, iC.w, clamp(abs(pedBk - 1.0), 0.0, 1.0));` : ''}
+  // the eyes go before the head when it turns, and now and then to something else for a moment (millimetres on the eye, to the figure's right)
+  float pedGt = floor(uTime * (0.36 + 0.2 * fract(iE.y * 5.7)) + iE.y * 37.0);
+  float pedGz = clamp(-3.6 * iB.w, -3.3, 3.3) + 1.7 * (fract(sin(pedGt * 12.9898 + iE.y * 78.233) * 43758.5453) - 0.5) * step(0.45, fract(pedGt * 0.618 + iE.y * 3.1));
+  // who speaks (a hand that beats time, a phone at the ear) moves the mouth: words and pauses
+  float pedRc = mod(iD.z, 16.0);
+  float pedLc = floor(iD.z / 16.0);
+  float pedTk = (abs(pedRc - ${ARM.GESTURE}.0) < 0.5 || abs(pedLc - ${ARM.GESTURE}.0) < 0.5 || abs(pedRc - ${ARM.EAR}.0) < 0.5) ? 1.0 : 0.0;
+  pedTk *= smoothstep(-0.15, 0.25, sin(uTime * 0.83 + iE.y * 50.0) + 0.6 * sin(uTime * 2.1 + iE.y * 21.0)) * (0.25 + 0.75 * abs(sin(uTime * 7.9 + iE.y * 40.0) * sin(uTime * 3.3 + iE.y * 17.0)));
+  // (packed: the lids 0..1, twice the glance in twelfths of a millimetre from -4, 256 times the mouth in fifteenths)
+  vPedBody = vec4(iC.z, iE.x, iC.w, 0.98 * clamp(abs(pedBk - 1.0), 0.0, 1.0) + 2.0 * floor((clamp(pedGz, -4.0, 4.0) + 4.0) * 12.0 + 0.5) + 256.0 * floor(pedTk * 15.0 + 0.5));` : ''}
   }
 `;
 }
@@ -1166,7 +1318,7 @@ const FIGURE_FRAG_DETAIL = /* glsl */ `
         // (no atan at the very crown, where it is undefined: a NaN would black out the frame through bloom)
         vec2 bq = vec2(q.x, q.z + 0.008);
         float br = length(bq);
-        rib = br > 1e-4 ? sin(atan(bq.x, bq.y) * 72.0) * smoothstep(0.004, 0.02, br) : 0.0;
+        rib = br > 1e-4 ? sin(atan(bq.x, bq.y) * 72.0) * smoothstep(0.004, 0.02, br) * (1.0 - smoothstep(0.2, 0.45, px / (0.087 * max(br, 0.01)))) : 0.0;
       }
       else if (pb == ${BONE.HEAD}) rib = sin(q.y * 430.0);
       else rib = sin(q.x * 430.0);
@@ -1271,6 +1423,9 @@ const FIGURE_FRAG_SKIN = /* glsl */ `
   {
     // (a street is open above and closed below: the undersides of a face, an arm and a jacket are what gives them their form in the shade)
     float up = (vec4(geometryNormal, 0.0) * viewMatrix).y;
+    // (under the nose and the lip a face is lit by the cheeks and the chest beside them: half as the round of the head, paint.js)
+    float pedSl = dot(vPedSoft, vPedSoft);
+    if (pedKind == 1 && pedSl > 1e-4) up = mix(up, (vec4(vPedSoft * inversesqrt(pedSl), 0.0) * viewMatrix).y, 0.5 * min(sqrt(pedSl), 1.0));
     reflectedLight.indirectDiffuse *= pedOcc * mix(0.7, 1.12, 0.5 + 0.5 * up);
     if (pedKind == 1) {
       // blood shines in the shade of the skin
@@ -1387,10 +1542,22 @@ function figureGeometry(fig, capacity) {
   const data = new Float32Array(capacity * STRIDE);
   const buf = new InstancedInterleavedBuffer(data, STRIDE, 1);
   buf.setUsage(DynamicDrawUsage);
+  // (the last four numbers of a record, the feet, go to the near levels as a texture: FigureLod.commit)
   const names = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF0', 'iF1', 'iF2', 'iF3', 'iG'];
   names.forEach((n, k) => g.setAttribute(n, new InterleavedBufferAttribute(buf, 4, k * 4)));
   g.instanceCount = 0;
   return { geometry: g, buffer: buf, data };
+}
+
+/** The planned feet of the figures of a near level: a texel a figure, `FEET_W` to a row. */
+function feetTexture(capacity) {
+  const rows = Math.max(1, Math.ceil(capacity / FEET_W));
+  const data = new Float32Array(FEET_W * rows * 4);
+  const tex = new DataTexture(data, FEET_W, rows, RGBAFormat, FloatType);
+  tex.minFilter = tex.magFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return { tex, data };
 }
 
 /** One level of detail: its mesh and the array the simulation fills. */
@@ -1409,6 +1576,9 @@ class FigureLod {
     /** Float32Array of `capacity * STRIDE`: write figures here, then set `count`. */
     this.data = data;
     this.count = 0;
+    /** The near levels: where the feet stand (gait.js), read by the vertex shader a texel a figure. */
+    this.feet = lod < 2 ? feetTexture(capacity) : null;
+    if (this.feet) uniforms = { ...uniforms, uPedFeet: (this.feetU = { value: this.feet.tex }) };
     const mat = new MeshLambertMaterial({ color: 0xffffff });
     mat.userData.lampBody = true; // the street lamps light what stands upright (lamps/light.js)
     extendMaterial(mat, figureExtension(lod, uniforms));
@@ -1445,6 +1615,11 @@ class FigureLod {
     this.data = data;
     this.mesh.geometry = geometry;
     old.dispose();
+    if (this.feet) {
+      this.feet.tex.dispose();
+      this.feet = feetTexture(cap);
+      this.feetU.value = this.feet.tex;
+    }
   }
 
   commit() {
@@ -1455,6 +1630,18 @@ class FigureLod {
       this.buffer.clearUpdateRanges();
       this.buffer.addUpdateRange(0, n * STRIDE);
       this.buffer.needsUpdate = true;
+      if (this.feet) {
+        const f = this.feet.data;
+        const d = this.data;
+        for (let k = 0, p = FEET; k < n; k++, p += STRIDE) {
+          const q = k * 4;
+          f[q] = d[p];
+          f[q + 1] = d[p + 1];
+          f[q + 2] = d[p + 2];
+          f[q + 3] = d[p + 3];
+        }
+        this.feet.tex.needsUpdate = true;
+      }
     }
   }
 
@@ -1463,6 +1650,7 @@ class FigureLod {
     this.geometry.dispose();
     this.material.dispose();
     this.depth.dispose();
+    if (this.feet) this.feet.tex.dispose();
   }
 }
 
@@ -1644,7 +1832,7 @@ export class PeopleRenderer {
   constructor(scene, uniforms, capacity = 256) {
     const flat = new DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1);
     flat.needsUpdate = true;
-    const u = { uTime: uniforms.uTime, uPedShape: { value: flat }, uPedCloth: { value: flat }, uSkyHorizon: uniforms.uSkyHorizon || { value: [0.6, 0.65, 0.7] }, uNight: uniforms.uNight || { value: 0 } };
+    const u = { uTime: uniforms.uTime, uPedStep: (this.step = { value: 1 }), uPedShape: { value: flat }, uPedCloth: { value: flat }, uSkyHorizon: uniforms.uSkyHorizon || { value: [0.6, 0.65, 0.7] }, uNight: uniforms.uNight || { value: 0 }, uWind: uniforms.uWind || { value: new Vector3() } };
     this.uniforms = u;
     /** @type {FigureLod[]} */
     this.lods = [0, 1, 2, 3].map((l) => new FigureLod(l, l === 0 ? 64 : capacity, u, scene));

@@ -52,8 +52,8 @@ describe('the hands of the near figure', () => {
   });
 
   it('cost a few dozen triangles, and nothing on the levels behind', () => {
-    // (before the joints: 10 041 and 2 117)
-    expect(near.triangles).toBeLessThan(10150);
+    // (before the joints: 10 041 and 2 117; the faces and the hair added 840 to the near one since: tests/people.faces.test.js)
+    expect(near.triangles).toBeLessThan(10150 + 850);
     expect(mid.triangles).toBe(2117);
   });
 });

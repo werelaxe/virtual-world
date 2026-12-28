@@ -5,7 +5,9 @@
  *
  *   RenderPass (optionally multisampled)
  *   -> sanitize: NaN and infinities out, values capped at 16 (exposed), so no pixel can flood the bloom
- *   -> N8AO ambient occlusion (optional, `post.ao`) -> sanitize again (what the AO pass made or let through)
+ *   -> N8AO ambient occlusion (optional, `post.ao`: one pass at half the frame size, `post.aoSamples` depth samples
+ *      and half as many for the denoise; on «высокое» and «ультра»; faded out and skipped where the sky gives the
+ *      street no light, so a dark evening pays nothing) -> sanitize again (what the AO pass made or let through)
  *   -> EffectPass [ bloom (its mip chain only), final (bloom added in HDR, exposure, tone mapping, grade,
  *      vignette: post/final.js) ]
  *   -> EffectPass [ SMAA ] (optional, `post.aa`), dithered to hide banding in the sky and in soft shadows
@@ -24,8 +26,9 @@
  * Bloom: the threshold is in exposed units (it follows the exposure), so only what is really bright glows: the
  * sun and its glare, lamps, lit windows at night, the sun's glitter on water, gilding in the sun.
  *
- * Settings («Графика»): `post.enabled`, `post.bloom`, `post.aa`, `post.ao`, `post.grading`,
- * `post.autoExposure`. Read-only for others: `ctx.post` = `{ exposure, composer, enabled }` (or null).
+ * Settings («Графика»): `post.enabled`, `post.bloom`, `post.aa`, `post.ao`, `post.aoSamples`, `post.grading`,
+ * `post.autoExposure`. Read-only for others: `ctx.post` = `{ exposure, composer, enabled, ao }` (or null); `ao` is the
+ * strength of the occlusion pass in this frame, 0..1 (0 = not drawn).
  */
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPreset, EdgeDetectionMode, BlendFunction } from 'postprocessing';
 import { HalfFloatType, Vector2 } from 'three';
@@ -41,6 +44,29 @@ const BLOOM_SMOOTHING = 0.45;
 const MAX_EXPOSED = 16;
 /** Bloom strength at the setting 1. */
 const BLOOM_BASE = 0.42;
+
+/**
+ * Ambient occlusion (N8AO), one pass over the frame at half its size: `aoSamples` depth reads a pixel for the occlusion
+ * and half as many for its denoise. 8 + 4 on «высокое», 12 + 6 on «ультра»; off on «низкое» and «среднее».
+ */
+const AO_OPTIONS = [
+  { value: 8, label: '8 (быстрее)' },
+  { value: 12, label: '12' },
+  { value: 16, label: '16 (ровнее)' },
+];
+/**
+ * Its strength (exponent of the occlusion) and reach [E]: on photographs of the city a window reveal, the soffit of a
+ * cornice and the gap between two columns read 0.45-0.6 of the wall beside them (life.md §9.3).
+ */
+const AO_INTENSITY = 2.4;
+const AO_RADIUS = 1.6;
+/**
+ * The pass works where the sky lights the street: by day, under cloud, at dusk and through a White Night. Under the
+ * lamps of a dark evening the light has a place and a direction and the shade of the sky is not what one sees, so the
+ * pass is switched off whole and costs nothing: ambient light of the sky times exposure under `AO_DARK[0]` (a winter
+ * evening has 0.07-0.09, a White Night 0.19, an overcast noon 0.77).
+ */
+const AO_DARK = [0.1, 0.15];
 
 const AA_OPTIONS = [
   { value: 'none', label: 'Выключено' },
@@ -86,9 +112,19 @@ function defineSettings(settings) {
     label: 'Затенение в углах (AO)',
     category: 'Графика',
     type: 'bool',
-    default: false,
-    presets: { low: false, medium: false, high: false, ultra: true },
-    description: 'Мягкая тень в углах, под карнизами и у основания стен. Дорого.',
+    default: true,
+    presets: { low: false, medium: false, high: true, ultra: true },
+    description: 'Мягкая тень в углах, под карнизами, между колоннами, у основания стен и под ногами. Один проход на весь кадр в половину его размера; ночью при фонарях не работает.',
+  });
+  settings.define({
+    key: 'post.aoSamples',
+    label: 'Затенение в углах: число проб',
+    category: 'Графика',
+    type: 'select',
+    options: AO_OPTIONS,
+    default: 8,
+    presets: { low: 8, medium: 8, high: 8, ultra: 12 },
+    description: 'Сколько раз на каждую точку кадра проверяется, что её заслоняет. Больше — ровнее тень и дороже.',
   });
   settings.define({
     key: 'post.grading',
@@ -117,6 +153,8 @@ const state = {
   /** Sanitize effects of the chain (before the AO, and after it when AO is on). @type {SanitizeEffect[]} */
   sanitizers: [],
   ao: null,
+  /** The sanitize pass behind the AO pass: on and off with it. */
+  aoClean: null,
   /** Structure the composer was built for, to know when to rebuild. */
   built: '',
   /** Smoothed exposure. */
@@ -125,6 +163,8 @@ const state = {
   off: [],
   aoModule: null,
   aoLoading: false,
+  /** True until the first frame of the game is out: the AO module is not fetched before it. */
+  aoHold: false,
   failed: false,
   /** Public view, `ctx.post`. */
   api: null,
@@ -132,7 +172,7 @@ const state = {
 
 function structureKey(settings) {
   const bloom = settings.get('post.bloom') > 0.001 ? 'bloom' : '';
-  return `${settings.get('post.aa')}|${settings.get('post.ao') && state.aoModule ? 'ao' : ''}|${bloom}`;
+  return `${settings.get('post.aa')}|${settings.get('post.ao') && state.aoModule ? 'ao' + settings.get('post.aoSamples') : ''}|${bloom}`;
 }
 
 function disposeChain() {
@@ -148,6 +188,7 @@ function disposeChain() {
   state.final = null;
   state.sanitizers = [];
   state.ao = null;
+  state.aoClean = null;
   state.built = '';
 }
 
@@ -172,24 +213,31 @@ function buildChain(ctx) {
       const ao = new state.aoModule.N8AOPostPass(scene, camera, size.x || 1, size.y || 1);
       const c = ao.configuration;
       // street scale: contact shade in window reveals, under cornices and along the foot of the walls
-      c.aoRadius = 2.0;
+      const samples = Math.min(16, Math.max(8, Number(settings.get('post.aoSamples')) || 8));
+      c.aoRadius = AO_RADIUS;
       c.distanceFalloff = 1.0;
-      c.intensity = 2.0;
-      c.aoSamples = 12;
-      c.denoiseSamples = 6;
+      c.intensity = AO_INTENSITY;
+      c.aoSamples = samples;
+      c.denoiseSamples = samples >> 1;
       c.denoiseRadius = 10;
       c.halfRes = true;
       c.gammaCorrection = false;
       c.screenSpaceRadius = false;
+      // Left alone, the pass draws every transparent thing of the scene once more to keep its shade off them (some
+      // 50 draw calls in a street). Glass, wires and foliage cards take the shade of what is behind them instead.
+      c.transparencyAware = false;
+      ao.autoDetectTransparency = false;
       composer.addPass(ao);
       state.ao = ao;
       // the bloom reads this pass's output directly: clean it again (a NaN made by N8AO, or let through by it)
       const again = new SanitizeEffect();
-      composer.addPass(new EffectPass(camera, again));
+      state.aoClean = new EffectPass(camera, again);
+      composer.addPass(state.aoClean);
       sanitizers.push(again);
     } catch (err) {
       console.warn('[post] ambient occlusion unavailable:', err && err.message);
       state.ao = null;
+      state.aoClean = null;
     }
   }
 
@@ -228,7 +276,7 @@ function buildChain(ctx) {
 
 /** Load the AO module on first use; a failure only disables AO. */
 function ensureAo(ctx) {
-  if (state.aoModule || state.aoLoading || !ctx.settings.get('post.ao')) return;
+  if (state.aoHold || state.aoModule || state.aoLoading || !ctx.settings.get('post.ao')) return;
   state.aoLoading = true;
   const token = ctx.engine && ctx.engine.busy ? ctx.engine.busy.begin('post ao') : 0;
   import('n8ao')
@@ -302,14 +350,25 @@ export default {
     };
     ctx.post = state.api;
 
-    if (settings.get('post.ao')) {
+    // The AO module is 0.23 MB of code. A screenshot waits for it; the game asks for it after its first frame, so
+    // that it is no part of the first load, and the chain is rebuilt when it arrives (update() sees the new key).
+    state.aoHold = !(ctx.engine && ctx.engine.shot);
+    if (settings.get('post.ao') && !state.aoHold) {
       try {
         state.aoModule = await import('n8ao');
       } catch (err) {
         console.warn('[post] n8ao failed to load:', err && err.message);
       }
     }
-    for (const key of ['post.enabled', 'post.aa', 'post.ao', 'post.bloom']) {
+    if (state.aoHold) {
+      const go = () => {
+        state.aoHold = false;
+        ensureAo(ctx);
+      };
+      if (ctx.engine.isReady) go();
+      else state.off.push(events.once('engine:ready', go));
+    }
+    for (const key of ['post.enabled', 'post.aa', 'post.ao', 'post.aoSamples', 'post.bloom']) {
       state.off.push(settings.onChange(key, () => apply(ctx)));
     }
     const onResize = () => {
@@ -343,6 +402,18 @@ export default {
     state.api.exposure = state.exposure;
     state.api.enabled = !!state.composer && ctx.engine.renderOverride === render;
     state.api.composer = state.composer;
+
+    if (state.ao) {
+      // off under the lamps of a dark evening (see AO_DARK): no pass, no cost
+      const sky = env.ambientSky;
+      const light = sky ? (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b) * state.exposure : 1;
+      const k = Number.isFinite(light) ? smoothstep(AO_DARK[0], AO_DARK[1], light) : 1;
+      const on = k > 0.02;
+      state.ao.configuration.intensity = AO_INTENSITY * k;
+      state.ao.enabled = on;
+      if (state.aoClean) state.aoClean.enabled = on;
+      state.api.ao = on ? k : 0;
+    } else state.api.ao = 0;
 
     const final = state.final;
     if (!final) return;

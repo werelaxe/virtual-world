@@ -25,10 +25,23 @@ const police = [
   { street: /^площадь Восстания$/, by: null, or: /^улица Восстания$/ },
 ];
 
+/**
+ * The embankments of the canals and small rivers of the centre: both kerbs lined with parked cars nose to tail, whatever
+ * the tier of the street (street.md 2.2, "Canal embankments"; photograph of the Griboedov canal in October in the review
+ * of wave p1). Not the embankments of the Neva (through roads) and not the Obvodny canal (a trunk road). Where the map
+ * gives a kerb no row the shared code adds one half on the pavement, but never on the footway by the railing of the
+ * water (src/sim/traffic/parked.js).
+ */
+const LINED = /^набережная (канала Грибоедова|реки Мойки|реки Фонтанки|Крюкова канала|реки Пряжки|Лебяжьей канавки|Зимней канавки)$/;
+/** The share of such a kerb that is taken [E: the upper end of tier C]. */
+const LINED_SHARE = 0.92;
+
 export default {
   terminus,
   coach: (name) => COACH_STREETS.test(name),
   police,
   // no car stands on Nevsky at all (street.md 2.2)
   never: isMain,
+  // a street lined at both kerbs: the share of the kerb taken (0: the tier decides)
+  lined: (name) => (LINED.test(name) ? LINED_SHARE : 0),
 };

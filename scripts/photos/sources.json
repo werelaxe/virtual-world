@@ -66,6 +66,72 @@
    "taken": "2016-05-12",
    "width": 1920,
    "sha256": "5a447597d65e74cf76baf3973eadeb832880ac0911673610d5c9b63bf6e38c8e"
+  },
+  "kazan-north-doors": {
+   "file": "Main_gates_of_Kazan_Cathedral_01_by_shakko.jpg",
+   "title": "File:Main gates of Kazan Cathedral 01 by shakko.jpg",
+   "author": "Shakko",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Main_gates_of_Kazan_Cathedral_01_by_shakko.jpg",
+   "taken": "2010s",
+   "width": 1920,
+   "sha256": "63d27666aa848d2bc1bbb028af1e3b3cd538ad10b285b408ff09c0f7a856343d"
+  },
+  "kazan-moses": {
+   "file": "Kazan_cathedral_relief_-_Moses_and_miracle_of_the_spring_by_I.Martos_1806_by_shakko_02.jpg",
+   "title": "File:Kazan cathedral relief - Moses and miracle of the spring by I.Martos (1806) by shakko 02.jpg",
+   "author": "Shakko",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazan_cathedral_relief_-_Moses_and_miracle_of_the_spring_by_I.Martos_(1806)_by_shakko_02.jpg",
+   "taken": "2013",
+   "width": 1920,
+   "sha256": "d4a8fb846feff2e4768b0f35b1ed4d39be45c113e86e2f504dc3acb0f090b014"
+  },
+  "kazan-magi": {
+   "file": "Kazan_cathedral_-_Adoration_of_the_Magi_-_2.jpg",
+   "title": "File:Kazan cathedral - Adoration of the Magi - 2.jpg",
+   "author": "Shesmax",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazan_cathedral_-_Adoration_of_the_Magi_-_2.jpg",
+   "taken": "2008-01-31",
+   "width": 1920,
+   "sha256": "08821012e257cb3ab81aeaeb426e7c031a8c9ae18b1d7e29ee26422eb9137cc4"
+  },
+  "kazan-shepherds": {
+   "file": "Kazan_cathedral_-_Adoration_of_the_shepherds.jpg",
+   "title": "File:Kazan cathedral - Adoration of the shepherds.jpg",
+   "author": "Shesmax",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazan_cathedral_-_Adoration_of_the_shepherds.jpg",
+   "taken": "2008-01-31",
+   "width": 1920,
+   "sha256": "d926f80c1bd61ea049ead6958b1de9e48eb214161833a00a8adb12296d4be740"
+  },
+  "kazan-flight": {
+   "file": "Kazan_cathedral_-_Flight_into_Egypt_2.jpg",
+   "title": "File:Kazan cathedral - Flight into Egypt 2.jpg",
+   "author": "Shesmax",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazan_cathedral_-_Flight_into_Egypt_2.jpg",
+   "taken": "2008-01-31",
+   "width": 1920,
+   "sha256": "f6e8a7a6442864b2e436335f39f2d8b3b799adcf6fd1f26ad411dd01b276f798"
+  },
+  "singer-lettering": {
+   "file": "Singer_House_lettering.jpg",
+   "title": "File:Надпись на Доме Зингер.jpg",
+   "author": "Irenzya",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:%D0%9D%D0%B0%D0%B4%D0%BF%D0%B8%D1%81%D1%8C_%D0%BD%D0%B0_%D0%94%D0%BE%D0%BC%D0%B5_%D0%97%D0%B8%D0%BD%D0%B3%D0%B5%D1%80.jpg",
+   "taken": "2011-09-16",
+   "width": 1920,
+   "sha256": "e3638174f8777285da58bdb82bef242c2694ce011ab34e3f27a86377ad6242af"
   }
  },
  "cities": {
@@ -437,6 +503,257 @@
       "light": {
        "strength": 0.5
       }
+     }
+    }
+   },
+   "kazan": {
+    "panels": {
+     "north-portal": {
+      "source": "kazan-north-doors",
+      "shows": "The north doors behind the portico: the bronze copy of Ghiberti's Gates of Paradise (cast by V. Ekimov, 1805-1806) in its carved stone portal with the cornice",
+      "of": [
+       1920,
+       2560
+      ],
+      "corners": [
+       [
+        610,
+        852
+       ],
+       [
+        1298,
+        852
+       ],
+       [
+        1298,
+        2300
+       ],
+       [
+        610,
+        2300
+       ]
+      ],
+      "metres": [
+       3.39,
+       7.14
+      ],
+      "shape": "rect",
+      "surface": "metal",
+      "glint": 0,
+      "px": 832,
+      "light": {
+       "strength": 0.3
+      }
+     },
+     "moses": {
+      "source": "kazan-moses",
+      "shows": "The relief of the attic of the east passage: Moses brings water out of the rock (I. Martos, 1806), Pudost stone",
+      "of": [
+       1920,
+       1071
+      ],
+      "corners": [
+       [
+        497,
+        262
+       ],
+       [
+        1658,
+        262
+       ],
+       [
+        1658,
+        410
+       ],
+       [
+        497,
+        410
+       ]
+      ],
+      "metres": [
+       11.7,
+       1.5
+      ],
+      "shape": "rect",
+      "surface": "relief",
+      "px": 1024,
+      "light": {
+       "strength": 0.4,
+       "white": 0.62,
+       "heal": [
+        [
+         0.726,
+         1.0,
+         1.0,
+         0.784,
+         0.05
+        ],
+        [
+         1.0,
+         0.358,
+         0.679,
+         0.0,
+         0.05
+        ]
+       ]
+      }
+     },
+     "magi": {
+      "source": "kazan-magi",
+      "shows": "The Adoration of the Magi (F. Gordeev), a square relief of the north front, Pudost stone; photographed at night under the yellow floodlight, so its colour is that of the stone and only its light and dark are the photograph's",
+      "of": [
+       1920,
+       1440
+      ],
+      "corners": [
+       [
+        375,
+        135
+       ],
+       [
+        1644,
+        135
+       ],
+       [
+        1680,
+        1296
+       ],
+       [
+        285,
+        1296
+       ]
+      ],
+      "metres": [
+       2.4,
+       2.4
+      ],
+      "shape": "rect",
+      "surface": "relief",
+      "px": 448,
+      "light": {
+       "strength": 0.6,
+       "limit": 1.5,
+       "tone": "#A8A091",
+       "white": 0.62
+      }
+     },
+     "shepherds": {
+      "source": "kazan-shepherds",
+      "shows": "The Adoration of the Shepherds (F. Gordeev), a square relief of the north front, Pudost stone; photographed at night under the yellow floodlight, as the Magi",
+      "of": [
+       1920,
+       1440
+      ],
+      "corners": [
+       [
+        321,
+        135
+       ],
+       [
+        1539,
+        135
+       ],
+       [
+        1539,
+        1155
+       ],
+       [
+        321,
+        1155
+       ]
+      ],
+      "metres": [
+       2.4,
+       2.4
+      ],
+      "shape": "rect",
+      "surface": "relief",
+      "px": 448,
+      "light": {
+       "strength": 0.6,
+       "limit": 1.5,
+       "tone": "#A8A091",
+       "white": 0.62
+      }
+     },
+     "flight": {
+      "source": "kazan-flight",
+      "shows": "The Flight into Egypt (F. Gordeev), a square relief of the north front, Pudost stone; photographed at night under the floodlight, as the Magi",
+      "of": [
+       1920,
+       1440
+      ],
+      "corners": [
+       [
+        291,
+        240
+       ],
+       [
+        1404,
+        240
+       ],
+       [
+        1404,
+        1284
+       ],
+       [
+        291,
+        1284
+       ]
+      ],
+      "metres": [
+       2.4,
+       2.4
+      ],
+      "shape": "rect",
+      "surface": "relief",
+      "px": 448,
+      "light": {
+       "strength": 0.6,
+       "limit": 1.5,
+       "tone": "#A8A091",
+       "white": 0.62
+      }
+     }
+    }
+   },
+   "singer": {
+    "panels": {
+     "band-1": {
+      "source": "singer-lettering",
+      "shows": "The gold mosaic band «КОМПАНІЯ ЗИНГЕРЪ» with red letters on the bowed parapet of the corner balcony, its left third (the band is bowed: it is straightened in three pieces; the same pieces serve the two straight parapets of the risalits)",
+      "of": [1920, 1440],
+      "corners": [[341, 672], [767, 646], [767, 781], [341, 797]],
+      "metres": [1.733, 0.56],
+      "shape": "rect",
+      "surface": "mosaic",
+      "glint": 0.45,
+      "px": 448,
+      "light": {"strength": 0.3, "heal": [[0.0, 0.86, 1.0, 0.183, 0.085]]}
+     },
+     "band-2": {
+      "source": "singer-lettering",
+      "shows": "The same band, its middle third",
+      "of": [1920, 1440],
+      "corners": [[767, 646], [1233, 646], [1233, 781], [767, 781]],
+      "metres": [1.733, 0.56],
+      "shape": "rect",
+      "surface": "mosaic",
+      "glint": 0.45,
+      "px": 448,
+      "light": {"strength": 0.3, "heal": [[0.0, 0.205, 0.4, 0.03, 0.085], [0.72, 0.02, 1.0, 0.095, 0.08], [0.0, 0.2, 0.07, 0.17, 0.12], [0.2, 0.12, 0.27, 0.09, 0.12], [0.66, 0.05, 0.71, 0.05, 0.1]]}
+     },
+     "band-3": {
+      "source": "singer-lettering",
+      "shows": "The same band, its right third",
+      "of": [1920, 1440],
+      "corners": [[1233, 646], [1660, 675], [1660, 803], [1233, 781]],
+      "metres": [1.733, 0.56],
+      "shape": "rect",
+      "surface": "mosaic",
+      "glint": 0.45,
+      "px": 448,
+      "light": {"strength": 0.3, "heal": [[0.0, 0.085, 0.72, 0.36, 0.06], [0.68, 0.385, 1.0, 0.535, 0.08], [0.0, 0.09, 0.44, 0.035, 0.07], [0.09, 0.17, 0.18, 0.15, 0.12]]}
      }
     }
    }

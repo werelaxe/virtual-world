@@ -4,13 +4,19 @@
  * dark granite, between them forged panels of large scrolls with flowers; on the axis of the church a gate between
  * two square pylons.
  *
- * The line is the mapped fence of the garden (OSM, `k: 'fence'` in the baked tiles), which the church's `meta.clear`
- * removes point by point. Sizes are estimates [E] from photographs of 1977-1994 (PastVu 1561469, 2466617, 2143046:
+ * Two landmarks of their own, not a part of the church (`../mikhailovsky-garden-railing.js`: the run south of the gate;
+ * `../mikhailovsky-garden-railing-north.js`: the gate and the run north of it), each with the levels of a railing: its
+ * own sphere decides what is shown, so the scrolls stay fine while the walker stands before them, whichever way the
+ * church lies, and beyond `farTo` nothing of it is drawn (no draw call for a railing 400 m away).
+ *
+ * The line is the mapped fence of the garden (OSM, `k: 'fence'` in the baked tiles), which the `meta.clear` of the two
+ * halves removes point by point. Sizes are estimates [E] from photographs of 1977-1994 (PastVu 1561469, 2466617, 2143046:
  * looked at, not shipped): plinth 0.9 m, posts 0.8 m across and 3.6 m to the top of their caps, a span of about 4 m,
  * panels about 2 m high. The colour of the brick is read from the 1990 photograph [E]. The scrolls are drawn by code
  * and only resemble the real pattern: big spirals with a flower in each, not the true drawing of every panel.
  *
- * Near: every scroll as a flat ribbon. Mid: posts, plinth and the big scrolls in a few pieces. Far: nothing.
+ * Near: every scroll as a flat ribbon. Mid: posts, plinth and the big scrolls in a few pieces. Far: plinth and posts as
+ * plain prisms.
  */
 
 const DEG = Math.PI / 180;
@@ -25,7 +31,7 @@ const LINE = [
 const GATE = 10; // index of the point of the mapped gate
 const TH = Math.PI - FACING * DEG, COS = Math.cos(TH), SIN = Math.sin(TH);
 
-/** The line in the model's own metres `[x, z]`. */
+/** The line in the metres `[x, z]` of the church's frame (its anchor and facing). */
 export const FENCE = LINE.map(([x, y]) => {
   const dX = C0[0] + x - AT[0], dZ = -(C0[1] + y - AT[1]);
   return [dX * COS - dZ * SIN, dX * SIN + dZ * COS];
@@ -33,12 +39,6 @@ export const FENCE = LINE.map(([x, y]) => {
 
 const SPAN = 4.0, PLINTH = 0.9, GATE_W = 3.4;
 
-/** Clear zones for the church's meta: the mapped fence goes where this model draws it, and the mapped gate. */
-export function fenceClear() {
-  const out = FENCE.map(([x, z]) => ({ x, z, r: 1.0, barriers: ['fence'] }));
-  out.push({ x: FENCE[GATE][0], z: FENCE[GATE][1], r: 3, props: ['gate'], barriers: false });
-  return out;
-}
 
 /** The two runs of the fence (before and after the gate) as posts at equal steps: `[[x, z], ...]` each. */
 function runs() {
@@ -60,6 +60,63 @@ function runs() {
   const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l, h = GATE_W / 2 + 0.55;
   const g0 = [g[0] - ux * h, g[1] - uz * h], g1 = [g[0] + ux * h, g[1] + uz * h];
   return { south: cut(FENCE.slice(0, GATE).concat([g0])), north: cut([g1].concat(FENCE.slice(GATE + 1))), g0, g1, ux, uz };
+}
+
+/**
+ * One half as a model of its own: its posts and the mapped points it stands on in its own metres (the frame of the
+ * church moved to the middle of the half), its anchor in planar metres, its radius.
+ * @param {boolean} north the gate and the run north of it; else the run south of the gate
+ */
+function half(north) {
+  const R = runs();
+  const posts = north ? R.north : R.south;
+  const mapped = north ? FENCE.slice(GATE) : FENCE.slice(0, GATE);
+  const ends = north ? posts.concat([R.g0]) : posts;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of ends) {
+    x0 = Math.min(x0, x), x1 = Math.max(x1, x), z0 = Math.min(z0, z), z1 = Math.max(z1, z);
+  }
+  const ox = Math.round((x0 + x1) * 50) / 100, oz = Math.round((z0 + z1) * 50) / 100;
+  const L = ([x, z]) => [x - ox, z - oz];
+  let radius = 0;
+  for (const [x, z] of ends) radius = Math.max(radius, Math.hypot(x - ox, z - oz));
+  return {
+    north,
+    posts: posts.map(L),
+    mapped: mapped.map(L),
+    gate: north ? { g0: L(R.g0), g1: L(R.g1), ux: R.ux, uz: R.uz, at: L(FENCE[GATE]) } : null,
+    // the anchor: the church's frame turned back (see FENCE)
+    at: { e: AT[0] + ox * COS + oz * SIN, n: AT[1] + ox * SIN - oz * COS },
+    radius: Math.ceil(radius + 1.5),
+  };
+}
+
+/**
+ * The meta of a half. `nearTo`, `midTo`, `farTo` [E]: the ribbons of the scrolls are 5 to 7 cm wide, a pixel at 50 m on a
+ * screen of 1080 lines, so the fine level ends some 80 m from the nearest panel; the big scrolls of the mid level are
+ * read to about 250 m; beyond 450 m the railing is under 6 pixels tall and is not drawn.
+ * @param {string} id @param {boolean} north
+ */
+export function metaOf(id, north) {
+  const h = half(north);
+  const clear = h.mapped.map(([x, z]) => ({ x, z, r: 1.0, barriers: ['fence'] }));
+  if (north) clear.push({ x: h.gate.at[0], z: h.gate.at[1], r: 3, props: ['gate'], barriers: false });
+  return {
+    id,
+    name: 'Ограда Михайловского сада',
+    replaces: [],
+    at: h.at,
+    facing: FACING,
+    ground: 'curb',
+    radius: h.radius,
+    height: north ? 5.1 : 3.7,
+    nearTo: 120,
+    midTo: 260,
+    farTo: 450,
+    clear,
+    flood: { color: '#FFE6C4', strength: 0.3, axes: true }, // no floodlight of its own: what the lamps of the garden lend it [E]
+    studio: { detail: [h.posts[4][0], 1.6, h.posts[4][1], 6, 30, 8] },
+  };
 }
 
 /** A flat ribbon along `pts` (`[x, y]` in the plane z = 0), seen from both sides. */
@@ -136,20 +193,26 @@ function panel(g, iron) {
 }
 
 /**
- * The fence. `Q`: the church's materials (granite, trim, iron are used); the brick and the dark granite of the
- * plinth are its own.
+ * A half of the fence. The stone of the caps and the iron are those of the church (`#D2C4AB`, `#2A2826`); the pale
+ * brick and the dark granite of the plinth are its own.
+ * @param {Object} k the kit @param {Object} env @param {boolean} north
  */
-export function fence(g, k, Q) {
-  if (g.far) return;
+export function build(k, env, north) {
+  const g = k.geo(env), H = half(north);
   const K = k.KIND, P = k.PATTERN;
   const brick = k.mat(K.glazed, '#C9AA7C', { pattern: P.brick, param: 38 }); // pale glazed brick [E, PastVu 2466617]
   const granite = k.mat(K.polished, '#6A4E4A', { pattern: P.ashlar, param: 50 }); // dark red granite [E, the same]
-  const stone = Q.trim, iron = Q.iron;
-  const R = runs(), pan = panel(g, iron);
-  const seg = g.seg(12, 5, 5);
+  const stone = k.mat(K.stone, '#D2C4AB'), iron = k.mat(K.flat, '#2A2826'), dark = k.mat(K.flat, '#1E1B19');
+  const pan = g.far ? null : panel(g, iron);
+  const seg = g.seg(12, 5, 4);
   const post = g.part((p) => {
     p.mat(granite);
     p.box({ w: 1.0, h: PLINTH + 0.12, d: 1.0, x: 0, y: 0, z: 0, open: 'b' });
+    if (p.far) {
+      p.mat(brick);
+      p.lathe({ profile: [[0.42, PLINTH + 0.12], [0.42, 2.9], [0, 3.6]], segments: seg });
+      return;
+    }
     p.mat(stone);
     if (p.near) p.lathe({ profile: [[0.5, PLINTH + 0.12], [0.5, PLINTH + 0.26], [0.42, PLINTH + 0.34]], segments: seg });
     p.mat(brick);
@@ -162,27 +225,27 @@ export function fence(g, k, Q) {
       segments: seg,
     });
   });
-  const run = (pts) => {
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i];
-      g.put(post, a[0], 0, a[1], i < pts.length - 1 ? Math.atan2(pts[i + 1][0] - a[0], pts[i + 1][1] - a[1]) / DEG : 0);
-      if (i === pts.length - 1) break;
-      const b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
-      // local +x of the span along a -> b
-      g.push().at((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2).rotY(Math.atan2(-dz, dx) / DEG);
-      g.mat(granite);
-      g.box({ w: l - 0.9, h: PLINTH, d: 0.5, x: 0, y: 0, z: 0, open: 'blr' });
+  const pts = H.posts;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    g.put(post, a[0], 0, a[1], i < pts.length - 1 ? Math.atan2(pts[i + 1][0] - a[0], pts[i + 1][1] - a[1]) / DEG : 0);
+    if (i === pts.length - 1) break;
+    const b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+    // local +x of the span along a -> b
+    g.push().at((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2).rotY(Math.atan2(-dz, dx) / DEG);
+    g.mat(granite);
+    g.box({ w: l - 0.9, h: PLINTH, d: 0.5, x: 0, y: 0, z: 0, open: 'blr' });
+    if (pan) {
       g.push().at(0, PLINTH, 0).scale(l / SPAN, 1, 1);
       g.stamp(pan);
       g.pop();
-      g.pop();
     }
-  };
-  run(R.south);
-  run(R.north);
+    g.pop();
+  }
+  if (!H.gate) return g;
   // the gate: two square pylons with sunk panels and a lantern each, the leaves standing open into the garden
-  const ry = Math.atan2(-R.uz, R.ux) / DEG;
-  for (const [e, s] of [[R.g0, 1], [R.g1, -1]]) {
+  const G = H.gate, ry = Math.atan2(-G.uz, G.ux) / DEG;
+  for (const [e, s] of [[G.g0, 1], [G.g1, -1]]) {
     g.push().at(e[0], 0, e[1]).rotY(ry);
     g.mat(granite);
     g.box({ w: 1.25, h: PLINTH + 0.1, d: 1.25, x: 0, y: 0, z: 0, open: 'b' });
@@ -200,25 +263,26 @@ export function fence(g, k, Q) {
         }
       }
     }
-    g.mat(Q.dark || iron);
-    g.box({ w: 0.36, h: 0.5, d: 0.36, x: 0, y: 4.2, z: 0 });
-    g.mat(stone);
-    g.lathe({ profile: [[0.34, 4.7], [0.2, 4.95], [0, 5.05]], sides: 4, start: 45 });
-    // a leaf of the gate, turned back along the pylon's side into the garden (-z of this frame = away from the church)
-    g.push().at(s * 0.62, PLINTH * 0.2, 0).rotY(s * 90).at(-s * (GATE_W / 4 + 0.1), 0, 0).scale((GATE_W / 2) / SPAN, 1.15, 1);
-    g.stamp(pan);
-    g.pop();
+    if (!g.far) {
+      g.mat(dark);
+      g.box({ w: 0.36, h: 0.5, d: 0.36, x: 0, y: 4.2, z: 0 });
+      g.mat(stone);
+      g.lathe({ profile: [[0.34, 4.7], [0.2, 4.95], [0, 5.05]], sides: 4, start: 45 });
+      // a leaf of the gate, turned back along the pylon's side into the garden (-z of this frame = away from the church)
+      g.push().at(s * 0.62, PLINTH * 0.2, 0).rotY(s * 90).at(-s * (GATE_W / 4 + 0.1), 0, 0).scale((GATE_W / 2) / SPAN, 1.15, 1);
+      g.stamp(pan);
+      g.pop();
+    }
     g.pop();
   }
+  return g;
 }
 
-/** Walls of the fence for the player (both sides), with the gate open. */
-export function fenceCollision(c) {
-  const R = runs();
-  for (const pts of [R.south, R.north]) {
-    for (let i = 0; i < pts.length - 1; i++) {
-      c.wall(pts[i], pts[i + 1], 0, 3.0);
-      c.wall(pts[i + 1], pts[i], 0, 3.0);
-    }
+/** Walls of a half for the player (both sides); the gate between the halves stands open. */
+export function collision(c, north) {
+  const pts = half(north).posts;
+  for (let i = 0; i < pts.length - 1; i++) {
+    c.wall(pts[i], pts[i + 1], 0, 3.0);
+    c.wall(pts[i + 1], pts[i], 0, 3.0);
   }
 }

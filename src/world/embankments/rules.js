@@ -14,7 +14,7 @@ export const RAIL = Object.freeze({
   NONE: 0,
   FON: 1, // Fontanka: paired balusters between granite pedestals
   MOI: 2, // Moika: ring frieze over five square cells
-  GRI: 3, // Griboyedov and Kryukov canals: thin bars with tiny arches
+  GRI: 3, // Griboyedov and Kryukov canals: cast-iron balusters between stout granite pedestals
   SOV: 4, // Soviet upright ovals
   DEF: 5, // plain iron bars
   BRG: 6, // 19th century bridge default: bars under a ring frieze
@@ -68,7 +68,8 @@ export const WALL = Object.freeze({ NONE: 0, CANAL: 1, NEVA: 2, SLOPE: 3, LOW: 4
 export const RAILINGS = Object.freeze({
   [RAIL.FON]: { post: POST.FON, postW: 0.55, clear: 2.5, pitch: 3.05, ironH: 0.85, lift: 0.06, postH: 0.98 },
   [RAIL.MOI]: { post: POST.MOI, postW: 0.6, clear: 3.15, pitch: 3.75, ironH: 0.8, lift: 0.07, postH: 0.95 },
-  [RAIL.GRI]: { post: POST.GRI, postW: 0.36, clear: 1.7, pitch: 2.06, ironH: 0.92, lift: 0.05, postH: 1.05 },
+  // from photographs (street.md 7.3 `R-GRI`): 14 balusters a bay, the pedestal half a metre wide with a rough block on its cap
+  [RAIL.GRI]: { post: POST.GRI, postW: 0.5, clear: 2.4, pitch: 2.9, ironH: 0.92, lift: 0.05, postH: 1.36 },
   [RAIL.SOV]: { post: POST.SOV, postW: 0.25, clear: 2.75, pitch: 3.0, ironH: 0.95, lift: 0.05, postH: 1.05 },
   [RAIL.DEF]: { post: POST.NONE, postW: 0, clear: 2.4, pitch: 2.4, ironH: 1.0, lift: 0.0, postH: 1.05 },
   [RAIL.BRG]: { post: POST.BRG, postW: 0.14, clear: 2.1, pitch: 2.24, ironH: 1.05, lift: 0.0, postH: 1.2 },
@@ -121,7 +122,7 @@ export const WALLS = Object.freeze({
   batter: 1 / 12,
   /** The crown stone: height and how far it stands out from the top of the face. */
   crownH: 0.3,
-  crownOut: 0.1,
+  crownOut: 0.12,
   /** The Neva parapet: height, width, plinth, piers. */
   parapetH: 1.0,
   parapetW: 0.45,

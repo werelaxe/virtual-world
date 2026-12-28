@@ -9,7 +9,9 @@
  * - tone mapping: the same curves three.js offers (`render.toneMapping`: neutral, aces, agx, none), written
  *   out here so the chain does not depend on renderer uniforms; the black offset of the neutral curve (`uToe`)
  *   eases off under a dark sky so that the night keeps its shadows instead of crushing them;
- * - grade (`uGrade` 0..1): a gentle S-curve around middle grey, slightly cooler shadows and warmer highlights,
+ * - grade (`uGrade` 0..1): an S-curve around middle grey (0.3 of a smoothstep in display values: plain sunny
+ *   photographs of this city have their darkest twentieth at 24-25 of 255 where ours stood at 48-55, docs/style/life.md
+ *   §9.3), a tenth more colour in the mid tones, slightly cooler shadows and warmer highlights,
  *   and the night vision of the eye: under a dark sky the dim parts of the picture lose colour and drift
  *   towards blue (Purkinje shift) while lamps and lit windows keep theirs;
  * - vignette (`uVignette`): darkens the corners by a few per cent, like a lens;
@@ -179,16 +181,16 @@ ${bloom ? `	c += vwClean( texture2D( bloomMap, uv ).rgb, ${HALF_MAX} ) * bloomIn
 		// Work in a perceptual space (gamma 2.2 is close enough here) so the curve pivots on middle grey.
 		vec3 p = pow( max( c, vec3( 0.0 ) ), vec3( 1.0 / 2.2 ) );
 		float l = gradeLuma( p );
-		// Gentle S-curve: deeper darks, the same middle, slightly firmer highlights.
+		// S-curve: deeper darks, the same middle, slightly firmer highlights (0.16 left the darks grey beside a photograph).
 		vec3 s = p * p * ( 3.0 - 2.0 * p );
-		p = mix( p, s, 0.16 * grade );
+		p = mix( p, s, 0.3 * grade );
 		// Split toning: cool shade, warm light, both very faint.
 		float wShadow = 1.0 - smoothstep( 0.05, 0.45, l );
 		float wLight = smoothstep( 0.5, 0.95, l );
 		p += ( shadowTint * wShadow + highlightTint * wLight ) * grade;
 		// A little more colour in the mid tones (the city is pastel; keep it, do not shout).
 		float l2 = gradeLuma( p );
-		p = mix( vec3( l2 ), p, 1.0 + 0.06 * grade );
+		p = mix( vec3( l2 ), p, 1.0 + 0.1 * grade );
 		c = pow( clamp( p, 0.0, 1.0 ), vec3( 2.2 ) );
 	}
 

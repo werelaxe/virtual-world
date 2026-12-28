@@ -268,8 +268,11 @@ export function carFactor(hour, dayOfYear, weather) {
  * @returns {number} 0..1, within the range
  */
 export function kerbOccupancy(tier, name = '', marked = false) {
-  const { never, share } = theCity().parking;
+  const { never, share, lined } = theCity().parking;
   if (never(name)) return 0;
+  // a street the city lines with cars at both kerbs (an embankment of a canal): its own share, whatever the tier
+  const own = lined ? lined(name) : 0;
+  if (own > 0) return own;
   if (share[tier] !== undefined) return share[tier];
   switch (tier) {
     case 'A':

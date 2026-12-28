@@ -14,7 +14,9 @@ run; start Python with -I. A panel goes through these steps, all in linear light
 2. freed of the light of the photograph, gently: the smooth fall of brightness over the panel (a plane and a bowl fitted
    to the log luminance, `light.strength` of it taken out, never more than `light.limit` times), a colour cast only
    where a patch that is known to be neutral is named (`light.neutral`), a shaded part only where its outline is drawn
-   by hand (`light.shade`). The picture itself keeps its colours: they are the point;
+   by hand (`light.shade`). The picture itself keeps its colours: they are the point. Two exceptions for stone reliefs:
+   `light.tone` (`#RRGGBB`) gives a panel photographed under coloured lamps the colour of its material and keeps only
+   its light and dark; `light.heal` (`[[u0, v0, u1, v1, width], ...]`) paints over a wire that crosses the panel;
 3. cut to its shape (`shape`: rect, arch, horseshoe, gable, keel, round, poly; scripts/photos/geometry.py): alpha is
    the mask, and the colours run on past the edge, so that no mip level brings a dark seam in;
 4. measured: mean colour, and a coarse grid of colours for the surface to show until the picture is there.
@@ -154,6 +156,25 @@ def delight(rgb, mask, light):
             fix = np.clip(1 / np.maximum(cast, 1e-3), 0.85, 1.18) ** k
             rgb = rgb * fix.astype(np.float32)
             notes.append('cast ' + ' '.join(f'{f:.2f}' for f in fix))
+    tone = light.get('tone')
+    if tone:
+        # a surface of one material photographed under coloured lamps (stone under sodium floodlight): its light and
+        # dark are kept, its colour is that of the material, `#RRGGBB`, which the median of the panel takes
+        colour = G.srgb_to_linear([int(tone[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]).astype(np.float32)
+        lum = luminance(rgb)
+        mid = float(np.median(lum[mask > 0.5])) if (mask > 0.5).any() else 0.5
+        rgb = (lum / max(mid, 1e-3))[..., None] * colour
+        notes.append(f'tone {tone}')
+    for u0, v0, u1, v1, wide in light.get('heal', []):
+        # a thin thing before the surface (a wire) along a nearly level line in the panel's square, `wide` heights
+        # thick: painted over with the mean of the rows just above and below it
+        h, w = mask.shape
+        px = max(2, round(wide * h))
+        im = Image.new('L', (w, h), 0)
+        ImageDraw.Draw(im).line([(u0 * w, (1 - v0) * h), (u1 * w, (1 - v1) * h)], fill=255, width=px)
+        over = np.asarray(im) > 0
+        rgb = np.where(over[..., None], (np.roll(rgb, px, axis=0) + np.roll(rgb, -px, axis=0)) / 2, rgb)
+        notes.append('healed a line')
     # exposure: a photograph is no albedo. The brightest of the panel (its 99th percentile) is held at 0.78 or under.
     top = float(np.percentile(luminance(rgb)[mask > 0.5], 99)) if (mask > 0.5).any() else 0.5
     want = float(light.get('white', 0.78))

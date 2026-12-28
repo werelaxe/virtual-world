@@ -59,9 +59,30 @@ export default {
     { id: 'kunstkamera', at: [-606, 292], dir: [-0.55, -0.83], n: [30, 100], shut: 0, hours: [10.5, 17] },
     { id: 'isaac', at: [-471, -546], dir: [0.7, 0.7], n: [20, 60], shut: 2, hours: [10.5, 17] },
     // (the museum lets the last visitors in at 17:30, life.md 6.5)
-    // (the head on the open passage between the bell tower and the canal railing; only some eight people find room there before the fence of the
-    // lawn: where the ticket office really stands was not found, life.md 6.5)
-    { id: 'saviour', at: [700, 118], dir: [-0.04, -1], n: [20, 50], shut: 2, hours: [10.5, 17.5] },
+    // (the ticket office is the pavilion on the north side of the church: `shop=ticket` of OpenStreetMap at e 729, n 141, a building of
+    // 9 x 7 m. Where its window is and how the line runs are estimates: from the paving before the pavilion along the church's fence, round
+    // the apse; `path` the line's course, planar, in place of one straight `dir`)
+    {
+      id: 'saviour',
+      at: [734.5, 148.2],
+      // (`dir`: from the pavilion's wall to the head: who has paid goes that way)
+      dir: [0.28, 0.96],
+      path: [[734.5, 148.2], [742, 146.2], [750.5, 143.7], [753, 143], [759.6, 139], [765.4, 133.2], [769.7, 126], [772.1, 118], [772.6, 110], [771, 102]],
+      n: [20, 50],
+      shut: 2,
+      hours: [10.5, 17.5],
+    },
+  ],
+  /**
+   * Where visitors gather before a sight (life.md 6.5 "tour group", "photographer and subject"): `at` the middle of the ground they stand on,
+   * `r` metres round it, `look` the point they look at and photograph, `groups` guided groups in a half circle round their guide at the peak,
+   * `pairs` one posing with the back to the sight and one taking the picture, `hours`. The places are estimates: the canal bank south of the
+   * Church of the Saviour, from where the whole church is seen, the paving under its south wall and the walk round the apse.
+   */
+  gatherings: [
+    { id: 'saviour-bank', at: [694, 50], r: 14, look: [728, 116], groups: [1, 2], pairs: [2, 5], hours: [9, 22] },
+    { id: 'saviour-south', at: [724, 76], r: 12, look: [728, 112], groups: [0, 1], pairs: [1, 3], hours: [9, 22] },
+    { id: 'saviour-apse', at: [776, 114], r: 10, look: [742, 116], groups: [1, 1], pairs: [1, 3], hours: [9, 22] },
   ],
   /** Cafes with a queue out of the door, by name (the doughnut cafe of Bolshaya Konyushennaya 25). */
   queueNames: [{ match: 'пышечная', near: [400, -260], within: 400, n: [10, 30], hours: [10, 19] }],

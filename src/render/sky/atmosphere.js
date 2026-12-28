@@ -39,6 +39,11 @@ function hex(s) {
  * the sun (ga its amount), cl / cs sunlit and shaded cloud, ch high cloud, oz / oh overcast zenith / horizon,
  * s sunlight (si its intensity). After dark the city lights the clouds from below: cs (their bases) is the lighter. Shape: hp exponent of the horizon band, gp of the glow band, ap how tightly
  * both keep to the sun's azimuth. x: automatic exposure for this elevation.
+ *
+ * The clear sky of a high sun, measured on photographs of the city (life.md §9.3 [V]): 40-50° up display 54-71 /
+ * 102-122 / 147-193, saturation 0.56-0.72; 8-12° over the roofs still 73-96 / 121-154 / 153-222, saturation
+ * 0.52-0.57, only 1.4-1.6 times as light. The rows of 20° and more follow that: before, the lower sky was a pale
+ * band of saturation 0.28, twice as light as the zenith, and read as a painted backdrop.
  */
 function row(e, o) {
   const r = { e, hp: o.hp, gp: o.gp, ap: o.ap, ga: o.ga, si: o.si || 0, x: o.x };
@@ -58,10 +63,10 @@ const KEYS = [
   row(0, { z: '5578A8', h: 'B4A6AC', hs: 'EFA56E', g: 'F68F48', ga: 0.9, hp: 1.9, gp: 5, ap: 1.8, cl: 'F0A878', cs: '666C88', ch: 'FFC8A0', oz: '666C75', oh: '7E8288', s: 'FF8C3C', si: 1.1, x: 1.1 }),
   row(3, { z: '5F86B9', h: 'D8BEAE', hs: 'F2B27A', g: 'F9A85A', ga: 0.75, hp: 2.0, gp: 5, ap: 1.6, cl: 'FFCB9A', cs: '7A8098', ch: 'FFE0C0', oz: '747A82', oh: '8E9298', s: 'FFB869', si: 2.3, x: 1.05 }),
   row(6, { z: '6A94C6', h: 'E0D2C2', hs: 'EFCFA8', g: 'F8C88E', ga: 0.55, hp: 2.2, gp: 5, ap: 1.5, cl: 'FFE3C0', cs: '878FA2', ch: 'FFF0DC', oz: '7F858C', oh: '9A9EA3', s: 'FFD7A0', si: 2.8, x: 1.0 }),
-  row(10, { z: '5C8BC8', h: 'CDD0D6', hs: 'E2D8C8', g: 'F6DDB8', ga: 0.35, hp: 2.5, gp: 5, ap: 1.5, cl: 'FBEEDD', cs: '8F97A6', ch: 'FFFFFF', oz: '8A9098', oh: 'A4A9AE', s: 'FFE2B8', si: 3.1, x: 1.0 }),
-  row(20, { z: '4A80C5', h: 'B4CAE2', hs: 'C6D4E2', g: 'F4E6D0', ga: 0.15, hp: 2.8, gp: 5, ap: 1.5, cl: 'F6F3EC', cs: '98A0AA', ch: 'FFFFFF', oz: '9CA2A9', oh: 'B6BABF', s: 'FFEFD6', si: 3.4, x: 1.0 }),
-  row(35, { z: '4079C4', h: 'ABC7E6', hs: 'B8CFE8', g: 'FFFFFF', ga: 0.0, hp: 3.0, gp: 5, ap: 1.5, cl: 'F4F5F4', cs: '9AA1A8', ch: 'FFFFFF', oz: 'A6ABB1', oh: 'C0C3C6', s: 'FFF5E4', si: 3.55, x: 1.0 }),
-  row(60, { z: '3E78C4', h: 'A9C6E6', hs: 'B3CDE9', g: 'FFFFFF', ga: 0.0, hp: 3.0, gp: 5, ap: 1.5, cl: 'F4F5F4', cs: '9AA1A8', ch: 'FFFFFF', oz: 'A9AEB4', oh: 'C2C5C8', s: 'FFF7EA', si: 3.6, x: 1.0 }),
+  row(10, { z: '5788C7', h: 'BDCBDE', hs: 'DDD6CA', g: 'F6DDB8', ga: 0.35, hp: 2.8, gp: 5, ap: 1.5, cl: 'FBEEDD', cs: '8F97A6', ch: 'FFFFFF', oz: '8A9098', oh: 'A4A9AE', s: 'FFE2B8', si: 3.1, x: 1.0 }),
+  row(20, { z: '457CC3', h: '9EC0E6', hs: 'B7CEE6', g: 'F4E6D0', ga: 0.15, hp: 3.3, gp: 5, ap: 1.5, cl: 'F6F3EC', cs: '98A0AA', ch: 'FFFFFF', oz: '9CA2A9', oh: 'B6BABF', s: 'FFEFD6', si: 3.4, x: 1.0 }),
+  row(35, { z: '3B75C2', h: '90BAE8', hs: 'A4C6EA', g: 'FFFFFF', ga: 0.0, hp: 3.6, gp: 5, ap: 1.5, cl: 'F4F5F4', cs: '9AA1A8', ch: 'FFFFFF', oz: 'A6ABB1', oh: 'C0C3C6', s: 'FFF5E4', si: 3.55, x: 1.0 }),
+  row(60, { z: '3973C1', h: '8DB8E8', hs: '9FC3EA', g: 'FFFFFF', ga: 0.0, hp: 3.6, gp: 5, ap: 1.5, cl: 'F4F5F4', cs: '9AA1A8', ch: 'FFFFFF', oz: 'A9AEB4', oh: 'C2C5C8', s: 'FFF7EA', si: 3.6, x: 1.0 }),
 ];
 
 /**
@@ -254,8 +259,18 @@ export const TUNE = {
    * throw nothing back. Keeps the White Night at about a fifth of an overcast noon (life.md §9.2).
    */
   ambientGainNight: 0.62,
-  /** How grey the ambient light is by day (1 = no colour of the sky at all). Keeps shade from going navy. */
-  ambientDesatDay: 0.84,
+  /**
+   * ... in twilight (sun 0 to -9 degrees: every dusk, and the whole of a White Night): the sky is one even dome
+   * without a sun, and a photograph of such an hour shows the roadway at about half the brightness of the sky
+   * overhead (life.md §9.2 [V]: 97 against 131 of 255); with the night's gain it was a seventh.
+   */
+  ambientGainDusk: 1.0,
+  /**
+   * How grey the ambient light is by day (1 = no colour of the sky at all). Shade is lit by the blue sky: on
+   * photographs a wall in the shade reads red : blue 0.89-0.93 where the same street in the sun reads 1.4, paving
+   * in the shade about 1.0 (life.md §9.3). 0.84 gave warm grey shade (1.2); lower than this and asphalt goes navy.
+   */
+  ambientDesatDay: 0.6,
   /** ... and in twilight, where the blue is the look. */
   ambientDesatDusk: 0.55,
   /** Mean albedo of what the street is made of, warm grey: tints the light bounced back up. */
@@ -401,7 +416,8 @@ export function computeAtmosphere(i, out = createAtmosphere()) {
   const desat = lerp(TUNE.ambientDesatDusk, lerp(TUNE.ambientDesatDay, 0.9, overcast), day);
   desat3(out.ambientSky, up, desat);
   // The sky of a White Night is bright low in the north only: streets get less of it than its look says.
-  const gain = lerp(TUNE.ambientGainNight, lerp(TUNE.ambientGainClear, TUNE.ambientGain, overcast), smoothstep(-6, 3, e)) * (1 - 0.2 * wn * smoothstep(0, -4, e));
+  const gainDark = lerp(TUNE.ambientGainNight, TUNE.ambientGainDusk, smoothstep(-13, -8, e));
+  const gain = lerp(gainDark, lerp(TUNE.ambientGainClear, TUNE.ambientGain, overcast), smoothstep(-6, 3, e)) * (1 - 0.2 * wn * smoothstep(0, -4, e));
   scale3(out.ambientSky, out.ambientSky, gain);
   out.ambientDesat = desat;
 

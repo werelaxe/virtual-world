@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ShaderChunk, Scene, DirectionalLight, PerspectiveCamera, Vector3, Vector4 } from 'three';
-import { computeAtmosphere, whiteNight, windowLightAt } from '../src/render/sky/atmosphere.js';
-import { applyShaderPatches, patchState } from '../src/render/sky/patches.js';
+import { computeAtmosphere, whiteNight, windowLightAt, TUNE } from '../src/render/sky/atmosphere.js';
+import { applyShaderPatches, patchState, FOG_AIR, SHEEN } from '../src/render/sky/patches.js';
 import { Env } from '../src/core/env.js';
 import { Cascades } from '../src/render/sky/cascades.js';
 import { sunPosition, RAD2DEG } from '../src/core/geo.js';
@@ -91,10 +91,45 @@ describe('atmosphere model', () => {
     expect(december23 / overcastNoon).toBeLessThan(0.06);
   });
 
-  it('does not tint the shade navy at noon', () => {
+  it('lights the shade of a clear noon from the blue sky, and not navy', () => {
+    // photographs: a wall in the shade reads red : blue 0.9 where the street in the sun reads 1.4 (life.md 9.3);
+    // the light of the sky alone is bluer than what a wall gets, the ground under it throws warm light back
     const { a } = atmo(172, 13, 0.1);
-    expect(a.ambientSky[2] / a.ambientSky[0]).toBeLessThan(1.45);
+    const blue = a.ambientSky[2] / a.ambientSky[0];
+    expect(blue).toBeGreaterThan(1.6);
+    expect(blue).toBeLessThan(2.6);
+    const wall = (a.ambientSky[2] + a.ambientGround[2]) / (a.ambientSky[0] + a.ambientGround[0]);
+    expect(wall).toBeGreaterThan(1.15);
+    expect(wall).toBeLessThan(1.8);
     expect(a.sunIntensity).toBeGreaterThan(3);
+    // under a closed deck the light has no colour
+    const o = atmo(172, 13, 1).a;
+    expect(o.ambientSky[2] / o.ambientSky[0]).toBeLessThan(1.1);
+  });
+
+  it('keeps the blue of a clear sky down to the roofs', () => {
+    // photographs of a high sun: 8-12 degrees up the sky is still saturated 0.52-0.57 and 1.4-1.6 times the zenith
+    const { a } = atmo(172, 13, 0.05);
+    const sat = (c) => 1 - Math.min(c[0], c[1], c[2]) / Math.max(c[0], c[1], c[2]);
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const y = Math.sin((10 * Math.PI) / 180);
+    const w = Math.pow(1 - y, a.shape[0]);
+    const at10 = [0, 1, 2].map((c) => a.zenith[c] + (a.horizon[c] - a.zenith[c]) * w);
+    expect(sat(at10)).toBeGreaterThan(0.7); // linear light: display saturation about 0.5
+    expect(lum(at10) / lum(a.zenith)).toBeGreaterThan(1.3);
+    expect(lum(at10) / lum(a.zenith)).toBeLessThan(2.1);
+    expect(sat(a.zenith)).toBeGreaterThan(0.85);
+  });
+
+  it('gives a dusk street more of its sky than a night street', () => {
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    expect(TUNE.ambientGainDusk).toBeGreaterThan(TUNE.ambientGainNight);
+    // the White Night at 01:00: the light on the roadway against the sky overhead
+    const wn = computeAtmosphere({ sunAltDeg: -6.6, dayOfYear: 172, hours: 1, cloudCover: 0.1 });
+    expect(lum(wn.ambientSky) / lum(wn.zenith)).toBeGreaterThan(0.6); // 0.45 with the gain of the night
+    // deep night keeps the old gain: the floor of starlight and city glow, not a lit street
+    const night = computeAtmosphere({ sunAltDeg: -27, dayOfYear: 35, hours: 21, cloudCover: 0.1 });
+    expect(lum(night.ambientSky)).toBeLessThan(0.03);
   });
 
   it('has no sun under a full overcast and no sun below the horizon', () => {
@@ -135,6 +170,29 @@ describe('shader patches', () => {
     const before = ShaderChunk.lights_fragment_begin;
     applyShaderPatches();
     expect(ShaderChunk.lights_fragment_begin).toBe(before);
+  });
+
+  it('give the fog its air and the ground its glance of the sky', () => {
+    applyShaderPatches();
+    expect(patchState.skyVisibility).toBe(true);
+    // the linear share of the fog: both the patched path and the stock fallback carry it
+    const air = FOG_AIR.toFixed(2);
+    expect(ShaderChunk.tonemapping_fragment).toContain(`vwFogX * ( vwFogX + ${air} )`);
+    expect(ShaderChunk.fog_fragment).toContain(`vwFogX * ( vwFogX + ${air} )`);
+    // at the visibility V (density 1.98 / V) the fog is as closed as the squared law alone left it
+    const f = (x) => 1 - Math.exp(-x * (x + FOG_AIR));
+    expect(f(1.98)).toBeGreaterThan(0.98);
+    // a tenth of V takes a tenth to a sixth of the contrast, 500 m of a clear day (V 24.5 km) a few per cent
+    expect(f(0.198)).toBeGreaterThan(0.1);
+    expect(f(0.198)).toBeLessThan(0.18);
+    expect(f((1.98 * 500) / 24500)).toBeLessThan(0.04);
+    // the sheen: only Standard materials, only behind the uniform switch, clamped cosine (no pow of a negative)
+    const end = ShaderChunk.lights_fragment_end;
+    expect(end).toContain('uVwSheen.a > 0.0');
+    expect(end).toContain('clamp( dot( geometryNormal, geometryViewDir ), 0.0, 1.0 )');
+    expect(end).not.toContain('pow(');
+    expect(SHEEN).toBeGreaterThan(0.1);
+    expect(SHEEN).toBeLessThan(0.6);
   });
 });
 

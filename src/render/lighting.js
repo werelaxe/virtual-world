@@ -28,7 +28,7 @@
 import { DirectionalLight, HemisphereLight, FogExp2, PCFShadowMap, NoToneMapping } from 'three';
 import { updateAtmosphere } from './sky/atmosphere.js';
 import { EyeAdaptation } from './adapt.js';
-import { applyShaderPatches, fogUniforms, NEUTRAL_TOE } from './sky/patches.js';
+import { applyShaderPatches, fogUniforms, NEUTRAL_TOE, skyUniforms, SHEEN, SHEEN_WET } from './sky/patches.js';
 import { Cascades } from './sky/cascades.js';
 import { SkyLight } from './sky/skylight.js';
 
@@ -399,6 +399,17 @@ export default {
     side.position.set(env.fogSun.x, 0.35, env.fogSun.y);
 
     if (state.skyLight) state.skyLight.update(dt, camera, !!settings.get('sky.softShade'), a.sunVisible * Math.min(Math.max(env.sunDir.y * 5, 0), 1));
+    // the low sky that the ground throws back at a glancing angle (patches.js SHEEN): more of it when wet
+    {
+      const sh = skyUniforms.uVwSheen.value;
+      const wet = Math.min(Math.max(env.wetness || 0, 0), 1);
+      const k = SHEEN * (1 + SHEEN_WET * wet);
+      for (let c = 0; c < 3; c++) {
+        const v = 0.5 * (a.effHorizon[c] + a.effHorizonSun[c]) * k;
+        sh[c] = Number.isFinite(v) && v > 0 ? v : 0;
+      }
+      sh[3] = 1;
+    }
 
     if (state.pendingInvalidate && engine.frame - state.invalidatedAt >= 8) {
       state.pendingInvalidate = false;

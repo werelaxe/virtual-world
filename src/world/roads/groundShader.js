@@ -62,6 +62,9 @@ float gndRough = -1.0;
 float gndMetal = 0.0;
 vec2 gndTilt = vec2(0.0);
 float gndSky = 0.0;
+// the share of the sky's sheen at a glancing angle (src/render/sky/patches.js SHEEN) that this surface throws back
+float gndSheen = 1.0;
+#define VW_SHEEN_GAIN gndSheen
 vec3 gndBare = vec3(0.0); // the surface before any snow: the weather lets it show where the snow is worn through
 
 // Joints of a unit grid, box-filtered: q cell coordinate, j half width of the joint (cell units), f = fwidth.
@@ -486,6 +489,9 @@ const COLOR = /* glsl */ `
     // grass and earth drink the rain: no film, no mirror; setts and slabs are polished by feet and wheels
     bool gSoft = gMat == ${MAT.GRASS} || gMat == ${MAT.FOREST} || gMat == ${MAT.FLOWERBED} || gMat == ${MAT.WORN};
     bool gBlocks = gMat == ${MAT.SETT} || gMat == ${MAT.PLAZA} || gMat == ${MAT.PAVERS} || gMat == ${MAT.SLABS} || gMat == ${MAT.FLAGS};
+    // (a lawn seen along the ground is a little paler, never a mirror, and no more of one in the rain: 2.2 is SHEEN_WET of
+    // patches.js, which the wet weather multiplies the sheen by; without this a wet lawn read as hoarfrost)
+    if (gSoft) gndSheen = 0.35 / (1.0 + 2.2 * gW);
     if (gW > 0.002) {
       float damp = clamp(gW * 1.6 - (1.0 - gW) * (gN2 * 0.7 + gN1 * 0.3), 0.0, 1.0);
       float pn = vwNoise2(gPl * 0.27 + 71.0) * 0.6 + gN1 * 0.25 + gN2 * 0.15;
@@ -499,6 +505,7 @@ const COLOR = /* glsl */ `
       gTl *= 1.0 - 0.6 * sheet;
       gCol = mix(gCol, gCol * 0.6, pud);
       gRough = mix(gRough, 0.04, pud);
+      gndSheen = mix(gndSheen, 1.0, pud);
       gTl *= 1.0 - pud;
       gndSky = mix((gSoft ? 0.12 : 0.55 + 0.06 * sheet) * damp, 1.0, pud); // above 0.62 the weather takes it for standing water
     }
@@ -510,6 +517,7 @@ const COLOR = /* glsl */ `
       vec3 sc = mix(vec3(0.42, 0.4, 0.37), vec3(0.82, 0.85, 0.9), clamp(gSnowKeep * 0.9 - 0.2 + (gN2 - 0.5) * 0.3, 0.0, 1.0));
       gCol = mix(gCol, sc, sn);
       gRough = mix(gRough, 0.82, sn);
+      gndSheen = mix(gndSheen, 1.0, sn);
       gTl *= 1.0 - sn;
     }
     diffuseColor.rgb = gCol;

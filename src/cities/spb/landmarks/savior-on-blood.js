@@ -28,14 +28,13 @@
  * "The Resurrection" of the north pediment, the panel on the south face of the bell tower, the icons in the
  * kokoshniks, the coats of arms. Without the pictures every panel is such a figure.
  *
- * Behind the church, as part of this model at near and mid distance: the railing of the Mikhailovsky Garden
- * (`savior-on-blood/fence.js`), on the mapped line of the garden fence, which `meta.clear` removes there.
+ * Behind the church stands the railing of the Mikhailovsky Garden: two landmarks of their own
+ * (`mikhailovsky-garden-railing.js` and `-north.js`, drawn by `savior-on-blood/fence.js`), no part of this model.
  */
 import { kitOrder } from '../../../world/landmark/ext/nevsky/common.js';
 import { tiledTent, nalichnik, tileBand, mosaic, coatsOfArms, keelArm, kubyshka, arcadeFrieze, insets, kok, kokRing } from '../../../world/landmark/ext/nevsky/russian.js';
 import { ropeOnion, studdedOnion, PATTERNS, openCross } from './savior-on-blood/domes.js';
 import { tileQuad, diamonds, lace, shirinki, lunette, iconKok } from './savior-on-blood/parts.js';
-import { fence, fenceCollision, fenceClear } from './savior-on-blood/fence.js';
 
 export const meta = {
   id: 'savior-on-blood',
@@ -44,14 +43,13 @@ export const meta = {
   at: { e: 730.4, n: 114.44 },
   facing: 282,
   ground: 'curb',
-  radius: 58,
+  radius: 45,
   height: 81,
   photos: true,
   clear: [
     { x: 0.5, z: 22.3, r: 9, props: ['bench', 'bollard'] },
     { x: 0.5 + 17, z: 21.5, r: 4, props: true, barriers: true },
     { x: 0.5 - 17, z: 21.5, r: 4, props: true, barriers: true },
-    ...fenceClear(), // the railing of the Mikhailovsky Garden behind the church is drawn here
   ],
   flood: { color: '#FFF0DE', strength: 1.0 },
   studio: { detail: [0.5, 24, 22, 34, 30, 12] },
@@ -218,7 +216,7 @@ function arcadeDrum(g, Q, o) {
 /** A gilded onion on a collar with its openwork cross. Returns the top of the cross. */
 function goldOnion(g, Q, o) {
   g.mat(Q.gold);
-  if (!g.far) g.torus({ R: o.r, r: o.r * 0.06, x: o.x || 0, y: o.y + o.r * 0.04, z: o.z || 0, segments: g.seg(20, 10), tube: 4, half: true });
+  if (g.near) g.torus({ R: o.r, r: o.r * 0.06, x: o.x || 0, y: o.y + o.r * 0.04, z: o.z || 0, segments: g.seg(20, 10), tube: 4, half: true });
   const d = g.dome({ type: 'onion', r: o.r, h: o.h, bulge: o.bulge, x: o.x, y: o.y, z: o.z, segments: g.seg(o.big ? 32 : 20, o.big ? 16 : 10, o.big ? 8 : 6), rings: g.seg(14, 8, o.big ? 4 : 3) });
   if (g.far && o.small) return d.top; // the crosses of the two small domes are lost at that distance
   return openCross(g, { x: o.x, z: o.z, y: d.top - o.h * 0.04, h: o.crossH, r: o.r * o.bulge, rAt: o.h * 0.55, mat: Q.gold });
@@ -941,7 +939,6 @@ export function build(k, env) {
   apses(g, k, Q);
   bellTower(g, k, Q);
   for (const s of [-1, 1]) porch(g, k, Q, s);
-  fence(g, k, Q);
   return g;
 }
 
@@ -981,5 +978,4 @@ export function collision(c) {
   c.cylinder({ x: 0, z: ZT, r: OCT + 0.6, n: 8, y0: CORN, y1: 63 });
   for (const [x, z] of [[-CORNER, ZT + CORNER], [-CORNER, ZT - CORNER], [CORNER, ZT + CORNER], [CORNER, ZT - CORNER]]) c.cylinder({ x, z, r: 4.1, n: 8, y0: CORN, y1: 45 });
   c.cylinder({ x: BX, z: TW.zc, r: 6.6, n: 8, y0: TW.top, y1: 56 });
-  fenceCollision(c);
 }

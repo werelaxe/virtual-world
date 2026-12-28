@@ -43,6 +43,11 @@ export const P = Object.freeze({
 /** Floats per record. */
 export const REC = 20;
 
+/**
+ * A car of a row the city adds half on the pavement (`parking.lined`) stands at least this far from the water, metres
+ * from its middle: the footway by the railing of a canal is no place for it (half a car, a pedestal, room to walk).
+ */
+const LINED_FROM_WATER = 2.2;
 /** Gap between parked cars, metres (min, max). */
 const GAP = [0.5, 1.5];
 /** Kept free beyond the junction setback at a junction, metres. */
@@ -267,6 +272,12 @@ function hashNode(g, n) {
   return (Math.imul(Math.round(g.nodeX[n] * 10), 73856093) ^ Math.imul(Math.round(g.nodeZ[n] * 10), 19349663)) >>> 0;
 }
 
+/** The share of the kerb taken on a street that the city lines with cars at both kerbs, 0 elsewhere. */
+function linedShare(name) {
+  const f = theCity().parking.lined;
+  return f ? f(name) : 0;
+}
+
 /**
  * The rows an edge can carry: `[side, offset, facingForward, half]` for the left (-1) and right (+1) kerb of
  * the direction a -> b. `offset` is the lateral position of the car's centre line, metres right of a -> b.
@@ -293,6 +304,8 @@ export function parkingRows(g, e) {
     return rows;
   }
   const pk = g.edgePark ? g.edgePark[e] : 0;
+  // a street the city lines with cars at both kerbs (key `parking.lined` of the city module: the embankments of the canals)
+  const lined = (k === 'residential' || k === 'unclassified' || k === 'living_street' || k === 'tertiary') && lf + lb <= 2 && linedShare(g.nameOf(e)) > 0;
   for (const side of [-1, 1]) {
     const strip = side > 0 ? g.edgeParkR[e] : g.edgeParkL[e];
     // the direction of travel along this kerb: the right kerb of a -> b belongs to a -> b when it has lanes
@@ -304,6 +317,15 @@ export function parkingRows(g, e) {
     if (pk & PARK.DECIDED) {
       // the bake has decided on this street: no strip here, at most a row half on the pavement
       if (pk & (side > 0 ? PARK.HALF_RIGHT : PARK.HALF_LEFT)) rows.push({ side, offset: side * (w / 2 + 0.05), forward, half: true });
+      else if (lined) {
+        // the map gives this kerb no row (its roadway is drawn narrower than the real one): the cars stand with their
+        // outer wheels on the pavement, clear of the car that passes in the nearest lane (0.9 m half a car, 0.15 m of air)
+        const de = side > 0 ? 2 * e : 2 * e + 1;
+        const lanes = g.deLanes[de];
+        const centre = lanes > 0 ? g.laneOffset(de, lanes - 1) : -g.laneOffset(de ^ 1, 0);
+        const off = Math.max(w / 2 + 0.35, centre + 1.95);
+        if (off <= w / 2 + 0.7) rows.push({ side, offset: side * off, forward, half: true, lined: true });
+      }
       continue;
     }
     // (data without the column) room left at the kerb beyond the outer lane
@@ -455,7 +477,9 @@ function shiftBesideRow(g, de) {
  * @param {{stops?: ReturnType<typeof stopGrid>, rails?: import('../nav/graph.js').NavGraph, dayOfYear?: number,
  *   density?: number}} opts `density` multiplies the tier's occupancy (the setting); `rails`: the tram graph, nobody
  *   parks where its trams run; `ranks`: where taxis wait (`taxiRanks`); `coaches`: tourist coaches stand at their
- *   places now; `posts`: the edges with a patrol car on its post (`policePosts`)
+ *   places now; `posts`: the edges with a patrol car on its post (`policePosts`); `shore(x, z)`: metres to the nearest
+ *   bank, negative on land (`ctx.world.water.shoreDistanceAt`): the rows the city adds half on the pavement keep off the
+ *   footway by the water
  * @param {Float32Array} out records, `REC` floats each
  * @param {number} at first record index to write
  * @param {number} [max] most records to write
@@ -486,7 +510,7 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
     const s1 = len - freeAtEnd(g, e, b, 2 * e, row.side);
     if (s1 - s0 < 4) continue;
     const r = makeRng('parked', seedX, seedZ, seedX2, row.side, g.edgeName[e]);
-    const rowOcc = row.half ? occ * 0.45 : occ;
+    const rowOcc = row.half && !row.lined ? occ * 0.45 : occ;
     // where the row begins: a little jitter so that rows on both kerbs do not line up
     let s = s0 + r.range(0, 2.5);
     // coaches first, nose to tail with their engines running, the cars behind them (their own dice)
@@ -574,6 +598,11 @@ export function parkedOnEdge(g, e, opts, out, at, max = Infinity) {
       const off = row.forward ? row.offset : -row.offset;
       g.sample(de, sd, off, _s, 1);
       if (opts.stops && nearStop(opts.stops, _s.x, _s.z, STOP_FREE)) {
+        s += L + gap;
+        continue;
+      }
+      // (`opts.shore`: metres to the bank, negative on land; without it nothing is known of the water)
+      if (row.lined && opts.shore && opts.shore(_s.x, _s.z) > -LINED_FROM_WATER) {
         s += L + gap;
         continue;
       }

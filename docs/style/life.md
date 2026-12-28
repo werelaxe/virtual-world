@@ -720,8 +720,52 @@ places of the figures on the ground are [E], they live in `src/cities/spb/sites.
 | souvenir rows by the church | the stalls on the embankment were a fair of matryoshkas, fur hats, Soviet badges and chess sets, open 09:00–22:00. **The city began to pull them down on 21 January 2025** (the lease had ended in 2023); what stands there now was not found. The simulator keeps the rows as the place was known for decades: an open question for the owner, like the rental scooters | [S:DP25S] [S:IYP] |
 | artists | the artists' row by the Catholic church on Nevsky (since the early 1990s) kept its place in court when the souvenir carts beside it lost theirs in February 2025 | [S:DP25S] |
 | musicians | at the Italian Bridge musicians play in the evenings among visitors, sellers and artists; musicians play among the visitors at the church; since 2025 the city permits and raids "shadow" concerts | guides, [S:PTV]; which evenings [E] |
-| queue at the church | the museum is open 10:30–18:00, the last visitors go in at 17:30, closed on Wednesdays; the line of 20–50 is [E], where its head stands is [E] | [S:SP8C] |
+| queue at the church | the museum is open 10:30–18:00, the last visitors go in at 17:30, closed on Wednesdays; the line of 20–50 is [E]. Its head stands at the ticket pavilion by the north wall of the church: our map data has there a point `shop=ticket` named after the church and a small building of 8.7 × 6.8 m, 5.8 m high, a few steps from the entrance. Which side the window is on and the course of the line (east along the fence of the Mikhailovsky Garden, then round the apse) are [E] | [S:SP8C]; OpenStreetMap as baked (`tools/dump_area.py cities/spb --en 740,118 --radius 115`) |
+| the square round the church | the paving round the church (the strip before the south front, the band round the apse along the garden fence, the piece before the ticket pavilion; 1 550 m² by the map data) is not a pedestrian square in the walk data, so it is added in the city module (`people.squaresMore`). Density at the peak of a summer day 100 people per 1 000 m², the thickest of the walk, [E]. Groups of 8–14 round a guide who stands with the back to the church, and pairs of which one photographs the other against it, stand on the canal bank south-west of the church, before the south front and behind the apse (`sites.gatherings`); how many and where are [E] | map data; [E] |
 | glances | a passer-by looks at whoever comes within two steps before them, visitors look up at the church as they walk, anyone may look into a shop window; a glance of one to two seconds, not by those who read a phone | [E] |
+
+### 6.6 How a person walks
+
+What a walking body does in one cycle (from one heel strike to the next of the same foot), for the figure shader and its
+twin in JavaScript (`src/sim/people/gait.js`; measured by `scripts/people/gait-measure.mjs`, drawn by
+`scripts/people/gait.mjs`). The published values are textbook figures of level walking of healthy adults at the pace they
+choose; all marked [N] are quoted from memory and were not re-read. "Ours" is a man of 1.75 m at 1.3 m/s in the near
+levels of detail, measured on 2026-12-28. The plot of the three joint curves beside the published ones:
+`.shots/p2-gait/curves.png` (made by `node scripts/people/gait-measure.mjs --plot=…`).
+
+| property | published | ours (before → now) | source |
+|---|---|---|---|
+| stance and swing | stance 60–62 % of the cycle, swing 38–40 %, two double supports of 10–12 % each; the stance shortens as the pace grows and is under 40 % in a run, which has a flight instead | 61 % at every pace → 65 % at 0.8 m/s, 62 % at 1.3, 59 % at 1.8, 38 % in a run | [N: Perry & Burnfield 2010] |
+| speed people choose | 1.24 ± 0.14 m/s for 24 adults of 21–37 years and 1.26 ± 0.18 for 18 of 50–84 walking over ground; asked to walk slowly 0.88, fast 1.57 | the speeds of §6.3 are kept | [S:FUK] |
+| stride and cadence | both grow with the pace: about 1.0–1.1 m and 85–90 steps a minute at 0.8 m/s, 1.35–1.45 m and 108–115 at 1.3, 1.6–1.7 m and 125–135 at 1.8; the stride goes with the length of the leg (0.516 of the height in [S:FUK]) | 1.17 m, 82 / 1.39 m, 112 / 1.60 m, 135 → 1.08 m, 89 / 1.38 m, 113 / 1.62 m, 133; ours: stride = height × 0.7 × √speed, times 0.92–1.08 by the person, 0.84 for the old, 0.94 for a child (the factors are [E]) | ranges [N: Winter 1991] from memory, treat as [E] |
+| knee | 5° at heel strike, bends to 15–20° as the leg takes the weight (12 % of the cycle), straightens to 5° in mid-stance, 40° at toe-off, 60° at the top of the swing (about 72 %), straight again before the strike | 4 / 21 / 10 / 4 / 50 at 79 % → 6 / 17 / 6 / 34 / 63 at 74 % | [N: Perry & Burnfield 2010] |
+| thigh to the vertical | 20° forward at strike, −20° back at 50 %, 25° forward late in the swing | −29…29° → −16…30° | [N: Perry & Burnfield 2010] |
+| ankle | heel strike on a foot 0–5° toe-up, the sole comes down by 8–12 %, the shin rolls forward over the foot to 10° of dorsiflexion at 48 %, the heel rises from about 35–40 %, 15–20° of plantarflexion at toe-off, toes up again in the swing | −12…28° with the foot flat from strike to lift-off → −21…16° with a roll from the heel to the toes: the heel strikes with the toes 18° up, the sole is down at 7 %, the heel leaves the ground at 37 % | [N: Perry & Burnfield 2010] |
+| rise and fall of the body | about 5 cm at an ordinary pace [S:THO]; 2.7 cm at 0.7 m/s growing to 4.8 cm at 1.6 m/s [N: Orendurff 2004]; highest over the standing leg, lowest in double support | 4.5 cm at every pace → 2.0 cm at 0.8, 3.5 at 1.3, 4.8 at 1.8; no more than the leg allows with the knee nearly straight at the strike | [S:THO], [N] |
+| sway to the sides | about 6 cm in all at an ordinary pace [S:THO], more when slow (7.0 cm at 0.7 m/s, 3.9 cm at 1.6) [N: Orendurff 2004]; towards the leg that stands | 4.4 cm at every pace and **towards the swinging leg** → 6.1 / 4.9 / 3.7 cm towards the standing leg | [S:THO], [N] |
+| pelvis | turns about ±4° with the step (the side of the leading leg goes forward); the side of the swinging leg drops about 5° just after the other foot has taken the weight | ±4.0° of turn; 4.0° of list **with the wrong side up** → ±4.4° of turn; the swinging side down by 3.8° (7.5° from the drop of one side to the drop of the other) | [N: Saunders, Inman & Eberhart 1953] |
+| shoulders and arms | the shoulders turn against the pelvis; an arm swings with the opposite leg, about 24° back and 8° forward of the hanging line at the shoulder, more when fast, the elbow bending as the arm comes forward | 41° about the hanging line → 41° in all, shifted back (32° at 0.8, 49° at 1.8); by the person ×0.7–1.3 | [N: Perry & Burnfield 2010] |
+| head | stays nearly level: the trunk and neck take up most of the rise and fall and the sway | follows the hips less the lean of the spine against the list; not measured against a source | [N] |
+
+What a foot on the ground may not do (the limits of `tests/people.gait.test.js`): slide more than 2 cm, sink more than 1 cm
+or float more than 1 cm, and nothing may jump over the phase or between speeds, standing, walking and running. Before:
+slide 4–5 cm at a steady pace and 22–70 cm when the pace or the direction changed, a jump of 8.9 cm once a cycle. Now, for
+the people of the two near levels of detail (35 to 85 m by the preset) whose steps are planned one by one (`Steps` in `gait.js`: a foot is put down in the world and
+stays there until it is lifted): 0.1–0.2 cm at a steady pace, in starting, stopping, changing pace and stepping aside;
+6.7 cm in one stance of a sharp turn and 9.1 cm in a turn on the spot, where the foot turns on its ball. Further away the
+simpler walk of the far levels slides 6–8 cm at a steady pace and up to 32 cm when the pace changes (too small there to see).
+
+Estimates of this section [E]: the stride factors by person, age and ice (×0.82 on ice and slush, with the speed of §6.3);
+the rates at which a body turns (2.2 rad/s walking, 1.8 standing, 4 beyond a quarter turn); the weight resting on one leg
+for 6–16 s when standing; that one who stands sets a foot down afresh when it is 11 cm from its place or turned 20° from
+the body, in a step of a third of a second, and that a standing foot lets the body turn 49° over it before it turns on its
+ball; who reads a phone walks a fifth
+slower; in rain those without an umbrella walk 12 % faster and lean 3° into it; of two who stand and talk, one in two
+speaks with a hand (it beats for some six seconds, then rests).
+
+Not yet in the walk (2026-12-28): the lean of the body into a turn, raised shoulders in rain, the body leaning away from a
+heavy bag, couples in step, the pull of a dog's lead on the arm, stairs (a foot lands on the ground that is there, but the
+body does not climb step by step).
 
 ---
 
@@ -1011,13 +1055,22 @@ from the sun's altitude: `skyDark = smoothstep(−5°, −14°, altitude)` gives
 on 20 May and 20 July, 0.87 at −12°. Mean rendered scene brightness relative to an overcast noon: 0.18 at the
 solstice midnight, 0.05 on a lamp-lit December night [E].
 
+Light on the street in twilight [E, wave p2]: with the sun between 0° and −9° the street takes all of the light of
+its sky (`ambientGainDusk` 1.0 in `src/render/sky/atmosphere.js`; the dark of night keeps 0.62), and the roadway
+throws the low sky back at a glancing angle (§9.3). Measured [V] on a photograph of Nevsky at dusk without lamps
+(18 July 2005, long lens): sky overhead 136/129/138, the glow 197/145/124, unlit fronts 93/85/85, the roadway
+94/97/102, half as light as the sky. Ours at 01:00 on 21 June was 164 for the sky and 46 for the roadway; it is now
+153–166 for the sky, 44–54 for asphalt near the eye and 55–57 far ahead, 62–88 for granite paving near and 85–100 far
+ahead. Asphalt near the eye stays three times darker than the photograph's: that is its albedo under a sky, and the
+photograph looks along the whole avenue at a glance.
+
 ### 9.3 Sky palette [E]
 
 Hex values are display colours for a neutral exposure, zenith / horizon.
 
 | state | zenith | horizon | sunlight colour | notes |
 |---|---|---|---|---|
-| clear, June noon | `#3E78C4` | `#A9C6E6` | `#FFF7EA` | a pale northern blue, never the deep blue of the south |
+| clear, June noon | `#3973C1` | `#8DB8E8` | `#FFF7EA` | a northern blue that keeps its colour down to the roofs: 10° up it is still saturated 0.5 and only 1.5 times as light as overhead (measured below). Was `#3E78C4` / `#A9C6E6` with a wide pale band (saturation 0.28, twice as light as the zenith), which read as a painted backdrop |
 | clear, December noon | `#6F9BCB` | `#E8D4BE` | `#FFD7A0` | sun at 6°: the horizon is peach all the way round, the light is amber, shadows are blue `#7C8FB0` |
 | broken cloud, summer | `#4C80C2` | `#B7CCE2` | `#FFF4E2` | fast flat-bottomed cumulus `#F4F5F4` with grey bases `#9AA1A8`, moving at 5–15 m/s from the west; cloud shadows sweep the Neva |
 | **overcast** (the commonest sky) | `#A9AEB4` | `#C2C5C8` | none: ambient only | no shadows; summer overcast is bright pearl, winter overcast is lead `#7F858C` / `#9A9EA3` and needs lamps by 15:00 |
@@ -1034,6 +1087,70 @@ nearly white (200–225 of 255), snow reads about 200, dry asphalt about 118. Ra
 Where most of what is in view on a clear day lies in the shade of the houses, the exposure opens by up to 0.55 of a
 stop: asphalt in full shade then reads about 55, a sunlit front at the end of the lane is almost white. Lamps lit by
 day in shops and offices read 120–170 behind the glass.
+
+**Light measured on photographs [V] and what the picture is tuned to [E]** (wave p2, `src/render/sky/atmosphere.js`
+`TUNE` and key rows, `src/render/sky/patches.js`, `src/render/post.js`, `src/render/post/final.js`). Measured as the
+mean of a region of the picture, display values 0–255, luminance Y linear 0–1, saturation as in HSV. Photographs:
+A1 the Savior from the south-west, sun, 12 May 2016 (Commons, plain exposure); A2 the canal from Nevsky, sun, 25 June
+2003 (plain exposure, 1/250 s f/8 ISO 200); B Nevsky at dusk, 18 July 2005, lamps not yet lit; C the canal bank on an
+overcast October day (dashcam); D Nevsky at the Singer house, wet, 27 December 2014; F Kazan Cathedral, snow, 27 December
+2005 17:09 (1/4 s ISO 800). Photographs taken after about 2009 by the same hand are tone-mapped (HDR) and were used for
+colour only, never for contrast.
+
+| what | on photographs [V] | ours before | ours now |
+|---|---|---|---|
+| clear sky 40–50° up | 54–71 / 102–122 / 147–193, saturation 0.56–0.72, Y 0.12–0.19 | 72–92 / 125–140 / 200–206, s 0.55–0.64, Y 0.20–0.25 | 56–65 / 118–127 / 204–209, s 0.69–0.73, Y 0.18–0.21 |
+| clear sky 8–12° over the roofs | 73–96 / 121–154 / 153–222, s 0.52–0.57, 1.4–1.6 × the zenith | 143–165 / 162–195 / 195–229, s 0.27–0.29, 1.7–2.3 × | 118–141 / 151–186 / 200–234, s 0.40–0.43, 1.7–2.0 × (2.4 at the very horizon) |
+| sun : shade on one wall paint | 2.3 (brick, the square throws light back) – 4.9 (plaster across a street) | 1.8–2.7 | 1.8–3.0 |
+| sun : shade on paving | 3.0 | 4.7 | 3.1–5.6 |
+| colour of shade, red : blue | wall 0.89–0.93, paving 1.03 (in the sun 1.03–1.41) | paving 1.04, a grey wall 1.2 | paving 0.92–1.01, a grey wall 1.09 |
+| darkest twentieth of a sunny picture | 24–25 | 48–55 | 39–40 (15 where an arch or a fence is in view) |
+| spread of a sunny picture (standard deviation of luma) | 43–49 | 33–36 | 35–38 (49 with an arch in view) |
+| mean saturation of a sunny picture | 0.44–0.50 | 0.24–0.46 | 0.30–0.49 |
+| overcast: sky overhead / wall / dry ground | 236 / 163 / 124 | 202 / 138 / 118 | 205 / 135 / 124 |
+| dusk without lamps: sky overhead / roadway far ahead | 131 / 97 (long lens: all of the roadway is seen at a glance) | 164 / 46 | 153–166 / asphalt 44–54 near and 55–57 far ahead, granite paving 62–88 near and 85–100 far ahead |
+
+What was changed for it, all [E]:
+
+- **the lower sky** keeps its blue: horizon keys of a sun at 20° and more `#9EC0E6`, `#90BAE8`, `#8DB8E8` (were
+  `#B4CAE2`, `#ABC7E6`, `#A9C6E6`), the pale band narrower (exponent 3.3–3.6, was 2.8–3.0), the zenith a shade deeper;
+- **shade is lit by the blue sky**: the ambient light keeps 40 % of the sky's colour by day (`ambientDesatDay` 0.6, was
+  0.84: grey). The light of the sky alone then reads red : blue 0.46, on a wall, with the warm light the ground throws
+  back, about 0.7; it is 15 % weaker than before because the sky that lights it is deeper;
+- **where no sky is seen** (deep yards, under arches) 40 % of the ambient light is left, was 52 % (`FLOOR` in
+  `sky/skylight.js`);
+- **occlusion** in recesses, under cornices, between columns, at the foot of walls and under feet and cars: one screen
+  pass (N8AO) at half the size of the frame, 8 depth samples a pixel and 4 for its denoise on «высокое», 12 and 6 on
+  «ультра», off on «низкое» and «среднее» (settings `post.ao`, `post.aoSamples`); strength 2.4, reach 1.6 m. It works
+  where the sky lights the street and is switched off whole under the lamps of a dark evening (sky light × exposure
+  under 0.10: a winter evening 0.07–0.09, a wet October dusk 0.09, a White Night 0.19), so the night costs nothing more.
+  Its code (0.23 MB) is asked for after the first frame of the game is out, never in the first load;
+- **the grade** is firmer: S-curve 0.30 (was 0.16), mid-tone colour +10 % (was +6 %);
+- **air**: fog now takes `1 − exp(−x·(x + 0.7))` with `x = density × distance` (was `1 − exp(−x²)`): at the
+  visibility V it is as closed as before, at a tenth of V it takes 16 % of the contrast instead of 4 %, at 500 m of a
+  clear day 3 % instead of 0.2 %. The far end of an avenue is paler and bluer than the near end, as on every
+  photograph; the squared law alone gave nothing for two kilometres and then a wall;
+- **the sky lying on the ground**: a rough surface that faces up throws back 0.24 of the low sky at a full glance,
+  falling with the fifth power as a Fresnel term does (`SHEEN` in `sky/patches.js`), 3.2 times that when wet (§9.8).
+  0.34 was tried and made the dry paving of an overcast day glare white in the distance.
+  A roadway runs lighter into the distance and is no black floor under the light sky of a dusk;
+- **twilight** (sun 0° to −9°, every dusk and the whole of a White Night, §9.2): the street gets all of the sky's
+  light (`ambientGainDusk` 1.0) instead of 0.62 of it as in the dark of night, whose gain is unchanged.
+
+For those who measure colours: one paint in the same place changed by this much in the picture (June noon, display
+values): a sunlit ochre front 219/187/122 → 215/186/121 (−1 %), the same paint in shade 130/121/108 → 120/114/110 (−6 %
+in value, red : blue 1.20 → 1.09), a pink front in full shade 120/82/65 → 110/75/66 (−8 %), a stone wall facing north
+91/81/68 → 78/73/68 (−11 %), dry asphalt in the sun 102/101/99 → 97/98/101, paving in a house's shadow 78/76/75 →
+71/69/70 near a wall and 76/77/83 in the open. Walls do not take the sheen; the two ground values were read with it at
+0.34 and lie within 2 of that at 0.24.
+
+The same view as the photograph, whole picture (luma percentiles 5 / 50 / 95, spread, mean saturation) [V against ours]:
+the Savior in sun, photograph 18 / 99 / 173, 52, 0.41, ours 38 / 109 / 161, 34, 0.50; Nevsky at dusk, photograph
+30 / 98 / 164, 42, 0.16, ours 6 / 73 / 174, 49, 0.29; Kazan Cathedral on a winter evening, photograph 33 / 61 / 135,
+36, 0.45, ours 51 / 98 / 157, 38, 0.34; wet Nevsky in December, photograph 24 / 55 / 125, 34, 0.39, ours
+20 / 73 / 152, 37, 0.24. What is left of the difference by day is in the surfaces (deep window reveals, carved
+relief, dark glass: the photograph's darkest quarter lies under 47, ours under 94), by night in the colour of lamp-lit
+snow and of the lamps in a wet roadway.
 
 ### 9.4 Weather states
 
@@ -1109,6 +1226,13 @@ V = 16 km, a normal day); haze 10 km → 0.0002; drizzle 4 km → 0.0005; rain 2
 fog 400 m → 0.005.
 
 ### 9.8 Wet granite, wet asphalt, puddles [E]
+
+Wet ground also throws back more of the low sky at a glancing angle: the sheen of §9.3 is 3.2 times as strong at full
+wetness (`SHEEN_WET` 2.2 in `src/render/sky/patches.js`) [E]. Measured [V] on a photograph of wet Nevsky on a winter
+evening (27 December 2014): the sky overhead 53 of 255, the wet pavement 73 with a spread of 27, the roadway 79 with a
+spread of 34 and the orange of the lamps in it (saturation 0.47). Ours before: sky 74, roadway 24 with a spread of 5.
+Ours now: sky 71; the wet pavement far ahead under the lamps 70–98 (was 23–43); the roadway near the eye is as it was
+(24, spread 6): the lamps are not mirrored in it, which is the ground material's part (street.md §12), not the light's.
 
 Material response is in street.md §12 (albedo × 0.6–0.7, roughness 0.2–0.35 when wet). The dynamics:
 
@@ -1702,6 +1826,8 @@ it; the fact is probably right but I did not read the original.
 | DP25S | Delovoy Peterburg 21.01.2025 (`dp.ru/a/2025/01/21/v-peterburge-nachali-snosit`) and 07.02.2025; Peterburg2.ru news 169050, 169078 | page | the souvenir rows at the Church of the Saviour pulled down from 21.01.2025; the carts at the Catholic church on Nevsky off the list of trading places, the artists stay |
 | IYP | In Your Pocket, "Souvenirs Fair" (наб. канала Грибоедова 2) | page | what the fair behind the church sold, open 09:00–22:00 |
 | SP8C | Sputnik8, ticket page of the Church of the Saviour | summary | open 10:30–18:00, last entry 17:30, closed on Wednesdays |
+| FUK | C. A. Fukuchi, R. K. Fukuchi, M. Duarte, "A public dataset of overground and treadmill walking kinematics and kinetics in healthy individuals", PeerJ 6:e4640 (2018), doi 10.7717/peerj.4640, CC BY 4.0; its table `WBDSinfo.csv` (figshare), read on 2026-12-27 | data file; the means are computed by me from it | the speed walkers choose over ground, slow and fast, by age group; leg length to height |
+| THO | D. M. Thompson, "Kinematics of human gait", course page of the University of Oklahoma Health Sciences Center, read on 2026-12-27 | page | rise and fall of the centre of gravity about 5 cm, sway about 6 cm; the six determinants of gait |
 | KICK | Fontanka and Delovoy Peterburg, March–April 2026 | summary | scooter fleets of 17 000, 13 500 and 12 000; season from March; parking ban in the centre; switch-off on event days |
 | DPB | Delovoy Peterburg 10–13.06.2022 (`dp.ru/a/2022/06/10/Ih_mnogo_i_u_nih_est_kril`) | page | 260 bird species; crows 300 000–350 000; pigeons 300 000–500 000; rats 400 000; 10 000 wintering mallards; tufted duck and coot now common; a mandarin duck in 2022; crows on gilded domes |
 | F25B | Fontanka 01.12.2025 | page | fouled monuments and where; pigeons nest in attics; who feeds them; 10 300 ducks counted; herring gulls as newcomers |
@@ -1723,6 +1849,13 @@ it; the fact is probably right but I did not read the original.
 Sibling documents used as sources: `docs/style/street.md` (overhead wires, stops, tram track, lamp colours,
 palette, the 400 000 luminaires, Palace Square area and paving) and `docs/style/architecture.md` (storey heights,
 courtyards).
+
+Textbooks of gait quoted from memory in §6.6, all [N], none re-read: J. Perry, J. M. Burnfield, *Gait Analysis: Normal and
+Pathological Function*, 2nd ed., 2010 (phases of the cycle, joint angles, the arm); D. A. Winter, *The Biomechanics and
+Motor Control of Human Gait: Normal, Elderly and Pathological*, 2nd ed., 1991 (cadence and stride by pace);
+J. B. Saunders, V. T. Inman, H. D. Eberhart, "The major determinants in normal and pathological gait", J. Bone Joint Surg.
+35-A (1953) (turn and list of the pelvis, the knee under load); M. S. Orendurff et al., "The effect of walking speed on
+center of mass displacement", J. Rehabil. Res. Dev. 41 (2004) (rise and sway by pace).
 
 ### 15.2 Computed — [C]
 

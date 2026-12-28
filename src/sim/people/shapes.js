@@ -56,6 +56,20 @@ const STYLES = [
   { id: 'curls', cap: [24, 29, 29, 29], rec: -2, wave: 0.24, part: 1, full: 0.6, curtain: { end: -146, side: 101, back: 112, wave: 8, in: 8, hem: 5 } },
   { id: 'fade', cap: [13, 13, 2.6, 2.8], up: 1, full: 0.1 },
 ];
+/** How far the loose strands of a style stand off it, millimetres a layer (near.js HAIR_LAYERS): a crop hardly, a head of curls a finger. */
+/** How many times further the forehead of the middle level keeps below a fringe: its hair has half the corners and cuts deeper into the round. */
+export const UNDER_MID = 4.5;
+/**
+ * How far the skull keeps below the hair that lies on it (render.js, the twin): a share of its distance from the middle of the head, from the height
+ * where the hair begins to lie on the forehead (50 mm over the eyes, or round the lower edge of a fringe) upwards, not behind the ears, not on a bald head.
+ * @param {number} y @param {number} z metres from the middle of the head (0.183 up, 0.008 forward) @param {number} rec @param {number} bangs LINE_COL x, w
+ * @param {0|1} [lod]
+ */
+export function underHair(y, z, rec, bangs, lod = 0) {
+  const low = bangs > 0.5 ? 0.001 * bangs - 0.006 : 0.05, span = bangs > 0.5 ? 0.012 : 0.02;
+  return 0.035 * (lod > 0 && bangs > 0.5 ? UNDER_MID : 1) * ramp(low, low + span, y) * (1 - ramp(-0.05, -0.01, z)) * (1 - ramp(4, 10, rec));
+}
+export const looseOf = (st) => st.loose ?? Math.min(6, Math.max(1.2, 0.24 * st.cap[1]));
 /** Names of the styles in the order of the rows. */
 export const HAIR = STYLES.map((s) => s.id);
 export const HAIR_ROW = LIST.length;
@@ -89,7 +103,10 @@ export const TABLE_W = 512;
 export const TABLE_H = HAIR_ROW + STYLES.length * 2;
 /** Column of the head's own sizes: how much wider, higher and deeper than the master's. */
 export const SIZE_COL = HEADS.corners;
-/** Column of a style's hairline, painted on the skin (paint.js): how far it has gone back (mm; 100 and more: a bald crown), 1 when hair lies over the ears. */
+/**
+ * Column of a style's hairline, painted on the skin (paint.js): how far it has gone back (mm; 100 and more: a bald crown), 1 when hair lies over the ears,
+ * how far its loose strands stand off (mm a layer; none under a hat), and how low a fringe hangs (mm over the eyes, 0 none): the forehead keeps below it.
+ */
 export const LINE_COL = TABLE_W - 1;
 
 const bytes = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; };
@@ -111,6 +128,22 @@ export function packNormal(x, y, z, shade) {
   }
   const q = (v) => Math.max(0, Math.min(255, Math.round((v * 0.5 + 0.5) * 255)));
   return q(a) * 65536 + q(b) * 256 + Math.max(0, Math.min(255, Math.round(shade * 255)));
+}
+
+/** How far a corner half-way between two of the net is drawn onto the round of the two (0.5 lies on a sphere through both). */
+export const ROUND = 0.55;
+/**
+ * A corner half-way between two corners of the head's net, on the round of the two (after Boubekeur and Alexa, Phong tessellation): drawn towards the
+ * planes that touch the head at both; not over a fold (a lid, the lips, the wing of the nose), where the two look different ways. The twin of render.js
+ * `pedRound`.
+ * @param {number[]} a @param {number[]} na unit normal @param {number[]} b @param {number[]} nb
+ * @returns {{p: number[], n: number[]}}
+ */
+export function roundOf(a, na, b, nb) {
+  const m = [0, 1, 2].map((q) => (a[q] + b[q]) / 2), dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const k = ROUND * ramp(0.3, 0.8, dot(na, nb)), da = dot([a[0] - m[0], a[1] - m[1], a[2] - m[2]], na), db = dot([b[0] - m[0], b[1] - m[1], b[2] - m[2]], nb);
+  const s = [na[0] + nb[0], na[1] + nb[1], na[2] + nb[2]], l = Math.max(Math.hypot(s[0], s[1], s[2]), 1e-4);
+  return { p: m.map((v, q) => v + 0.5 * k * (da * na[q] + db * nb[q])), n: s.map((v) => v / l) };
 }
 
 let net = null;
@@ -229,7 +262,7 @@ function hairOf(st, k, hat, reach) {
       if (r === SEAM) y4 = p[1];
       if (fringe > 0 && r > SEAM && !hangs) {
         // a fringe hangs over the forehead, free of it, to one height; its last row turns in to the skin
-        const q = [0.36, 0.72, 1, 0.9][r - SEAM - 1], lip = r === rows - 1, y = y4 + (st.bangs + (st.rag || 0) * [0.8, -1, 0.2, -0.5, 1, -0.7, 0.5, -0.2][(j + k) % 8] + 1.5 * Math.sin(ph * 3 + k) + (st.sweep || 0) * Math.sin(ph) - y4) * q, a = Math.atan2(p[0], p[2] + 12), h = [Math.sin(a), 0, Math.cos(a)];
+        const q = [0.36, 0.72, 1, 0.9][r - SEAM - 1], lip = r === rows - 1, y = y4 + (st.bangs + 0.4 * (st.rag || 0) * [0.8, -1, 0.2, -0.5, 1, -0.7, 0.5, -0.2][(j + k) % 8] + 1.5 * Math.sin(ph * 3 + k) + (st.sweep || 0) * Math.sin(ph) - y4) * q, a = Math.atan2(p[0], p[2] + 12), h = [Math.sin(a), 0, Math.cos(a)];
         const R = reach([0, Math.min(y, 95), -12], h) + (lip ? (st.rag ? 1 : -1) : (st.rag ? 5.5 : 3.5) + 5 * (1 - q)), w = fringe;
         p[0] += (h[0] * R - p[0]) * w; p[1] += (y - p[1]) * w; p[2] += (-12 + h[2] * R - p[2]) * w;
       }
@@ -373,7 +406,7 @@ export function shapeTable() {
       const shade = curtain ? 0.76 + 0.24 * ramp(-150, 0, y) - ((i - capN) >= CURTAIN.cols * (CURTAIN.rows - 1) ? 0.3 : 0) : i < TAIL0 ? 0.78 + 0.22 * ramp(-40, 40, y) : 0.95;
       data[o + i * 4 + 3] = packNormal(-nrm[i * 3], nrm[i * 3 + 1], -nrm[i * 3 + 2], shade);
     }
-    data.set([st.bald ? 100 : st.rec || 0, st.curtain ? 1 : 0, 0, 0], o + LINE_COL * 4);
+    data.set([st.bald ? 100 : st.rec || 0, st.curtain ? 1 : 0, hat ? 0 : looseOf(st), st.bangs || 0], o + LINE_COL * 4);
   }));
   table = { data, width: TABLE_W, height: TABLE_H };
   return table;

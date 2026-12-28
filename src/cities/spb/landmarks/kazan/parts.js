@@ -1,6 +1,6 @@
 /**
  * Shared parts of the Kazan Cathedral models (`kazan.js`: the cathedral; `kazan-colonnade-west.js`,
- * `kazan-colonnade-east.js`: the wings of the colonnade with their gate pavilions and generals). One building,
+ * `kazan-colonnade-east.js`: the wings of the colonnade with the passages at their ends (`wing.js`) and the generals). One building,
  * three models so that each loads its near level by its own distance: the wings reach 60 m out towards Nevsky.
  * Every function draws in the frame of the cathedral (see the header of `../kazan.js`); a wing model shifts to it.
  */
@@ -8,18 +8,22 @@ import { onArc, arcPts, bandPoly, kitOrder, pedestal, frieze, nicheFront, DEG } 
 import { statue, baton } from '../../../../world/landmark/ext/monuments/figures.js';
 import { drawSculpt, sculptFiles } from '../../../../world/landmark/sculpt.js';
 import { rng } from '../../../../core/rng.js';
+import { wingFloor, wingColumns, wingTop, wingFarColumns, collideWingEnd } from './wing.js';
 import kutuzovFar from './sculpts/kazan-kutuzov.far.js';
 import barclayFar from './sculpts/kazan-barclay.far.js';
 
 /* --------------------------------------------------------------------------------------- constants */
 export const C = [0, 72.5]; // centre of the colonnade circles
-export const ROWS = [44.0, 47.6, 51.2, 54.8];
-export const R_IN = 43.4, R_OUT = 55.4; // faces of the entablature band
-export const A0 = 24, A1 = 64, NLINE = 9; // radial column lines (degrees off the axis), per wing
-export const B0 = 16.5, B1 = A1 + 2.5; // the band: from the portico to the end of the wing
-export const FLOOR = 1.5, COL_H = 13, COL_D = 1.3, COL_TOP = FLOOR + COL_H; // 14.5
+// Column axes of the four rows. [E, tuned in wave p2: the rows stand 3.1 m apart (2.1 diameters, as the views along
+// the colonnade show) and the eaves reach 53.9 m, where the outline of OSM has 54.2; they were 3.6 m and 55.4.]
+export const ROWS = [44.0, 47.1, 50.2, 53.3];
+export const R_IN = 43.4, R_OUT = 53.9; // faces of the entablature band
+export const A0 = 24; // the first radial line of columns (degrees off the axis); the lines follow every 5° (wing.js)
+export const B0 = 16.5; // the band begins at the side of the portico
+// [E, tuned in wave p2: lower diameter 1.45 m (9 diameters to the 13 m of the column); on the photographs the
+// columns stand 2.3 to 2.8 diameters apart along the garden row, which 1.3 m did not give.]
+export const FLOOR = 1.5, COL_H = 13, COL_D = 1.45, COL_TOP = FLOOR + COL_H; // 14.5
 export const ENT_H = 2.9, ENT_TOP = COL_TOP + ENT_H; // 17.4
-const BAL_H = 1.1;
 const AXIS_Z = -1; // the nave axis (the arms are 31 m wide)
 const HW = 15.5; // half width of the arms
 export const WEST = 46.5, SOUTH = -26.5, NORTH = 25.2, EAST = -24.5, APSE_R = 7.2;
@@ -27,36 +31,50 @@ export const ATTIC_TOP = 21.5, CORNICE_TOP = 22;
 // portico of the north front: six columns, four rows deep
 export const PX = [-11.25, -6.75, -2.25, 2.25, 6.75, 11.25];
 export const PZ = [37.8, 34.2, 30.6, 27.0];
-// the gate pavilions (east one; the west one is mirrored): x from the garden face to the canal face
-export const PAV = { x0: 43.0, x1: 57.6, z0: 61.0, z1: 79.3, passW: 6.4, passH: 9.8, attic: 3.8 };
+// The end of a wing with its passage (the west one; the east one is its mirror image, see wing.js): the straight
+// piece from the garden face `x0` to the outer face `x1`, from `z0` to the face on the square `z1`; `pier` = side
+// of its square piers (the opening between them: 6.4 m, read off the photograph of the east attic against the
+// pilasters); `attic` = height of the attic, `atticD` its depth.
+export const END = { x0: 43.4, x1: 57.6, z0: 51.5, z1: 79.4, pier: 3.9, attic: 3.5, atticD: 12.9 };
 
 export function materials(k) {
   const M = k.M;
-  const stone = '#A69C88';
+  // Pudost stone as the photographs show it in open shade: a pale warm grey, greyer than the ochre plaster of the
+  // walls behind it ([E]: #A69C88 before wave p2; columns measure #BEB6AB under an overcast sky, the wall behind
+  // them 0.92 / 0.83 / 0.71 of that)
+  const stone = '#A8A091';
   return {
-    // Pudost stone: porous, matt, grey-ochre, never painted
+    // Pudost stone: porous, matt, never painted
     stone: k.mat(k.KIND.porous, stone),
     blocks: k.mat(k.KIND.porous, stone, { pattern: k.PATTERN.ashlar, param: 55 }),
-    // darker and greyer near the ground
-    low: k.mat(k.KIND.porous, '#958C7A', { pattern: k.PATTERN.ashlar, param: 45 }),
-    column: k.mat(k.KIND.porous, '#ABA18D'),
-    capital: k.mat(k.KIND.porous, '#B0A692'),
-    reliefGround: k.mat(k.KIND.porous, '#857C6B'),
-    reliefFig: k.mat(k.KIND.porous, '#B9AF9B'),
-    ceiling: k.mat(k.KIND.porous, '#9C927F', { pattern: k.PATTERN.coffers, param: 14 }),
-    granite: k.mat(k.KIND.stone, '#8A7D76'),
+    // the plastered walls between the stone pilasters, painted to go with the stone and yellower than it
+    plaster: k.mat(k.KIND.plaster, '#A08A6C'),
+    // the plinth and the floors: grey granite
+    low: k.mat(k.KIND.stone, '#84868A', { pattern: k.PATTERN.ashlar, param: 45 }),
+    column: k.mat(k.KIND.porous, '#ADA596'),
+    capital: k.mat(k.KIND.porous, '#A39B8E'),
+    // the hollows of friezes and coffers, black with soot
+    hollow: k.mat(k.KIND.porous, '#5E5A55'),
+    reliefGround: k.mat(k.KIND.porous, '#7C766B'),
+    reliefFig: k.mat(k.KIND.porous, '#B4AC9D'),
+    ceiling: k.mat(k.KIND.porous, '#8E877A', { pattern: k.PATTERN.coffers, param: 14 }),
+    granite: k.mat(k.KIND.stone, '#8F9195'),
     graniteRed: k.mat(k.KIND.stone, '#7E5A52'),
+    // the bases of the columns and pilasters are cast iron, dark grey-blue [S: photographs of the north doors]
+    iron: k.mat(k.KIND.iron, '#4B5158'),
     roof: k.mat(k.KIND.roof, '#5A7A6C', { pattern: k.PATTERN.seams, param: 55 }),
-    flatRoof: k.mat(k.KIND.roof, '#6F7570'),
-    farCols: k.mat(k.KIND.porous, '#7D7565'),
+    flatRoof: k.mat(k.KIND.roof, '#5F6462'),
+    farCols: k.mat(k.KIND.porous, '#7B766B'),
     dome: k.mat(k.KIND.roof, '#5F8F7A', { pattern: k.PATTERN.ribs, param: 32 }),
+    domePlain: k.mat(k.KIND.roof, '#5F8F7A'),
     rib: k.mat(k.KIND.roof, '#6E9D88'),
+    pane: k.mat(k.KIND.glass, '#27323A'),
     bronze: k.mat(k.KIND.bronze, '#3B3A33'),
     statue: k.mat(k.KIND.bronze, '#44412F'),
     saint: k.mat(k.KIND.bronze, '#6E6F6C'), // the four in the niches: grey and dull on the photographs, and always in the shade of the columns
     // the generals: dark green-brown patina, greener in the folds (not black)
     general: k.mat(k.KIND.patina, '#433F33'),
-    doors: k.mat(k.KIND.bronze, '#4A4536', { pattern: k.PATTERN.coffers, param: 9 }),
+    doors: k.mat(k.KIND.bronze, '#4A4A52', { pattern: k.PATTERN.coffers, param: 9 }),
     gold: M.gold,
     letters: k.mat(k.KIND.gold, '#C9A23A'),
   };
@@ -66,78 +84,6 @@ export function materials(k) {
 
 /** Angle (degrees from +z towards +x round C) of a wing's line `a` (degrees off the axis): side −1 east, +1 west. */
 export const wingAngle = (side, a) => (side < 0 ? 180 + a : 180 - a);
-
-/** The stylobate of one wing: the floor, three steps on the garden side, a plinth wall outside. */
-export function wingFloor(g, k, Q, side) {
-  const n = g.seg(30, 14, 6);
-  const [ga, gb] = side < 0 ? [wingAngle(side, B0), wingAngle(side, B1)] : [wingAngle(side, B1), wingAngle(side, B0)];
-  g.mat(Q.low).flood(0.7);
-  // the floor slab
-  g.prism({ pts: bandPoly(C, R_IN - 0.6, R_OUT + 0.6, ga, gb, n), y0: 0, y1: FLOOR, bottom: false });
-  // steps down to the garden: eight risers of 0.1875 m, 0.34 m deep
-  if (!g.far) {
-    g.mat(Q.granite);
-    const steps = 8;
-    for (let i = 0; i < steps; i++) {
-      const r1 = R_IN - 0.6 - i * 0.34, r0 = r1 - 0.34;
-      g.prism({ pts: bandPoly(C, r0, r1 + 0.02, ga, gb, n), y0: 0, y1: FLOOR - (i + 1) * (FLOOR / steps), bottom: false });
-    }
-  }
-}
-
-/** The columns of one wing (4 rows x 9 lines), stamped from one part. */
-export function wingColumns(g, k, Q, side, colPart, innerPart) {
-  for (let i = 0; i < NLINE; i++) {
-    const a = wingAngle(side, A0 + ((A1 - A0) * i) / (NLINE - 1));
-    for (let j = 0; j < ROWS.length; j++) {
-      const [x, z] = onArc(C, ROWS[j], a);
-      // the two middle rows, seen between the outer ones, take the lighter column when there is one
-      const part = (j === 1 || j === 2) && innerPart ? innerPart : colPart;
-      if (part) g.put(part, x, FLOOR, z, a);
-      else {
-        // far: a plain shaft
-        g.push().at(x, FLOOR, z).rotY(a);
-        g.box({ w: COL_D * 0.9, h: COL_H, d: COL_D * 0.9, open: 'tb' });
-        g.pop();
-      }
-    }
-  }
-}
-
-/** The beams, ceiling, roof and balustrades over one wing. */
-export function wingTop(g, k, Q, side) {
-  const n = g.seg(36, 16, 6);
-  const lo = wingAngle(side, B0), hi = wingAngle(side, B1);
-  const [ga, gb] = side < 0 ? [lo, hi] : [hi, lo];
-  // outer face: left to right seen from outside = increasing angle
-  const outer = arcPts(C, R_OUT, ga, gb, n);
-  // inner (garden) face: seen from the garden, increasing angle runs right to left
-  const inner = arcPts(C, R_IN, gb, ga, n);
-  g.mat(Q.stone).flood(0.9);
-  if (g.far) {
-    g.prism({ pts: bandPoly(C, R_IN, R_OUT, ga, gb, n), y0: COL_TOP, y1: ENT_TOP + 0.4, bottom: true });
-    return;
-  }
-  const ent = { order: 'corinthian', h: ENT_H, proj: 0.75, depth: 2.2, dentils: true, modillions: g.near, mat: Q.stone };
-  g.entablature({ ...ent, path: outer, y: COL_TOP });
-  g.entablature({ ...ent, path: inner, y: COL_TOP });
-  // architrave beams over the two middle rows
-  const ah = ENT_H * 0.3;
-  for (const r of [ROWS[1], ROWS[2]]) {
-    g.prism({ pts: bandPoly(C, r - 0.55, r + 0.55, ga, gb, n), y0: COL_TOP, y1: COL_TOP + ah, top: false });
-  }
-  // the flat coffered ceiling between the beams, and the roof
-  g.mat(Q.ceiling).flood(0.6);
-  g.prism({ pts: bandPoly(C, R_IN + 2.0, R_OUT - 2.0, ga, gb, n), y0: COL_TOP + ah, y1: ENT_TOP - 0.05, top: false, sides: false });
-  g.mat(Q.flatRoof).flood(0);
-  g.prism({ pts: bandPoly(C, R_IN + 0.3, R_OUT - 0.3, ga, gb, n), y0: ENT_TOP - 0.05, y1: ENT_TOP + 0.12, bottom: false, sides: false });
-  // balustrades along both edges
-  g.mat(Q.stone).flood(0.8);
-  const bo = arcPts(C, R_OUT - 0.35, ga, gb, n);
-  const bi = arcPts(C, R_IN + 0.35, gb, ga, n);
-  g.balustrade({ path: bo, y: ENT_TOP, h: BAL_H, pedestals: 4.6, thick: 0.34 });
-  g.balustrade({ path: bi, y: ENT_TOP, h: BAL_H, pedestals: 3.9, thick: 0.34 });
-}
 
 /**
  * The pier between the portico and a wing: a solid block filling the band from the side of the portico to just
@@ -162,6 +108,8 @@ export function wingPylon(g, k, Q, side, saint, env) {
   g.mat(Q.stone);
   const N = { nw: 2.5, nh: 5.3, ny: 2.0, proj: 0.95, depth: 0.93 }, foot = nicheFront(g, k, { sw: 3.24, sh: COL_H, ...N });
   if (g.near) rosettes(g, { r: N.nw / 2, depth: N.depth, y: N.ny + N.nh - N.nw / 2, z: N.proj });
+  // the square relief over the niche: the Annunciation by the east wing (no free photograph: figures by code), the Flight into Egypt by the west one
+  reliefPanel(g, k, Q, side < 0 ? null : 'flight', 0, 8.35, N.proj, 2.4, 11);
   // the bronze saint, ≈ 4 m
   g.mat(Q.saint).flood(0.7);
   g.push().at(foot[0], foot[1], foot[2]);
@@ -198,8 +146,8 @@ function rosettes(g, { r, depth, y, z }) {
 /** The north portico: 6 x 4 columns, entablature on three sides, coffered ceiling, pediment, the doors. */
 export function northPortico(g, k, Q, colPart, env) {
   const x0 = PX[0] - 1.35, x1 = PX[5] + 1.35, zf = PZ[0] + 0.85;
-  // floor and front steps
-  g.mat(Q.low).flood(0.7);
+  // floor and front steps: grey granite
+  g.mat(Q.granite).flood(0.7);
   g.box({ w: x1 - x0 + 1.2, h: FLOOR, d: zf - NORTH + 0.6, z: (zf + NORTH) / 2 + 0.3, open: 'b' });
   if (!g.far) {
     g.mat(Q.granite);
@@ -220,43 +168,73 @@ export function northPortico(g, k, Q, colPart, env) {
   if (g.far) g.box({ w: x1 - x0, h: ENT_H, d: zf - NORTH, z: (zf + NORTH) / 2, y: COL_TOP });
   else {
     g.entablature({ order: 'corinthian', path, y: COL_TOP, h: ENT_H, proj: 0.75, depth: 2.0, dentils: true, modillions: g.near });
-    // beams over the inner rows and the coffered ceiling
+    // beams over the inner rows and the coffered ceiling, dark with soot
+    g.ao(0.75);
     for (const z of PZ.slice(1)) g.box({ w: x1 - x0 - 2, h: ENT_H * 0.3, d: 1.1, y: COL_TOP, z, open: 't' });
-    g.mat(Q.ceiling).flood(0.6);
+    g.mat(Q.ceiling).flood(0.6).ao(0.62);
     g.box({ w: x1 - x0 - 3.9, h: 0.05, d: zf - NORTH - 2.0, y: COL_TOP + ENT_H * 0.3, z: (zf - 2 + NORTH) / 2, open: 't' });
   }
   // pediment with the gilded eye of Providence, and the roof back to the transept
   g.mat(Q.stone).flood(0.9);
   const w = x1 - x0;
   const ped = g.pediment({ w, rise: 3.3, x: 0, y: ENT_TOP, z: zf, depth: zf - NORTH + 0.2, roofMat: Q.roof, recess: 0.25 });
-  if (!g.far) eye(g, k, Q, 0, ENT_TOP + 0.45, zf - 0.2, 1.9);
-  // the bronze doors (a copy of Ghiberti's Gates of Paradise): ten panels in two leaves, gilded frames
+  if (!g.far) glory(g, k, Q, 0, ENT_TOP + 0.38, zf - 0.22, w / 2 - 1.3, 2.5, true);
+  // The north doors: a bronze copy of Ghiberti's Gates of Paradise, cast from the plaster moulds of the original
+  // (so about 2.9 x 5.5 m with its bronze frame, not the 4.8 x 8.6 m drawn before wave p2), in a carved stone
+  // portal with a cornice; on the cornice two bronze angels hold a vase, over them a dark window and a carved
+  // tablet [S: Shakko, "Main gates of Kazan Cathedral 01", Commons]. The portal with the doors is a photograph.
   if (!g.far) {
     g.push().at(0, FLOOR, NORTH);
-    g.mat(Q.stone);
-    g.box({ w: 6.8, h: 10.4, d: 0.3, open: 'k' });
-    g.mat(Q.doors).flood(1);
-    g.box({ w: 4.8, h: 8.6, d: 0.12, z: 0.2, open: 'k' });
-    if (g.near) {
-      g.mat(Q.gold).flood(0.8);
-      for (let c = 0; c < 2; c++) {
-        for (let r = 0; r < 5; r++) {
-          const x = (c - 0.5) * 2.3, y = 0.6 + r * 1.55;
-          g.box({ w: 1.95, h: 0.06, d: 0.06, x, y, z: 0.3 });
-          g.box({ w: 1.95, h: 0.06, d: 0.06, x, y: y + 1.35, z: 0.3 });
-          g.box({ w: 0.06, h: 1.35, d: 0.06, x: x - 0.95, y, z: 0.3 });
-          g.box({ w: 0.06, h: 1.35, d: 0.06, x: x + 0.95, y, z: 0.3 });
+    g.ao(1).mat(Q.stone).flood(0.9);
+    const portal = g.photo('north-portal', { x: 0, y: 0, z: 0.2 });
+    if (!portal) {
+      // the stand-in by code: the stone frame, the two leaves, ten gilded frames with figures
+      g.box({ w: 3.5, h: 6.3, d: 0.2, open: 'k' });
+      g.box({ w: 3.9, h: 0.8, d: 0.45, y: 6.3, open: 'k' });
+      g.mat(Q.doors).flood(1);
+      g.box({ w: 2.9, h: 5.5, d: 0.1, z: 0.16, open: 'k' });
+      if (g.near) {
+        for (let c = 0; c < 2; c++) for (let r = 0; r < 5; r++) {
+          const x = (c - 0.5) * 1.38, y = 0.3 + r * 1.02;
+          g.mat(Q.gold).flood(0.8);
+          for (const [bw, bh, bx, by] of [[1.2, 0.04, 0, 0], [1.2, 0.04, 0, 0.88], [0.04, 0.88, -0.6, 0], [0.04, 0.88, 0.6, 0]]) g.box({ w: bw, h: bh, d: 0.04, x: x + bx, y: y + by, z: 0.23 });
+          g.mat(Q.statue);
+          g.relief({ w: 1.1, h: 0.8, x, y: y + 0.04, z: 0.2, figures: 3, seed: 31 + c * 5 + r, frame: 0 });
         }
       }
-      g.mat(Q.statue);
-      for (let c = 0; c < 2; c++) for (let r = 0; r < 5; r++) g.relief({ w: 1.8, h: 1.25, x: (c - 0.5) * 2.3, y: 0.65 + r * 1.55, z: 0.26, figures: 3, seed: 31 + c * 5 + r, frame: 0 });
+    } else {
+      // the cornice of the portal stands out over the photograph of it
+      g.box({ w: portal.w + 0.5, h: 0.14, d: 0.5, y: portal.h - 0.02, open: 'k' });
     }
+    const top = portal ? portal.h + 0.12 : 7.1;
+    // the angels with the vase, of dark bronze (kit figures: a stand-in for the group)
+    g.mat(Q.statue).flood(0.8);
+    if (g.near) {
+      g.push().at(0, top, 0.22);
+      g.vase({ h: 0.95, type: 'urn' });
+      for (const sx of [-1, 1]) {
+        g.push().at(sx * 0.62, 0, 0).rotY(-sx * 55);
+        g.figure({ h: 0.98, pose: 'orant', robe: 'long', wings: true });
+        g.pop();
+      }
+      g.pop();
+    } else g.box({ w: 1.9, h: 0.95, d: 0.3, y: top, z: 0.1 });
+    // the window and the tablet over it
+    g.mat(Q.stone).flood(0.9);
+    g.box({ w: 2.5, h: 2.1, d: 0.12, y: top + 0.05, open: 'k' });
+    g.mat(Q.pane).flood(0);
+    g.box({ w: 2.0, h: 1.7, d: 0.05, y: top + 0.25, z: 0.07, open: 'k' });
+    g.mat(Q.hollow).flood(0.9);
+    g.box({ w: 2.3, h: 0.62, d: 0.04, y: top + 2.5, open: 'k' });
+    g.mat(Q.capital);
+    if (g.near) for (let i = 0; i < 5; i++) g.ball({ rx: 0.17, ry: 0.2, rz: 0.05, x: (i - 2) * 0.44, y: top + 2.81, z: 0.03 });
     // two more bronze saints in niches either side of the doors: a slab before the wall with the hollow in it (a plain wall has no hole to look into)
     // [S: photos of the portico]: Andrew the First-called (V. Demut-Malinovsky) on the left of the doors, John the Baptist (I. Martos) on the right
     for (const s of [-1, 1]) {
       const x = s * 4.68;
       let foot = [x, 1.8, 0.42];
       if (g.near) { g.mat(Q.stone).flood(0.8); foot = nicheFront(g, k, { x, sw: 2.5, sh: 8.4, nw: 2.05, nh: 5.4, ny: 1.8, proj: 0.75, depth: 0.74 }); }
+      reliefPanel(g, k, Q, s < 0 ? 'shepherds' : 'magi', x, 8.75, 0.02, 2.4, s < 0 ? 23 : 37);
       g.mat(Q.saint).flood(0.7);
       g.push().at(...foot);
       if (!claySaint(g, env, DOOR_SAINTS[s < 0 ? 0 : 1], DOOR_SAINT)) {
@@ -273,115 +251,40 @@ export function northPortico(g, k, Q, colPart, env) {
   return ped;
 }
 
-/** The radiant eye of Providence in a triangle, gilded, centred on `x` with its foot at `y`, plane `z`. */
-function eye(g, k, Q, x, y, z, s) {
-  g.push().at(x, y, z).mat(Q.gold).flood(1.2);
-  const t = [[-s * 0.55, 0], [s * 0.55, 0], [0, s * 0.95]];
-  g.extrude({ pts: t, z0: 0, z1: 0.12 });
-  g.mat(k.mat(k.KIND.gold, '#B8922E'));
-  g.ball({ rx: s * 0.17, ry: s * 0.1, rz: 0.04, y: s * 0.34, z: 0.14 });
-  // rays
-  g.mat(Q.gold);
-  const n = g.near ? 16 : 8;
+/**
+ * The glory of a pediment: the eye of Providence in a triangle with rays all round it, as far as the mouldings of
+ * the tympanum let them reach (about two fifths of its width). `hw`, `rise` = half the width and the height of the
+ * tympanum above `y`, `z` = its plane. Gilded on the north front, of the stone of the wall on the south and west
+ * ones [S: photographs of the three pediments].
+ */
+function glory(g, k, Q, x, y, z, hw, rise, gilded) {
+  const s = 1.15, cy = rise * 0.4, n = g.near ? 44 : 22, R = hw * 0.4;
+  g.push().at(x, y, z).mat(gilded ? Q.gold : Q.capital).flood(gilded ? 1.3 : 1);
   for (let i = 0; i < n; i++) {
-    const a = -80 + (160 * i) / (n - 1);
-    const L = s * (i % 2 ? 0.75 : 1.05);
-    g.push().at(0, s * 0.34, 0.02).rotZ(-a);
-    g.box({ w: s * 0.05, h: L, d: 0.05, y: s * 0.55 });
-    g.pop();
+    const a = (i / n) * TAU + 0.07, dx = Math.sin(a), dy = Math.cos(a);
+    let L = R * (i % 2 ? 0.62 : 1) * (0.88 + 0.12 * Math.abs(dx));
+    if (dy < -1e-3) L = Math.min(L, (cy - 0.1) / -dy);
+    const slope = dy + (rise * Math.abs(dx)) / hw;
+    if (slope > 1e-3) L = Math.min(L, (rise - 0.2 - cy) / slope);
+    const r0 = s * 0.42, w0 = 0.05 + L * 0.03, w1 = 0.015, px = dy, py = -dx;
+    if (L < r0 + 0.2) continue;
+    g.quad([dx * r0 - px * w1, cy + dy * r0 - py * w1, 0.03], [dx * r0 + px * w1, cy + dy * r0 + py * w1, 0.03], [dx * L + px * w0, cy + dy * L + py * w0, 0.03], [dx * L - px * w0, cy + dy * L - py * w0, 0.03]);
   }
+  g.extrude({ pts: [[-s * 0.6, cy - s * 0.38], [s * 0.6, cy - s * 0.38], [0, cy + s * 0.66]], z0: 0, z1: 0.1 });
+  g.mat(gilded ? k.mat(k.KIND.gold, '#B8922E') : Q.hollow);
+  if (g.near) g.ball({ rx: s * 0.2, ry: s * 0.11, rz: 0.04, y: cy - 0.02, z: 0.12 });
   g.pop();
 }
 
-/** A gate pavilion at the end of a wing: `side` −1 east (by the canal), +1 west. */
-export function pavilion(g, k, Q, side, relief) {
-  const s = side;
-  const xa = s * PAV.x0, xb = s * PAV.x1; // garden face, outer face
-  const xm = (xa + xb) / 2;
-  const pw = PAV.passW, z0 = PAV.z0, z1 = PAV.z1;
-  const xl = Math.min(xa, xb), xr = Math.max(xa, xb);
-  const pl = xm - pw / 2, pr = xm + pw / 2;
-  const top = ENT_TOP, atticTop = top + PAV.attic;
-  g.mat(Q.blocks).flood(0.9);
-  // two piers either side of the passage, the block over it
-  for (const [a, b] of [[xl, pl], [pr, xr]]) g.box({ w: b - a, h: COL_TOP, d: z1 - z0, x: (a + b) / 2, z: (z0 + z1) / 2, open: 'b' });
-  const springY = PAV.passH - pw / 2;
-  g.mat(Q.stone);
-  g.box({ w: pw, h: COL_TOP - PAV.passH, d: z1 - z0, x: xm, y: PAV.passH, z: (z0 + z1) / 2 });
-  // the arch heads front and back
-  for (const [zz, rot] of [[z1, 0], [z0, 180]]) {
-    g.push().at(xm, 0, zz).rotY(rot);
-    g.extrude({ pts: archSpandrel(pw, springY, PAV.passH, g.seg(14, 7, 3)), z0: -0.01, z1: 0.0 });
-    if (!g.far) {
-      g.arch({ w: pw, rise: pw / 2, thick: 0.55, depth: 0.25, y: springY, z: 0.25, faces: 'fs' });
-      g.box({ w: 0.9, h: 1.1, d: 0.35, y: PAV.passH - 0.35, z: 0.1 }); // keystone
-      // imposts
-      for (const sx of [-1, 1]) g.box({ w: 0.9, h: 0.4, d: 0.3, x: sx * (pw / 2 + 0.1), y: springY - 0.4, z: 0.1 });
-    }
-    g.pop();
-  }
-  // the barrel vault of the passage, coffered
-  if (!g.far) {
-    g.mat(Q.ceiling).flood(0.5);
-    g.vault({ w: pw, rise: pw / 2, x: xm, y: springY, z0: z1, z1: z0 });
-    g.mat(Q.blocks).flood(0.5);
-    g.quad([pl, 0, z1], [pl, 0, z0], [pl, springY, z0], [pl, springY, z1]);
-    g.quad([pr, 0, z0], [pr, 0, z1], [pr, springY, z1], [pr, springY, z0]);
-  }
-  // pilasters on every face, a framed niche with a tablet on the two faces without the arch
+/** A square relief of the north front (F. Gordeev) over a niche: the photograph where there is one, figures by code where there is none (the stand-in). */
+function reliefPanel(g, k, Q, id, x, y, z, w, seed) {
+  if (g.far) return;
   g.mat(Q.stone).flood(0.9);
-  const fw = xr - xl;
-  const ring = [[xl, z1], [xr, z1], [xr, z0], [xl, z0]];
-  if (!g.far) {
-    k.eachSegment(kitOrder(ring), true, (a, len, deg) => {
-      const arched = Math.abs(len - fw) < 0.01; // the Nevsky and the colonnade faces carry the arch
-      g.push().at(a[0], 0, a[1]).rotY(deg);
-      const xs = arched ? [0.9, len - 0.9, len / 2 - pw / 2 - 1.25, len / 2 + pw / 2 + 1.25] : [0.9, len - 0.9, len / 2 - 3.6, len / 2 + 3.6];
-      for (const px of xs) g.pilaster({ order: 'corinthian', x: px, y: 0, h: COL_TOP, w: COL_D, proj: 0.3, capMat: Q.capital });
-      if (!arched) {
-        // a frontispiece with a tall niche and an urn, and a tablet above it
-        const foot = nicheFront(g, k, { x: len / 2, sw: 4.6, sh: COL_TOP - 0.2, proj: 0.6, nw: 2.4, nh: 6.4, ny: 2.6, depth: 0.9 });
-        if (g.near) {
-          g.push().at(foot[0], foot[1], foot[2]);
-          g.vase({ h: 1.9, type: 'urn' });
-          g.pop();
-        }
-        g.box({ w: 3.6, h: 1.8, d: 0.12, x: len / 2, y: 10.6, z: 0.6 });
-      }
-      g.pop();
-    });
-  }
-  if (g.far) g.box({ w: fw, h: atticTop - COL_TOP, d: z1 - z0, x: xm, y: COL_TOP, z: (z0 + z1) / 2 });
-  else {
-    g.entablature({ order: 'corinthian', path: kitOrder(ring), closed: true, y: COL_TOP, h: ENT_H, proj: 0.75, dentils: true, modillions: g.near });
-    g.box({ w: fw - 0.3, h: 0.01, d: z1 - z0 - 0.3, x: xm, y: COL_TOP, z: (z0 + z1) / 2, open: 'b' });
-    g.mat(Q.blocks);
-    g.box({ w: fw - 0.2, h: atticTop - top, d: z1 - z0 - 0.2, x: xm, y: top, z: (z0 + z1) / 2 });
-    g.mat(Q.stone);
-    g.sweep({ path: kitOrder(ring.map(([x, z]) => [xm + (x - xm) * (fw - 0.2) / fw, (z0 + z1) / 2 + (z - (z0 + z1) / 2) * (z1 - z0 - 0.2) / (z1 - z0)])), closed: true, y: atticTop - 0.6, profile: [[0, 0], [0.12, 0.15], [0.3, 0.42], [0.32, 0.6], [0, 0.6]] });
-  }
-  // the roof
-  g.mat(Q.roof).flood(0);
-  g.box({ w: fw - 0.6, h: 0.3, d: z1 - z0 - 0.6, x: xm, y: atticTop - 0.1, z: (z0 + z1) / 2, open: 'b' });
-  // the relief on the attic, facing Nevsky, and the same on the colonnade side
-  if (!g.far) {
-    g.mat(Q.stone).flood(1.0);
-    for (const [zz, rot, seed] of [[z1 - 0.1, 0, relief.seed], [z0 + 0.1, 180, relief.seed + 7]]) {
-      g.push().at(xm, 0, zz).rotY(rot);
-      frieze(g, k, { w: fw - 2.2, h: PAV.attic - 0.9, y: top + 0.45, z: 0.05, n: 12, seed, ground: Q.reliefGround, fig: Q.reliefFig, depth: 0.35 });
-      g.pop();
-    }
-  }
-}
-
-/** Front-view polygon of the wall over an arch: from the springing line up to `top`, with the round head cut out. */
-function archSpandrel(w, spring, top, n) {
-  const pts = [[w / 2, spring], [w / 2, top], [-w / 2, top], [-w / 2, spring]];
-  for (let i = n; i >= 0; i--) {
-    const a = Math.PI - (Math.PI * i) / n;
-    pts.push([(-w / 2) * Math.cos(Math.PI - a), spring + (w / 2) * Math.sin(a)]);
-  }
-  return pts;
+  const p = id ? g.photo(id, { x, y, z: z + 0.05, w }) : null, h = p ? p.h : w;
+  if (!p && g.near) frieze(g, k, { w, h, x, y, z: z + 0.02, n: 4, seed, frame: 0.02, ground: Q.reliefGround, fig: Q.reliefFig, depth: 0.3 });
+  else if (!p) { g.mat(Q.reliefGround); g.box({ w, h, d: 0.04, x, y, z: z + 0.02, open: 'k' }); }
+  g.mat(Q.stone);
+  if (g.near) for (const [bw, bh, bx, by] of [[w + 0.36, 0.18, 0, -0.18], [w + 0.36, 0.18, 0, h], [0.18, h, -w / 2 - 0.09, 0], [0.18, h, w / 2 + 0.09, 0]]) g.box({ w: bw, h: bh, d: 0.14, x: x + bx, y: y + by, z: z + 0.07 });
 }
 
 /* ---------------------------------------------------------------------------------------- the body */
@@ -429,11 +332,11 @@ export function body(g, k, Q) {
     margin: 0.9,
     plinth: { h: FLOOR, proj: 0.25, mat: Q.low },
     storeys: [
-      { h: 6.6, mat: Q.blocks, window: { w: 2.0, h: 3.6, sill: 1.4, surround: 'architrave', pediment: 'cornice', lit: 0.5, bars: [2, 4] } },
-      { h: 6.4, mat: Q.stone, window: { w: 1.9, h: 2.9, sill: 1.2, surround: 'band', lit: 0.4, bars: [2, 3] }, belt: { h: ENT_H, proj: 0.75, entablature: true, dentils: true } },
+      { h: 6.6, mat: Q.plaster, window: { w: 2.0, h: 3.6, sill: 1.4, surround: 'architrave', pediment: 'cornice', lit: 0.5, bars: [2, 4] } },
+      { h: 6.4, mat: Q.plaster, window: { w: 1.9, h: 2.9, sill: 1.2, surround: 'band', lit: 0.4, bars: [2, 3] }, belt: { h: ENT_H, proj: 0.75, entablature: true, dentils: true } },
     ],
     trimMat: Q.stone,
-    order: { order: 'corinthian', from: 0, to: 1, type: 'pilaster', d: COL_D, capMat: Q.capital },
+    order: { order: 'corinthian', from: 0, to: 1, type: 'pilaster', d: COL_D, mat: Q.column, capMat: Q.capital, baseMat: Q.iron },
     segments,
     cornice: false,
   });
@@ -492,54 +395,81 @@ export function roofs(g, k, Q) {
   }
 }
 
-/** The crossing: podium, drum, dome, lantern, cross. */
+/**
+ * The crossing: the round podium over the roofs, the drum on a plain foot, the blocking course, the ring of round
+ * windows in stone frames at the foot of the dome, the dome, the lantern, the ball and the cross.
+ * Levels [E, wave p2: read off a telephoto view from the square (Perituss, Commons, CC0), scaled by the dome's
+ * 17.7 m and the cross at 71.5 m]: foot of the pilasters 38, their entablature 47 to 49, the ring of round windows
+ * 50.2 to 53.8, the dome to 61, the lantern to 66, the ball at 66.7. Before: a drum of 17 m from the roofs, a plain
+ * ring under a smaller dome, a stone lantern with a gilded onion.
+ */
 export function dome(g, k, Q) {
+  const n = g.seg(48, 24, 12), FOOT = 38, DR = 9.7, L0 = 50.2, L1 = 53.8, RL = 9.0, TOP = 71.5;
   // round podium over the crossing (the OSM part of radius 17 from 22 to 30.5)
   g.mat(Q.blocks).flood(0.6);
-  g.cyl({ r: 15.6, h: 26 - CORNICE_TOP, y: CORNICE_TOP, segments: g.seg(48, 24, 10) });
+  g.cyl({ r: 15.6, h: 26 - CORNICE_TOP, y: CORNICE_TOP, segments: n });
   if (!g.far) {
     g.mat(Q.stone);
-    g.lathe({ profile: [[15.6, 25.6], [15.8, 25.75], [16.0, 26.0], [15.0, 26.0]], segments: g.seg(48, 24, 10) });
+    g.lathe({ profile: [[15.6, 25.6], [15.8, 25.75], [16.0, 26.0], [15.0, 26.0]], segments: n });
   }
   g.mat(Q.roof).flood(0);
-  g.lathe({ profile: [[15.4, 26.0], [12.4, 28.6], [10.6, 30.5]], segments: g.seg(48, 24, 10) });
-  // the drum: 16 tall windows between Corinthian pilasters
+  g.lathe({ profile: [[15.4, 26.0], [12.4, 28.6], [10.4, 30.5]], segments: n });
+  // the plain foot of the drum
+  g.mat(Q.blocks).flood(0.9);
+  g.lathe({ profile: [[DR + 0.35, 30.3], [DR + 0.35, FOOT - 0.5], [DR + 0.5, FOOT - 0.35], [DR + 0.5, FOOT], [DR - 0.2, FOOT]], segments: n, crease: 30 });
+  // the drum: 16 tall square-headed windows with light bars between Corinthian pilasters, a full entablature
   g.mat(Q.stone).flood(1);
   const dr = g.drum({
-    r: 9.6, h: 17.0, n: 16, y: 30.5, mat: Q.blocks, trimMat: Q.stone,
-    window: { w: 1.5, h: 5.6, sill: 5.4, head: 'round', surround: 'band', lit: 0.25, bars: [2, 4] },
-    pilasters: { order: 'corinthian', w: 0.85 },
-    cornice: { h: 1.4, proj: 0.7, entablature: true, dentils: true },
-    base: { h: 1.2, proj: 0.25 },
+    r: DR, h: 9.0, n: 16, y: FOOT, mat: Q.plaster, trimMat: Q.stone,
+    window: { w: 1.55, h: 6.3, sill: 1.1, head: 'flat', surround: 'band', lit: 0.25, bars: [3, 6] },
+    pilasters: { order: 'corinthian', w: 0.95 },
+    cornice: { h: 2.0, proj: 0.75, entablature: true, dentils: true },
+    base: { h: 0.6, proj: 0.2 },
   });
-  // attic ring under the dome
-  g.mat(Q.blocks).flood(0.7);
-  g.cyl({ r: 9.3, h: 50.5 - dr.top, y: dr.top, segments: g.seg(48, 24, 10) });
+  // the blocking course over the cornice
+  g.mat(Q.stone).flood(0.8);
+  g.lathe({ profile: [[DR - 0.15, dr.top - 0.05], [DR - 0.15, L0 - 0.2], [DR - 0.05, L0 - 0.1], [DR - 0.05, L0], [RL - 0.3, L0]], segments: n, crease: 30 });
+  // the foot of the dome: an upright band of the same copper, sixteen round windows in stone frames with little pediments
+  g.mat(Q.domePlain).flood(0.9);
+  g.lathe({ profile: [[RL, L0], [RL, L1 - 0.25], [RL - 0.12, L1]], segments: n, crease: 30 });
   if (!g.far) {
-    g.mat(Q.stone);
-    g.lathe({ profile: [[9.3, 50.1], [9.5, 50.25], [9.55, 50.5], [9.0, 50.5]], segments: g.seg(48, 24, 10) });
+    const oct = [];
+    for (let i = 0; i < 10; i++) oct.push([0.5 * Math.cos((i / 10) * TAU), 1.55 + 0.72 * Math.sin((i / 10) * TAU)]);
+    for (let i = 0; i < 16; i++) {
+      g.push().rotY(i * 22.5).at(0, L0, RL - 0.12);
+      g.mat(Q.stone).flood(0.9);
+      g.box({ w: 1.7, h: g.near ? 2.7 : 3.0, d: 0.5, y: 0.16, z: 0.08, open: 'kb' });
+      if (g.near) {
+        g.box({ w: 2.0, h: 0.16, d: 0.6, z: 0.1 });
+        g.extrude({ pts: [[-1.0, 2.86], [1.0, 2.86], [0, 3.4]], z0: -0.1, z1: 0.38 });
+      }
+      g.mat(Q.pane).flood(0);
+      if (g.near) g.extrude({ pts: oct, z0: 0.33, z1: 0.345 });
+      else g.quad([-0.45, 0.9, 0.34], [0.45, 0.9, 0.34], [0.45, 2.2, 0.34], [-0.45, 2.2, 0.34]);
+      g.pop();
+    }
   }
-  // the ribbed dome, green-grey painted metal, raised a little above a hemisphere
+  // the dome: copper gone green, 32 ribs, a little lower than a hemisphere
   g.mat(Q.dome).flood(0.9);
-  const d = g.dome({ type: 'hemisphere', r: 9.0, h: 10.0, y: 50.5, top: 1.3, ribs: g.near ? 32 : 0, ribMat: Q.rib });
-  // the lantern: a little round drum with windows, a gilded cupola, ball and cross
-  g.mat(Q.stone).flood(1);
-  g.push().at(0, d.top - 0.15, 0);
-  g.cyl({ r: 1.45, h: 2.3, segments: g.seg(16, 10, 6) });
-  if (!g.far) for (let i = 0; i < 8; i++) {
-    g.push().rotY(i * 45 + 22.5);
-    g.window({ w: 0.45, h: 1.2, head: 'round', x: 0, y: 0.5, z: 1.45, reveal: 0.12, bars: [1, 2], lit: 0.6 });
-    g.pop();
+  const d = g.dome({ type: 'hemisphere', r: RL - 0.12, h: 7.5, y: L1, top: 2.3, ribs: g.near ? 32 : 0, ribMat: Q.rib });
+  // the lantern: a concave skirt, a slim round body with eight openings, a cap; all of the dome's copper
+  const y0 = d.top - 0.12;
+  g.mat(Q.domePlain).flood(0.9);
+  g.lathe({ profile: [[2.55, y0], [1.9, y0 + 0.35], [1.5, y0 + 0.9], [1.35, y0 + 1.5], [1.35, y0 + 3.6], [1.58, y0 + 3.7], [1.58, y0 + 3.9], [1.2, y0 + 4.3], [0.7, y0 + 4.75], [0.3, y0 + 5.0], [0.3, y0 + 5.35], [0, y0 + 5.35]], segments: g.seg(20, 12, 8), crease: 40 });
+  if (g.near) {
+    g.mat(Q.pane).flood(0);
+    for (let i = 0; i < 8; i++) {
+      g.push().rotY(i * 45 + 22.5).at(0, y0 + 1.75, 1.33);
+      g.box({ w: 0.5, h: 1.5, d: 0.06 });
+      g.pop();
+    }
   }
+  // the gilded ball and the cross, thick enough to read from Nevsky and across the city (0.12 m vanished)
   g.mat(Q.gold).flood(1.6);
-  g.lathe({ profile: [[1.55, 2.3], [1.6, 2.45], [1.5, 2.6]], segments: g.seg(16, 10, 6) });
-  const cu = g.dome({ type: 'onion', r: 1.45, h: 3.0, y: 2.6, bulge: 1.25 });
-  g.ball({ r: 0.42, y: cu.top + 0.3 });
-  const crossH = 71.5 - (d.top - 0.15 + cu.top + 0.7);
-  g.push().at(0, cu.top + 0.7, 0);
-  // a gilded cross with members thick enough to read from Nevsky and across the city (0.12 m vanished)
-  g.cross({ h: crossH, type: 'latin', ball: 0, thick: Math.max(0.22, crossH * 0.065) });
-  g.pop();
+  const by = y0 + 5.35 + 0.72;
+  g.ball({ r: 0.8, y: by });
+  g.push().at(0, by + 0.7, 0);
+  g.cross({ h: TOP - by - 0.7, type: 'latin', ball: 0, thick: Math.max(0.22, (TOP - by - 0.7) * 0.065) });
   g.pop();
 }
 
@@ -561,10 +491,10 @@ export function sidePorticos(g, k, Q) {
     }
     const p = g.portico({
       x: rot === 90 ? -AXIS_Z : 0, y: 0, z, w, n: 6, depth: rot === 90 ? 4.6 : 7.6, order: 'corinthian', h: COL_H, d: COL_D, fluted: true,
-      mat: Q.column, capMat: Q.capital, steps: 8, stepRise: FLOOR / 8, stepRun: 0.34, entablature: { h: ENT_H, dentils: true, modillions: g.near },
+      mat: Q.column, capMat: Q.capital, baseMat: Q.iron, steps: 8, stepRise: FLOOR / 8, stepRun: 0.34, entablature: { h: ENT_H, dentils: true, modillions: g.near },
       pediment: { rise: 3.3, recess: 0.25 }, roofMat: Q.roof, pilasters: true,
     });
-    if (!g.far && p.front !== undefined) eye(g, k, Q, rot === 90 ? -AXIS_Z : 0, ENT_TOP + 0.45, p.front + 0.5, 1.9);
+    if (!g.far && p.front !== undefined) glory(g, k, Q, rot === 90 ? -AXIS_Z : 0, ENT_TOP + 0.38, p.front + 0.5, w / 2 - 0.3, 2.5, false);
     g.pop();
   }
 }
@@ -802,7 +732,20 @@ function columnPart(g, Q) {
   if (g.far) return null;
   return g.part((p) => {
     p.mat(Q.column).flood(1.1);
-    p.column({ order: 'corinthian', h: COL_H, d: COL_D, fluted: true, mat: Q.column, capMat: Q.capital, baseMat: Q.column });
+    p.column({ order: 'corinthian', h: COL_H, d: COL_D, fluted: true, mat: Q.column, capMat: Q.capital, baseMat: Q.iron });
+  });
+}
+
+/** At mid distance the two middle rows of a wing, seen only between the others: a tapered shaft, a block for the capital, the iron base. */
+function midColumnPart(g, Q) {
+  return g.part((p) => {
+    const r = COL_D / 2;
+    p.mat(Q.iron).flood(1.1);
+    p.box({ w: COL_D * 1.3, h: 0.45, d: COL_D * 1.3, open: 'b' });
+    p.mat(Q.column);
+    p.lathe({ profile: [[r, 0.45], [r, COL_H * 0.36], [r * 0.85, COL_H - 1.5]], segments: 10 });
+    p.mat(Q.capital);
+    p.box({ w: COL_D * 1.12, h: 1.5, d: COL_D * 1.12, y: COL_H - 1.5, open: 't' });
   });
 }
 
@@ -823,22 +766,23 @@ export function buildBody(k, env) {
   return g;
 }
 
-/** One wing of the colonnade (`side` −1 east, +1 west) with its gate pavilion and general, in the cathedral frame. */
+/** One wing of the colonnade (`side` −1 east, +1 west) with the passage at its end and its general, in the cathedral frame. */
 function drawWing(g, k, Q, side, env) {
-  wingFloor(g, k, Q, side);
+  // wing.js draws the west wing; the east one is its mirror image
+  g.push();
+  if (side < 0) g.mirrorX();
+  wingFloor(g, k, Q);
   g.mat(Q.column).flood(1.1);
-  if (g.far) {
-    // a band in the average colour of columns and the shade between them
-    g.mat(Q.farCols);
-    const [ga, gb] = side < 0 ? [wingAngle(side, A0 - 1), wingAngle(side, A1 + 1)] : [wingAngle(side, A1 + 1), wingAngle(side, A0 - 1)];
-    g.prism({ pts: bandPoly(C, ROWS[0], ROWS[3], ga, gb, 5), y0: FLOOR, y1: COL_TOP, top: false, bottom: false });
-  } else {
+  if (g.far) wingFarColumns(g, k, Q);
+  else {
     // the middle rows: the same column with fewer segments round the shaft and the capital
-    const inner = g.near ? columnPart(k.geo({ lod: 'near', quality: 0.5 * (g.quality || 1), seed: g.seed }), Q) : null;
-    wingColumns(g, k, Q, side, columnPart(g, Q), inner);
+    const inner = g.near ? columnPart(k.geo({ lod: 'near', quality: 0.5 * (g.quality || 1), seed: g.seed }), Q) : midColumnPart(g, Q);
+    wingColumns(g, k, Q, columnPart(g, Q), inner);
   }
-  wingTop(g, k, Q, side);
-  pavilion(g, k, Q, side, { seed: side < 0 ? 17 : 41 });
+  // the attic reliefs: "Moses brings water out of the rock" (I. Martos) on the east passage is a photograph; "The
+  // brazen serpent" (I. Prokofiev) on the west one has no free photograph and is figures by code (a stand-in)
+  wingTop(g, k, Q, side < 0 ? (gg, w) => gg.photo('moses', { x: 0, y: 0, z: 0.04, w }) : null);
+  g.pop();
   generals(g, k, Q, side, env);
 }
 
@@ -858,34 +802,9 @@ export function collideBody(c) {
   for (const z of PZ) for (const x of PX) c.cylinder({ x, z, r: COL_D / 2 + 0.05, n: 8, y0: FLOOR, y1: COL_TOP });
 }
 
-/** Collision of one wing: floor, garden steps (as a ramp), the plinth outside, columns, roof, pavilion, general. */
+/** Collision of one wing (wing.js) and of its general. */
 function collideWing(c, side) {
-  const lo = wingAngle(side, B0), hi = wingAngle(side, B1);
-  const [ga, gb] = side < 0 ? [lo, hi] : [hi, lo];
-  c.floor(bandPoly(C, R_IN - 0.6, R_OUT + 0.6, ga, gb, 24), FLOOR);
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const a0 = ga + ((gb - ga) * i) / n, a1 = ga + ((gb - ga) * (i + 1)) / n;
-    const p = onArc(C, R_IN - 0.6, a0), q = onArc(C, R_IN - 0.6, a1);
-    const p2 = onArc(C, R_IN - 0.6 - 2.72, a0), q2 = onArc(C, R_IN - 0.6 - 2.72, a1);
-    c.ramp([p2[0], 0, p2[1]], [q2[0], 0, q2[1]], [q[0], FLOOR, q[1]], [p[0], FLOOR, p[1]]);
-    const o0 = onArc(C, R_OUT + 0.6, a0), o1 = onArc(C, R_OUT + 0.6, a1);
-    if (side < 0) c.wall(o1, o0, 0, FLOOR);
-    else c.wall(o0, o1, 0, FLOOR);
-  }
-  for (let i = 0; i < NLINE; i++) {
-    const a = wingAngle(side, A0 + ((A1 - A0) * i) / (NLINE - 1));
-    for (const r of ROWS) {
-      const [x, z] = onArc(C, r, a);
-      c.cylinder({ x, z, r: COL_D / 2 + 0.05, n: 8, y0: FLOOR, y1: COL_TOP });
-    }
-  }
-  c.floor(bandPoly(C, R_IN, R_OUT, ga, gb, 24), ENT_TOP + 0.1);
-  // the pavilion: two piers and the block over the passage
-  const xa = side * PAV.x0, xb = side * PAV.x1, xm = (xa + xb) / 2;
-  const xl = Math.min(xa, xb), xr = Math.max(xa, xb), pl = xm - PAV.passW / 2, pr = xm + PAV.passW / 2;
-  for (const [a, b] of [[xl, pl], [pr, xr]]) c.box({ x: (a + b) / 2, z: (PAV.z0 + PAV.z1) / 2, w: b - a, d: PAV.z1 - PAV.z0, y0: 0, y1: ENT_TOP + PAV.attic });
-  c.box({ x: xm, z: (PAV.z0 + PAV.z1) / 2, w: PAV.passW, d: PAV.z1 - PAV.z0, y0: PAV.passH - 0.4, y1: ENT_TOP + PAV.attic });
+  collideWingEnd(c, side);
   for (const o of GENERALS) if (o.side === side) {
     c.cylinder({ x: o.x, z: o.z, r: STAND.platform, n: 16, y0: 0, y1: STAND.py });
     c.box({ x: o.x, z: o.z, w: STAND.plinth, d: STAND.plinth, y0: 0, y1: 8.6 });
@@ -921,12 +840,14 @@ export function wingModel(side) {
     radius: 51,
     height: 23,
     clear: [
-      // the colonnade, its garden steps and the gate pavilion (the garden fountain and benches in the middle stay)
+      // the colonnade, its garden steps and the passage at its end (the garden fountain and benches in the middle stay)
       { x: side * 47 - OX, z: 52 - OZ, r: 14, props: ['lamp', 'bench', 'bollard'], barriers: true },
+      { x: side * 50.5 - OX, z: 68 - OZ, r: 13, props: ['lamp', 'bench', 'bollard'], barriers: true },
       // the general and his pedestal
       ...GENERALS.filter((o) => o.side === side).map((o) => ({ x: o.x - OX, z: o.z - OZ, r: 8.2, props: true, barriers: true })),
     ],
     flood: FLOOD,
+    ...(side < 0 ? { photos: 'kazan' } : null), // the relief of the east attic is in the cathedral's atlas (docs/photos.md)
     // the middle of the arc seen from the garden (the centre of the colonnade circles)
     studio: { detail: [side * -0.7, 9, -26, 34, side * -44, 8] },
   };

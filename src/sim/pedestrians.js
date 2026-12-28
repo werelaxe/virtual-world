@@ -492,7 +492,7 @@ function writeLineup(s, dt) {
     if (e.animate) {
       // walk on the spot (the gait cycle runs, the figure stays)
       const v = data[o + L.SPEED];
-      const S = strideOf(data[o + L.H], v, data[o + L.SEED]);
+      const S = strideOf(data[o + L.H], v, data[o + L.SEED], data[o + L.OLD], data[o + L.CHILD]);
       data[o + L.PHASE] = (data[o + L.PHASE] + (dt * v) / S) % 1;
     }
     const d = hyp(data[o] - cam.x, data[o + 2] - cam.z);

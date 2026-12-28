@@ -160,7 +160,7 @@ export class Scenes {
     this.distance = 160;
     this.share = 1;
     /** Figures asked for at the last `want`, by scene. */
-    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, bark: 0, touts: 0, lawn: 0, watch: 0, feast: 0 };
+    this.counts = { music: 0, art: 0, stalls: 0, queue: 0, gather: 0, wedding: 0, fish: 0, steps: 0, terrace: 0, smoke: 0, bark: 0, touts: 0, lawn: 0, watch: 0, feast: 0 };
     /** The New Year and the fireworks. */
     this.feast = new Feast(this);
     /** Crowd seconds before which no megaphone calls again. */
@@ -422,6 +422,7 @@ export class Scenes {
     scene('stalls', this._stalls, 70);
     scene('wedding', this._weddings, 60);
     scene('queue', this._queues, 130);
+    scene('gather', this._gatherings, 70);
     scene('steps', this._steps, 100);
     scene('fish', this._fishers, 30);
     scene('terrace', this._terraces, 90);
@@ -1059,9 +1060,9 @@ export class Scenes {
     const W = c.weather;
     const fig = c.demand.figures;
     const h = c.hour;
-    const run = (id, x, z, dx, dz, n01, hours, shut, door, most = 110) => {
+    const run = (id, x, z, dx, dz, n01, hours, shut, door, most = 110, path = null) => {
       if (h < hours[0] || h >= hours[1] || c.demand.weekday === shut) return;
-      const lay = this._layout(`queue:${id}`, x, z, () => this._queueLayout(id, x, z, dx, dz, Math.min(110, n01[1])), 60);
+      const lay = this._layout(`queue:${id}`, x, z, () => this._queueLayout(id, x, z, dx, dz, Math.min(110, n01[1]), path), 60);
       if (!lay) return;
       const peak = Math.min(1, (h - hours[0]) / 1, 0.2 + (hours[1] - h) / 2);
       const wet = W.rain > 0.5 ? 0.6 : 1;
@@ -1088,7 +1089,7 @@ export class Scenes {
       const x = s.at[0];
       const z = -s.at[1];
       if (!this._near(x, z, 60)) continue;
-      run(s.id, x, z, s.dir[0], -s.dir[1], s.n, s.hours, s.shut, null, lines < 2 ? 110 : Math.floor(all * (s === first ? 0.62 : 0.38)));
+      run(s.id, x, z, s.dir[0], -s.dir[1], s.n, s.hours, s.shut, null, lines < 2 ? 110 : Math.floor(all * (s === first ? 0.62 : 0.38)), s.path || null);
     }
     for (const s of this.sites.queueNames) {
       if (!this._near(s.near[0], -s.near[1], s.within)) continue;
@@ -1170,9 +1171,11 @@ export class Scenes {
 
   /**
    * The places of a queue: from the head along `(dx, dz)`, one behind the other at 0.6-0.8 m, now and then two
-   * abreast; where the ground ends the line folds back beside itself.
+   * abreast; where the ground ends the line folds back beside itself. `path` (planar e, n points from the head, city module): the line
+   * follows this course and does not fold.
    */
-  _queueLayout(id, x0, z0, dx, dz, max) {
+  _queueLayout(id, x0, z0, dx, dz, max, path = null) {
+    if (path) return this._queuePath(id, path, max);
     if (!this._find(x0, z0, 0.6, 8)) return null;
     const out = [];
     let x = this._fx;
@@ -1226,6 +1229,149 @@ export class Scenes {
       if (hashFloat('queue-2', id, k) < 0.28 && this._stand(x - px * 0.62, z - pz * 0.62)) out.push(x - px * 0.58 + dx * 0.1, z - pz * 0.58 + dz * 0.1, yawOf(-dx, -dz) + (turn - 0.5) * 0.9 + 0.3);
     }
     return out.length ? out : null;
+  }
+
+  /** The places of a queue along a given course (`path`: planar e, n from the head): one behind the other, now and then two abreast. */
+  _queuePath(id, path, max) {
+    const out = [];
+    const paths = this._paths(path[0][0], -path[0][1], 55);
+    let seg = 0;
+    let t = 0;
+    let bad = 0;
+    for (let k = 0; out.length / 3 < max && k < max * 3 && seg < path.length - 1; k++) {
+      let ax = path[seg][0];
+      let az = -path[seg][1];
+      let dx = path[seg + 1][0] - ax;
+      let dz = -path[seg + 1][1] - az;
+      let len = hyp(dx, dz);
+      if (k > 0) t += 0.62 + 0.2 * hashFloat('queue-s', id, k);
+      while (t > len && seg < path.length - 2) {
+        t -= len;
+        seg++;
+        ax = path[seg][0];
+        az = -path[seg][1];
+        dx = path[seg + 1][0] - ax;
+        dz = -path[seg + 1][1] - az;
+        len = hyp(dx, dz);
+      }
+      if (t > len) break;
+      dx /= len || 1;
+      dz /= len || 1;
+      const x = ax + dx * t;
+      const z = az + dz * t;
+      if (!this._stand(x, z)) {
+        if (++bad > 8) break;
+        continue;
+      }
+      bad = 0;
+      // where people walk through the line it leaves them a gap
+      let gap = false;
+      for (let q = 0; q < paths.length && !gap; q += 4) {
+        const ex = x - paths[q];
+        const ez = z - paths[q + 1];
+        gap = ex * ex + ez * ez < 0.8 && Math.abs(paths[q + 2] * dx + paths[q + 3] * dz) < 0.77;
+      }
+      if (gap) continue;
+      const px = -dz;
+      const pz = dx;
+      const j = (hashFloat('queue-j', id, k) - 0.5) * 0.3;
+      const turn = hashFloat('queue-t', id, k);
+      const yaw = yawOf(-dx, -dz) + (turn < 0.15 ? (turn < 0.07 ? 2.4 : -2.2) : (turn - 0.5) * 0.7);
+      out.push(x + px * j, z + pz * j, yaw);
+      if (hashFloat('queue-2', id, k) < 0.28) {
+        const sd = this._stand(x - px * 0.62, z - pz * 0.62) ? -1 : this._stand(x + px * 0.62, z + pz * 0.62) ? 1 : 0;
+        if (sd) out.push(x + sd * px * 0.58 + dx * 0.1, z + sd * pz * 0.58 + dz * 0.1, yawOf(-dx, -dz) + (turn - 0.5) * 0.9 + 0.3);
+      }
+    }
+    return out.length ? out : null;
+  }
+
+  /* ------------------------------------------------------------------------------------ gatherings */
+
+  /**
+   * Visitors before a sight (city module `sites.gatherings`, life.md 6.5): guided groups in a half circle round their guide, who stands
+   * with the back to the sight, and pairs of whom one poses and one takes the picture. A group stays some four minutes and the next comes.
+   */
+  _gatherings() {
+    const c = this.c;
+    const h = c.hour;
+    const wet = c.weather.rain > 0.5 ? 0.4 : 1;
+    const f = c.demand.figures * 0.5 * (c.demand.weekend ? 1.3 : 1);
+    const many = (a) => Math.round(lerp(a[0], a[1], f) * wet * Math.min(1, this._dens));
+    for (const s of this.sites.gatherings) {
+      const x0 = s.at[0];
+      const z0 = -s.at[1];
+      if (h < s.hours[0] || h >= s.hours[1] || !this._near(x0, z0, 30)) continue;
+      const lx = s.look[0];
+      const lz = -s.look[1];
+      const groups = many(s.groups);
+      for (let g = 0; g < groups; g++) {
+        const sl = Math.floor((c._time + 240 * hashFloat('gather-o', s.id, g)) / 240);
+        const lay = this._layout(`gather:${s.id}:${g}:${sl}`, x0, z0, () => this._groupLayout(s, g, sl, x0, z0, lx, lz), 30);
+        if (!lay) continue;
+        const life = 150 + 80 * hashFloat('gather-l', s.id, g, sl);
+        this._spot(`gather:${s.id}:${g}:${sl}:g`, ROLE.NONE, lay[0], lay[1], lay[2], { kind: KIND.GUIDE, life: life + 10 });
+        for (let m = 3; m < lay.length; m += 3) this._spot(`gather:${s.id}:${g}:${sl}:${m}`, ROLE.LISTENER, lay[m], lay[m + 1], lay[m + 2], { kind: KIND.TOURIST, life: life + 20 * hashFloat('gather-m', s.id, g, sl, m) });
+      }
+      const pairs = many(s.pairs);
+      for (let q = 0; q < pairs; q++) {
+        const sl = Math.floor((c._time + 50 * hashFloat('pair-o', s.id, q)) / 50);
+        const lay = this._layout(`pair:${s.id}:${q}:${sl}`, x0, z0, () => this._pairLayout(s, q, sl, x0, z0, lx, lz), 30);
+        if (!lay) continue;
+        const life = 25 + 20 * hashFloat('pair-l', s.id, q, sl);
+        // (the one who poses looks into the phone of the other; who takes the picture holds it up before the face)
+        this._spot(`pair:${s.id}:${q}:${sl}:a`, ROLE.NONE, lay[0], lay[1], lay[2], { kind: KIND.TOURIST, life });
+        this._spot(`pair:${s.id}:${q}:${sl}:b`, ROLE.NONE, lay[3], lay[4], lay[5], { kind: KIND.TOURIST, photo: true, life });
+      }
+    }
+  }
+
+  /** A guide and 7 to 13 listeners two rows deep: `[x, z, yaw]` of the guide, then of each listener; null where there is no room. */
+  _groupLayout(s, g, sl, x0, z0, lx, lz) {
+    const a0 = hashFloat('gather-a', s.id, g, sl) * 6.283;
+    const r0 = s.r * Math.sqrt(hashFloat('gather-r', s.id, g, sl));
+    if (!this._find(x0 + Math.cos(a0) * r0, z0 + Math.sin(a0) * r0, 1.2, 6)) return null;
+    const gx = this._fx;
+    const gz = this._fz;
+    // (the group looks past the guide at the sight)
+    let ux = lx - gx;
+    let uz = lz - gz;
+    const d = hyp(ux, uz) || 1;
+    ux /= d;
+    uz /= d;
+    const out = [gx, gz, yawOf(-ux, -uz)];
+    const n = 7 + Math.floor(7 * hashFloat('gather-n', s.id, g, sl));
+    for (let m = 0; m < n && out.length < 3 * 15; m++) {
+      const row = m % 2;
+      const k = Math.floor(m / 2) - (Math.ceil(n / 2) - 1) / 2;
+      const rr = 2.3 + row * 0.95 + 0.3 * hashFloat('gather-d', s.id, g, sl, m);
+      const a = k * (0.78 / rr) * 1.25 + (row ? 0.16 : 0) + (hashFloat('gather-j', s.id, g, sl, m) - 0.5) * 0.1;
+      // behind the guide's back is the sight: the listeners stand on the other side of him
+      const x = gx - (ux * Math.cos(a) - uz * Math.sin(a)) * rr;
+      const z = gz - (uz * Math.cos(a) + ux * Math.sin(a)) * rr;
+      if (!this._stand(x, z)) continue;
+      out.push(x, z, yawOf(gx - x, gz - z) + (hashFloat('gather-t', s.id, g, sl, m) - 0.5) * 0.5);
+    }
+    return out.length >= 3 * 5 ? out : null;
+  }
+
+  /** One who poses, the back to the sight, and one who takes the picture some three metres before them. */
+  _pairLayout(s, q, sl, x0, z0, lx, lz) {
+    const a0 = hashFloat('pair-a', s.id, q, sl) * 6.283;
+    const r0 = s.r * Math.sqrt(hashFloat('pair-r', s.id, q, sl));
+    if (!this._find(x0 + Math.cos(a0) * r0, z0 + Math.sin(a0) * r0, 0.7, 5)) return null;
+    const ax = this._fx;
+    const az = this._fz;
+    let ux = lx - ax;
+    let uz = lz - az;
+    const d = hyp(ux, uz) || 1;
+    ux /= d;
+    uz /= d;
+    const back = 2.4 + 1.6 * hashFloat('pair-d', s.id, q, sl);
+    const bx = ax - ux * back;
+    const bz = az - uz * back;
+    if (!this._stand(bx, bz) || !this._stand(ax - ux * back * 0.5, az - uz * back * 0.5)) return null;
+    return [ax, az, yawOf(-ux, -uz), bx, bz, yawOf(ux, uz)];
   }
 
   /**

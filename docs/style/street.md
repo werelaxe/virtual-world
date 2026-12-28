@@ -142,6 +142,8 @@ All [E] unless marked. "—" = do not place. Counts are means; sample Poisson or
 | flag brackets on facades | 2 per building | 2 per building | 1 per building | — | 1 per building | flags hung on holidays |
 | parked cars (kerb occupancy) | 0–20 % | 30–50 % | 85–95 % | 40–60 % | 50–70 % | parallel parking [V:P2][V:P10] |
 
+The embankments of the canals and small rivers (Griboedov, Moika, Fontanka, Kryukov, Pryazhka, the Swan and Winter canals) are tier A by their fronts and lamps, but their kerbs are parked like tier C: **both kerbs bumper to bumper, 92 % [E]** (the October photograph of the review of wave p1, taken on the Griboedov embankment by the Kazansky bridge; [V:P2]). The baked map gives such a narrow one-way embankment one row at most, so the second kerb gets its row at run time (`parking.lined` of the city module, read by `kerbOccupancy` and `parkingRows`): where the roadway has no room beside the lane the cars of that row stand half on the pavement, as they do there. They keep off the footway by the railing: no car of an added row stands within 2.2 m of the water (its middle; the shore field of the water answers). Where the map draws the roadway of an embankment narrower than the real 7 m and the footway by the railing is 1.3 m wide (the east bank of the Griboedov canal between the Italian bridge and the church), that kerb therefore stays free and only the kerb at the houses is lined: to line both there the roadway has to be re-baked at its real width.
+
 ---
 
 ## 3. House-number and street-name plates
@@ -637,13 +639,14 @@ From the water up [V:P2][V:P3][V:P4] for shapes and counts, absolute sizes ±15 
 | batter | the face leans back about 1 : 12 (5°); it is not vertical |
 | blocks | coursed ashlar, each block 0.6–1.2 long, running bond, fine joints 0.01; faces picked, not polished |
 | colour of blocks | a patchwork: grey-pink `#A89C92` 60 %, pink `#C2A294` 30 %, grey `#9C9A94` 10 %, varied block by block; all rapakivi granite with visible pale ovoid crystals 0.02–0.04 across |
-| waterline | the lowest 0.35 above the water is dark and green: multiply by `#5A6048`; a paler tide line above it |
-| crown | the top course is a rounded moulding (a half-round "вал") 0.30 high projecting 0.06 beyond the wall face |
+| waterline | the lowest 0.35 above the water is dark and green: multiply by `#5A6048`, with an uneven upper edge; above it the stone that high water wets is a quarter darker up to 0.9 above the water, where a paler line of salts marks the high water [E for the wet zone and the mark]; moss sits in the joints of the lowest courses and of damp patches higher up [E] |
+| crown | the top course is a rounded moulding (a half-round "вал") 0.30 high projecting 0.06 beyond the wall face; drawn in five flats |
 | plinth of the railing | on the crown a flat granite kerb course 0.45–0.60 wide × 0.15–0.25 high; pedestals and iron stand on it |
 | railing | iron sections between granite pedestals, §7.3 |
 | footway | 2–3.5 wide, paved with big worn stone flags (§9.5), sometimes a row of old poplars between it and the roadway [V:P4] |
-| mooring rings | an iron ring 0.25–0.30 across hanging in an oval recess 0.30 wide × 0.45 high cut in the wall, 1.0–1.4 below the crown; one every 12–20 m [V:P2] |
-| drain outlets | a round or arched hole 0.3–0.5 across in the wall just above the water every 40–80 m, with a rust-brown stain fanning below it [E] |
+| mooring rings | an iron ring 0.25–0.30 across hanging in an oval recess 0.30 wide × 0.45 high cut in the wall, 1.0–1.4 below the crown; one every 12–20 m [V:P2]. Drawn every 16 m (a fixed pitch, so that the wall shader can draw the rust that runs down the face below each ring for up to 1.9 m [E]) |
+| drain outlets | a round or arched hole 0.3–0.5 across in the wall just above the water every 40–80 m, with a rust-brown stain fanning below it [E]. Drawn in three of four stretches of 48 m, half way between two rings, 0.6–0.9 above the water, in an iron rim |
+| the water | opaque, a dull olive brown, darker than the granite in shade (body colour linear 0.083, 0.096, 0.056 [E], `WATER_LOOK.bodyCanal`); nothing shows through it. From late September to the cleaning of November leaves lie on it: thick along the walls, in drifts where the wind gathers them, a scatter in the middle [E]; the calendar is the one of the lawns (`leafLitter`) |
 
 Build the wall along every land/water edge of water named Фонтанка, Мойка, канал Грибоедова, Крюков канал,
 Зимняя канавка, Адмиралтейский канал, Ново-Адмиралтейский канал; skip artificial tile-cut edges
@@ -678,7 +681,7 @@ round the profiles, never render knife-edged bars.
 |---|---|---|---|---|---|
 | `R-FON` | Фонтанка; also Lomonosov and Staro-Kalinkin bridges | rectangular granite block 0.55 long × 0.45 deep × 0.98 high: plain plinth 0.12 high projecting 0.03, flat top with a small chamfer | clear length 2.5, iron height 0.85, standing 0.06 above the stone | **a row of ten flat "balusters"**: each is two bars (0.02 square) 0.12 apart, joined at the top by a semicircle that touches the top rail; 0.14 above the bottom rail the two bars swing inward to a waist 0.04 wide and end in a small rectangular foot 0.09 × 0.03 on the bottom rail. Pitch of the units 0.25 (gap between units 0.13). Top rail 0.05 × 0.03 flat, bottom rail 0.04 × 0.02 | [V:P3]; "same pattern as the embankment" [S:MT][S:WP-LO] |
 | `R-MOI` | Мойка; also Red, Green and Kissing bridges | pink granite block 0.60 long × 0.45 deep × 0.95 high, slightly tapering upward, plinth 0.10; stands on a ledge course 0.25 thick | clear length 3.15, iron height 0.80, standing 0.07 above the stone | **a frieze of rings over five square cells.** Frieze: between the top rail and a second rail 0.10 below it, 31 touching rings 0.085 across. Field: divided by vertical bars with a small knop at mid-height into five cells 0.62 × 0.62. In each cell four circular arcs spring from the corners and bow toward the centre (a square with concave sides), and where they come nearest the centre they hold a **quatrefoil**: four fused rings making a clover 0.20 across. A rosette bolt under each vertical on the bottom rail | [V:P1] |
-| `R-GRI` | канал Грибоедова | granite post, square 0.36 shaft slightly tapering, on a spreading base 0.50 × 0.50 × 0.18 with a concave neck, flat cap 0.40 × 0.40 × 0.08; total height 1.05; the posts stand close: pitch 2.0–2.1 | clear length 1.7, iron height 0.92 | **dense plain verticals**: 22 square bars 0.016 at 0.075 centres. Under the flat top rail (0.05 × 0.02) the bars are linked by a row of tiny round arches 0.06 high; at the foot a band 0.10 high between two rails carries a running ornament of small ovals. Colour brown-black `#2A2420` (old paint over rust) | [V:P2] |
+| `R-GRI` | канал Грибоедова | granite pedestal: square shaft 0.50 × 0.50 on a plinth 0.62 × 0.62 × 0.16, a cap slab 0.64 × 0.64 × 0.15 with a rounded edge standing out over the shaft, its top 1.15 above the stone, and on the cap a smaller rough-hewn block 0.46 × 0.46 × 0.21 (top at 1.36); pitch 2.9 | clear length 2.4, iron height 0.92, standing 0.05 above the stone | **a row of fourteen cast-iron balusters** between a foot rail (0.05 high) and a handrail (0.06 × 0.09): each baluster has a foot, a long belly that is widest (0.11) a quarter of the way up and thins to a neck (0.035) at four fifths, and a head (0.10) under the handrail that all but touches the next one; the gaps between them are keyholes, widest at the necks. Colour brown-black `#2A2420` (old paint over rust) | counts, proportions and the form of the pedestal from photographs: PastVu 2596335 (1988), 2293657 (2000), 2142619, and the October photograph of the review of wave p1 (looked at, not shipped); widths of the baluster and all sizes [E]. Until 28 Dec 2026 this row described 22 thin bars with tiny arches in bays of 1.7 m after [V:P2]: the photographs of both ends of the route (the Kazansky and the Novo-Konyushenny bridges) show balusters |
 | `R-NEV` | the Neva | — | — | solid granite parapet, §7.2 | [S:FG] |
 | `R-KRY` | Крюков канал, Зимняя канавка, Адмиралтейский канал | as `R-GRI` | as `R-GRI` | as `R-GRI` | [E−] — I did not check a photograph; these canals were faced in the same decades |
 | `R-BAN` | Мойка by the Mikhailovsky Garden and the Field of Mars, Лебяжья канавка | none | none | a low granite banquette: a single course 0.45 high × 0.5 wide at the edge of a grass slope 1 : 2 down to the water, no iron | banquettes 1960 [S:WP-MO]; form [E] |
@@ -691,7 +694,7 @@ Rules for laying out a railing along an embankment edge:
 2. Put a pedestal at every corner and at both ends of a run. Divide the run into `n = round(length / pitch)`
    equal bays; real builders did the same, so sections vary ±5 % in length. Stretch the pattern by changing the
    spacing, never the count of elements per section.
-3. On curves (the Griboyedov Canal bends constantly) the short pitch of `R-GRI` follows the curve as a polygon;
+3. On curves (the Griboyedov Canal bends constantly) the bays of `R-GRI` (2.9 m) follow the curve as a polygon;
    for `R-MOI` and `R-FON` allow chords up to 3.2 m.
 4. At a bridge the embankment railing turns onto the bridge without a break when the bridge has the same type
    (§8.3); otherwise it stops at a larger corner pedestal (0.8 × 0.8 × 1.2).
@@ -1301,7 +1304,7 @@ density setting per system. Recommendations [E]:
 
 | item | near (≤ 25 m) | mid (25–120 m) | far |
 |---|---|---|---|
-| embankment railing section | real bars for `R-GRI` and `R-FON` (boxes, ≤ 300 triangles a section); `R-MOI` as a double-sided alpha-tested panel 0.03 thick with a generated texture (its curves are too fine for geometry), plus real rails and verticals | one alpha-tested quad per section | a dark translucent strip 0.9 high |
+| embankment railing section | real bars for `R-FON` (boxes, ≤ 300 triangles a section), cast balusters of square section for `R-GRI` (48 triangles each, 690 a section of 2.9 m: no more a metre than the bars it replaced); `R-MOI` as a double-sided alpha-tested panel 0.03 thick with a generated texture (its curves are too fine for geometry), plus real rails and verticals | one alpha-tested quad per section | a dark translucent strip 0.9 high |
 | granite pedestals, parapets, walls | geometry with bevelled edges, block joints in the normal map | boxes | part of the wall mesh |
 | lamp posts | lathe geometry, 300–600 triangles; globe a sphere; emissive at night with a small bloom-friendly halo sprite | 60–120 triangles | a billboard light point at night only |
 | wires | camera-facing ribbons with catenary sag, ≥ 1 px wide | ribbons | off |

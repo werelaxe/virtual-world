@@ -42,6 +42,7 @@
  *   (further on a finer screen: what counts is the size of its triangles in pixels; past a few to the pixel a marble
  *   sparkles). `nearTo` is for the high preset and goes with `landmarks.minSize`. A model that names no `midTo` ends
  *   its mid level at 50 of its heights from its box: a garden statue a kilometre away is not worth thousands of triangles.
+ *   A low, long thing (a railing) may name `meta.farTo` beside its `midTo`: beyond it nothing of it is drawn.
  *   Ties go by the sorted ids, so the choice is deterministic. `stats()` counts what is in view
  *   (`viewTriangles`, `nearViewTriangles`, `demoted`, `occluded`) beside the totals.
  * - While the near level is on screen the mid level stands in for it in the shadow maps (setting
@@ -830,7 +831,7 @@ class Landmarks {
       }
       m.photoEntry = null;
       if (!info || !/^[\w.-]+\.webp$/.test(info.file)) continue;
-      const key = `${m.id}/${info.file}`;
+      const key = info.file; // one texture per atlas file: models that share one (a cathedral and its wing) hold it once
       const had = at.peek(key);
       const near = !!this.studioId || m.distance <= reach * (had && had.state !== 'idle' ? PHOTO_KEEP : 1);
       m.photoEntry = on && near && m.shown && m.shown !== 'far' ? at.want(key, this.ctx.city.dataUrl(`photos/${info.file}`)) : had;
@@ -1134,6 +1135,8 @@ class Landmarks {
         const to = m.midTo * this.density * (m.shown === 'far' ? 1 : RANGE_KEEP);
         if (m.reach > to) base = 'far';
       }
+      // a low, long thing (a railing) that names `meta.farTo` is not drawn at all beyond it: no call for a few pixels
+      if (base === 'far' && m.meta.farTo > 0 && !this.studioId && m.reach > m.meta.farTo * this.density * (m.shown ? RANGE_KEEP : 1)) base = null;
       m.want = base;
       m.demoted = false;
       if (base !== 'near' || this.studioId) continue;

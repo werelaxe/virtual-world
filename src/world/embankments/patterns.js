@@ -22,6 +22,46 @@ const arc = (p, cx, cy, rx, ry, a0, a1, w, n) => p.push(['a', cx, cy, rx, ry, a0
 const ring = (p, cx, cy, r, w, n) => arc(p, cx, cy, r, r, 0, TAU, w, n);
 
 /**
+ * The cast baluster of the Catherine (Griboedov) canal, `[height 0..1, half width in metres]`: a foot, a long belly
+ * that is widest a quarter of the way up and thins to a neck, a head under the handrail that all but touches the
+ * next one. Read from photographs (PastVu 2596335 of 1988, 2293657 of 2000, and the October photograph of the review;
+ * looked at, not shipped): the gaps are keyholes, widest at the necks [E for the widths].
+ */
+const BALUSTER = [[0, 0.036], [0.08, 0.03], [0.26, 0.055], [0.55, 0.036], [0.8, 0.017], [0.9, 0.052], [1, 0.052]];
+
+/**
+ * One baluster as a cast figure: the profile turned on four sides (a square section with its faces in the plane of
+ * the bay, so the silhouette is true from the front and it has body from every side). 48 triangles.
+ * @param {number} cx its axis along the bay @param {number} y0 foot @param {number} y1 top
+ */
+function baluster(cx, y0, y1) {
+  const pos = [];
+  const nor = [];
+  const idx = [];
+  const N = BALUSTER.length;
+  // four faces: +z, +x, -z, -x; each its own vertices (flat shading), the corners of the square on the diagonals
+  const face = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  for (let f = 0; f < 4; f++) {
+    const [nx, nz] = face[f];
+    // the two corners of this face, in the order that winds the quads outwards
+    const ax = nx - nz, az = nz + nx;
+    const bx = nx + nz, bz = nz - nx;
+    const v0 = pos.length / 3;
+    for (let i = 0; i < N; i++) {
+      const r = BALUSTER[i][1];
+      const y = y0 + (y1 - y0) * BALUSTER[i][0];
+      pos.push(cx + ax * r, y, az * r, cx + bx * r, y, bz * r);
+      nor.push(nx, 0, nz, nx, 0, nz);
+    }
+    for (let i = 0; i < N - 1; i++) {
+      const a = v0 + 2 * i;
+      idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+  }
+  return ['m', pos, nor, idx];
+}
+
+/**
  * The primitives of a railing pattern.
  * @param {number} type RAIL
  * @param {boolean} [close] the finest carving, for the bays within arm's reach (only the kinds in CLOSE have one)
@@ -68,15 +108,11 @@ export function railingPattern(type, close = false) {
       for (let q = 0; q < 4; q++) ring(p, cx + Math.cos((q * PI) / 2) * 0.05, cy + Math.sin((q * PI) / 2) * 0.05, 0.05, 0.012, 6);
     }
   } else if (type === RAIL.GRI) {
-    // 22 thin bars, tiny arches under the top rail, a foot band of ovals
-    bar(p, 0, 0.012, L, 0.012, 0.024, 0.03);
-    bar(p, 0, 0.1, L, 0.1, 0.02, 0.03);
-    bar(p, 0, H - 0.01, L, H - 0.01, 0.02, 0.05);
-    const pitch = 0.075;
-    const x0 = (L - 21 * pitch) / 2;
-    for (let k = 0; k < 22; k++) bar(p, x0 + k * pitch, 0.1, x0 + k * pitch, H - 0.02, 0.016);
-    for (let k = 0; k < 21; k++) arc(p, x0 + (k + 0.5) * pitch, H - 0.075, pitch / 2, 0.045, 0, PI, 0.012, 3);
-    for (let k = 0; k < 11; k++) arc(p, (L * (k + 0.5)) / 11, 0.056, 0.06, 0.032, 0, TAU, 0.012, 8);
+    // fourteen cast balusters between a foot rail and a handrail (photographs: street.md 7.3 `R-GRI`)
+    bar(p, 0, 0.025, L, 0.025, 0.05, 0.07);
+    bar(p, 0, H - 0.03, L, H - 0.03, 0.06, 0.09);
+    const n = 14;
+    for (let k = 0; k < n; k++) p.push(baluster((L * (k + 0.5)) / n, 0.05, H - 0.06));
   } else if (type === RAIL.SOV) {
     // upright ovals with small rings between their heads
     bar(p, 0, 0.02, L, 0.02, 0.04, 0.04);
@@ -414,9 +450,13 @@ export function postGeometry(type) {
     s.box(-0.3, 0.3, 0.25, 0.88, -0.225, 0.225, G, KIND.PLAIN, 0.03, false);
     s.box(-0.3, 0.3, 0.88, 0.95, -0.225, 0.225, G, KIND.PLAIN, 0.04);
   } else if (type === POST.GRI) {
-    s.box(-0.25, 0.25, 0, 0.18, -0.25, 0.25, G, KIND.PLAIN);
-    s.box(-0.18, 0.18, 0.18, 0.97, -0.18, 0.18, G, KIND.PLAIN, 0, false);
-    s.box(-0.2, 0.2, 0.97, 1.05, -0.2, 0.2, G, KIND.PLAIN, 0.03);
+    // the pedestal of the Catherine canal (photographs: street.md 7.3 `R-GRI`): a plinth, a square shaft half a
+    // metre wide, a cap slab with a rounded edge that stands out over it, and a rough-hewn block on the cap
+    s.box(-0.31, 0.31, 0, 0.16, -0.31, 0.31, G, KIND.PLAIN, 0.02);
+    s.box(-0.25, 0.25, 0.16, 1.0, -0.25, 0.25, G, KIND.PLAIN, 0, false);
+    s.box(-0.32, 0.32, 1.0, 1.09, -0.32, 0.32, G, KIND.PLAIN, 0, false);
+    s.box(-0.32, 0.32, 1.09, 1.15, -0.32, 0.32, G, KIND.PLAIN, 0.045);
+    s.box(-0.23, 0.23, 1.15, 1.36, -0.23, 0.23, G, KIND.PLAIN, 0.025);
   } else if (type === POST.SOV) {
     s.box(-0.125, 0.125, 0, 0.97, -0.125, 0.125, G, KIND.PLAIN, 0, false);
     s.box(-0.125, 0.125, 0.97, 1.05, -0.125, 0.125, G, KIND.PLAIN, 0.11);
@@ -462,7 +502,8 @@ export function postGeometry(type) {
       const a0 = (k / n) * TAU;
       const a1 = ((k + 1) / n) * TAU;
       const p = (a, rr, z) => [Math.cos(a) * rr, -r + Math.sin(a) * rr, z];
-      s.quad(p(a0, r - 0.02, 0.05), p(a1, r - 0.02, 0.05), p(a1, r + 0.02, 0.05), p(a0, r + 0.02, 0.05), [0, 0, 1], I, KIND.IRON);
+      // (outer edge first: counter-clockwise seen from the water, as the faces of the boxes are)
+      s.quad(p(a0, r + 0.02, 0.05), p(a1, r + 0.02, 0.05), p(a1, r - 0.02, 0.05), p(a0, r - 0.02, 0.05), [0, 0, 1], I, KIND.IRON);
     }
     s.box(-0.03, 0.03, -0.03, 0.03, 0, 0.07, I, KIND.IRON);
   } else if (type === POST.NEVALAMP) {

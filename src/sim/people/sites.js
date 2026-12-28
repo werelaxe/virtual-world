@@ -13,6 +13,7 @@ export function sitesOf() {
     stalls: s.stalls || [],
     queues: s.queues || [],
     queueNames: s.queueNames || [],
+    gatherings: s.gatherings || [],
     weddings: s.weddings || [],
     steps: s.steps || [],
     ledges: s.ledges || [],

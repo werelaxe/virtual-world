@@ -505,17 +505,20 @@ export function buildEmbankments(tile, opts) {
       const lineB = offsetLine(pts, f0 + W.batter * (faceTop - bed));
       st.strip(lineF, faceTop, lineB, bed, 1, col, kind, rnd);
       if (near) {
+        // the crown stone: a cordon of half-round section in five flats (street.md 7.1)
         const lineC = offsetLine(pts, cOut);
-        const lineC2 = offsetLine(pts, cOut - 0.03);
-        st.strip(pts, top, lineC2, top, 2, col, KIND.PLAIN, rnd);
-        st.strip(lineC2, top, lineC, top - 0.04, 1, col, KIND.PLAIN, rnd);
-        st.strip(lineC, top - 0.04, lineC, top - W.crownH + 0.05, 1, col, KIND.PLAIN, rnd);
-        st.strip(lineC, top - W.crownH + 0.05, lineF, top - W.crownH, 1, col, KIND.PLAIN, rnd);
+        const lineC2 = offsetLine(pts, cOut - 0.02);
+        const lineT = offsetLine(pts, cOut - 0.07);
+        st.strip(pts, top, lineT, top, 2, col, KIND.PLAIN, rnd);
+        st.strip(lineT, top, lineC2, top - 0.03, 2, col, KIND.PLAIN, rnd);
+        st.strip(lineC2, top - 0.03, lineC, top - 0.09, 1, col, KIND.PLAIN, rnd);
+        st.strip(lineC, top - 0.09, lineC, top - W.crownH + 0.09, 1, col, KIND.PLAIN, rnd);
+        st.strip(lineC, top - W.crownH + 0.09, lineC2, top - W.crownH + 0.03, 1, col, KIND.PLAIN, rnd);
+        st.strip(lineC2, top - W.crownH + 0.03, lineF, top - W.crownH, 1, col, KIND.PLAIN, rnd);
         // mooring rings in the face
-        if (!s.covered && !s.under && length > 10) {
-          const count = Math.max(1, Math.round(length / W.ringPitch));
-          for (let k = 0; k < count; k++) {
-            const at = (length * (k + 0.5)) / count + (hashFloat(seed, si * 131 + k) - 0.5) * 3;
+        // (on a grid along the face, half a pitch in: the wall shader draws the rust that runs from each, materials.js)
+        if (!s.covered && !s.under) {
+          for (let at = W.ringPitch / 2; at < length - 1.5; at += W.ringPitch) {
             pointAt(pts, at, P);
             const drop = W.ringDrop + (neva ? 0.2 : 0);
             const off = f0 + W.batter * (drop - W.crownH) + 0.01;

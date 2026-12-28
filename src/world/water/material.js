@@ -28,8 +28,11 @@ export const WATER_LOOK = {
    * photographs of the city (life.md 9.10) river water by day reads a third to a half as light as the low sky.
    */
   bodyRiver: [0.066, 0.089, 0.112],
-  /** Canals and small rivers: opaque green-brown. */
-  bodyCanal: [0.094, 0.114, 0.074],
+  /**
+   * Canals and small rivers: opaque green-brown. Darker and browner since 28 Dec 2026: in photographs of the Griboedov
+   * canal (PastVu 2142619, 2293657) the water under the walls is a dull olive brown, darker than the granite in shade.
+   */
+  bodyCanal: [0.083, 0.096, 0.056],
   /** What a canal reflects where houses hide the sky (planar reflections off): a dull facade tone. */
   bank: [0.3, 0.27, 0.22],
   /** Snow on ice, bare grey ice. */
@@ -95,6 +98,7 @@ uniform float uWindAmp;
 uniform vec2 uFlow;
 uniform float uIce;
 uniform float uIceDrift;
+uniform float uCanalLeaves;
 uniform float uLevel;
 uniform vec3 uBodyRiver;
 uniform vec3 uBodyCanal;
@@ -395,6 +399,30 @@ void main() {
     col += lcS * (lcOn * 0.35 / (1.0 + 0.35 * lcL / 0.9));
   }
 
+  // ---- autumn: the leaves of the trees of the banks lie on the still water of canals and small rivers, thick along
+  // the walls and where the wind has driven them together, a scatter further out; each a fleck of 9 x 5 cm that
+  // drifts with the flow (plain arithmetic on hashes: nothing here can make a NaN)
+  #ifdef WATER_DETAIL
+  if (uCanalLeaves > 0.01 && open < 0.98) {
+    float lvSeen = resolved(foot, 0.1);
+    float lvDrift = smoothstep(0.5, 0.8, vwNoise2(P.xz / 7.0 + 3.1) * 0.6 + vwNoise2(P.xz / 1.9 - 1.7) * 0.4);
+    float lvDens = (1.0 - open) * uCanalLeaves * (0.02 + 0.3 * (1.0 - smoothstep(0.15, 2.2, shore)) + 0.2 * lvDrift) * (1.0 - iceCover);
+    vec2 lvQ = (P.xz - uFlow * uTime * 0.35) / 0.2;
+    vec2 lvC = floor(lvQ);
+    vec3 lvH = vec3(vwHash12(lvC + 0.5), vwHash22(lvC));
+    vec2 lvO = (fract(lvQ) - 0.5 - (lvH.yz - 0.5) * 0.4) * 0.2;
+    float lvA = lvH.y * 6.2832;
+    lvO = vec2(lvO.x * cos(lvA) + lvO.y * sin(lvA), lvO.y * cos(lvA) - lvO.x * sin(lvA));
+    // an oval with a pointed tip (the leaf of the garden pools: vegetation/pond.js)
+    float lvL = lvO.x / 0.052, lvW = lvO.y / (0.031 * (1.0 - 0.55 * smoothstep(0.0, 1.0, lvL)));
+    float lvLeaf = (1.0 - smoothstep(0.8, 1.05, lvL * lvL + lvW * lvW)) * step(lvH.x, lvDens);
+    // far off a leaf is smaller than a pixel: the share of the water they cover tints it instead
+    float lvOn = mix(lvDens * 0.11, lvLeaf * 0.92, lvSeen);
+    vec3 lvCol = mix(vec3(0.42, 0.27, 0.035), vec3(0.2, 0.085, 0.025), mix(0.4, lvH.z, lvSeen));
+    col = mix(col, lvCol * irr * RECIPROCAL_PI * mix(0.6, 1.0, bankAo), lvOn);
+  }
+  #endif
+
   // ---- wake foam: air beaten into the water makes it milky, bubbles lie on it as a lace whose holes grow as it dies
   if (foam > 0.004) {
     float f = clamp(foam, 0.0, 1.0);
@@ -476,6 +504,8 @@ export function createWaterMaterial(ctx, opts) {
     uWindAmp: { value: 0.8 },
     uFlow: { value: new Vector2(-1, 0) },
     uIce: { value: 0 },
+    // (not `uLeaves`: the garden pools add a uniform of that name to their copy of this shader, vegetation/pond.js)
+    uCanalLeaves: { value: 0 },
     uIceDrift: { value: 0 },
     uLevel: { value: opts.level },
     uBodyRiver: col(L.bodyRiver),

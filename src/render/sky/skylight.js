@@ -27,7 +27,7 @@ const EASE = 0.8;
  * What is left of the ambient light where no sky is seen [E], by day and at night (when the lit windows of a yard give
  * their share), and its colour under sunlit fronts (luminance 1).
  */
-export const FLOOR = 0.52;
+export const FLOOR = 0.4;
 export const FLOOR_NIGHT = 0.7;
 const WARM = [1.09, 0.995, 0.86];
 /**

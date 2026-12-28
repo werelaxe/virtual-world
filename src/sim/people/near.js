@@ -15,7 +15,7 @@
  * Close: about 9 300 triangles with every optional piece, 6 000 to 7 200 on one person; middle: about 1 700, 900 to 1 200.
  */
 import { BONE, REGION, FEAT, SKEL, Builder, hats, accessories, torsoAt } from './model.js';
-import { hairline, headNet, hairIndex, hairStrand, onSkull, shapeTable, HAIR_CORNERS, HAIR_ROW, SIZE_COL, TABLE_W } from './shapes.js';
+import { hairline, headNet, hairIndex, hairStrand, onSkull, shapeTable, CAP, CURTAIN, HAIR_CORNERS, HAIR_ROW, SIZE_COL, TABLE_W } from './shapes.js';
 import { TILE } from './cloth.js';
 
 const TAU = Math.PI * 2;
@@ -360,34 +360,69 @@ function glasses(b) {
   for (const s of [-1, 1]) {
     const p = (a, k) => at(s * 0.0315 + Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.8 * 0.0235 * k, -0.002 + Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.8 * 0.0185 * k, 0);
     const ring = (k) => Array.from({ length: n }, (_, j) => p((TAU * j) / n, k));
-    for (const [region, rows] of [[REGION.PHONE, [ring(1.06), ring(0.955)]], [REGION.EYE, [ring(0.965), [at(s * 0.0315, -0.002, -0.001)]]]]) {
+    // (a thin rim of 1.6 mm; the pane is a little round, so that the sky in it and the glint of the sun run over it and do not flash on and off)
+    for (const [region, rows] of [[REGION.PHONE, [ring(1.04), ring(0.972)]], [REGION.EYE, [ring(0.98), [at(s * 0.0315, -0.002, -0.001)]]]]) {
       b.begin();
-      const ids = rows.map((pts) => pts.map((q) => b.vert(q, [0, 0.1, -1], [bone, region, mask, 1])));
+      const lens = region === REGION.EYE;
+      const ids = rows.map((pts) => pts.map((q, j) => b.vert(q, lens && pts.length > 1 ? [s * 0.13 + 0.3 * Math.cos((TAU * j) / n), 0.1 + 0.26 * Math.sin((TAU * j) / n), -1] : [lens ? s * 0.13 : 0, 0.1, -1], [bone, region, mask, 1])));
       for (let j = 0; j < n; j++) { const j1 = (j + 1) % n; if (ids[1].length === 1) b.tri(ids[0][j], ids[0][j1], ids[1][0]); else b.quad(ids[0][j], ids[0][j1], ids[1][j1], ids[1][j]); }
     }
     const e = at(s * 0.056, 0.004, 0);
-    b.box({ bone, region: REGION.PHONE, mask, c: [s * 0.0665, 0.186, -0.046], s: [0.0025, 0.0045, 0.096], axes: [[0.985, 0, -0.17 * s], [0, 1, 0], [0.17 * s, 0, 0.985]], skip: [3] });
+    b.box({ bone, region: REGION.PHONE, mask, c: [s * 0.0665, 0.186, -0.046], s: [0.0018, 0.003, 0.096], axes: [[0.985, 0, -0.17 * s], [0, 1, 0], [0.17 * s, 0, 0.985]], skip: [3] });
     void e;
   }
-  b.box({ bone, region: REGION.PHONE, mask, c: [0, 0.184, -0.0995], s: [0.018, 0.0035, 0.003], skip: [4] });
+  b.box({ bone, region: REGION.PHONE, mask, c: [0, 0.1845, -0.0995], s: [0.018, 0.0024, 0.0024], skip: [4] });
 }
 
-/** The head and the hair: corners by number, places in the table. */
-function head(b, lod) {
-  const N = headNet(), n = lod === 0 ? N.corners : N.midCorners, idx = lod === 0 ? N.near : N.mid;
-  let base = b.count;
-  for (let i = 0; i < n; i++) b.vert([N.master[i * 3], N.master[i * 3 + 1], N.master[i * 3 + 2]], [0, 0, -1], [BONE.HEAD, REGION.SKIN, 0, 1], [i, 1, 0]);
-  for (const i of idx) b.idx.push(base + i);
-  base = b.count;
-  const h = hairIndex(lod), num = new Map();
-  for (let t = 0; t < h.length; t += 3) {
-    // (a triangle over the line where the strands' numbers start again goes on counting: its corners there are written twice)
-    const s = [hairStrand(h[t]), hairStrand(h[t + 1]), hairStrand(h[t + 2])], top = Math.max(s[0][0], s[1][0], s[2][0]);
-    for (let q = 0; q < 3; q++) {
-      const [u0, d, round] = s[q], i = h[t + q], on = top - u0 > round * 0.5, key = on ? i + 0.5 : i;
-      let v = num.get(key);
-      if (v === undefined) { v = b.vert([0, 0.2, 0], [0, 1, 0], [BONE.HEAD, REGION.HAIR, 0, 1], [i, 2, 0], null, [0, 0, on ? u0 + round : u0, d]); num.set(key, v); }
-      b.idx.push(v);
+/** Layers of loose strands over the hair of the close level. */
+export const HAIR_LAYERS = 2;
+const LOOSE_FROM = CAP.cols * CAP.rows, LOOSE_TO = LOOSE_FROM + CURTAIN.cols * CURTAIN.rows;
+/**
+ * The corners of the master head between which the close level has one more: the strip down the middle of the face (the ridge and the tip of the nose, its
+ * wings, the lips, the chin), whose outline one sees in profile. The rest of the face gets its roundness from the light (render.js vPedSoft); the whole
+ * face cost 1 284 triangles a head and showed no more.
+ */
+const FACE_FINE = (M, i) => { const x = M[i * 3] * 1000, y = (M[i * 3 + 1] - 0.183) * 1000, z = -(M[i * 3 + 2] + 0.008) * 1000; return z > 60 && y > -108 && y < 14 && Math.abs(x) < 20; };
+
+/** The head and the hair: corners by number, places in the table. `close`: with the finer profile and the loose strands of the street's close level. */
+function head(b, lod, close) {
+  const N = headNet(), M = N.master, n = lod === 0 ? N.corners : N.midCorners, idx = lod === 0 ? N.near : N.mid;
+  const base = b.count;
+  for (let i = 0; i < n; i++) b.vert([M[i * 3], M[i * 3 + 1], M[i * 3 + 2]], [0, 0, -1], [BONE.HEAD, REGION.SKIN, 0, 1], [i, 1, 0]);
+  if (close) {
+    // Close by the face is split once more: a corner half-way between two of the net (`aMorph.z`: the second one, counted from 1), which render.js
+    // lifts onto the round of the two, so the jaw, the nose and the brow have no corners in their outline and the shade no straight edges.
+    const half = new Map();
+    const mid = (a, c) => {
+      if (!FACE_FINE(M, a) || !FACE_FINE(M, c)) return -1;
+      const lo = Math.min(a, c), hi = Math.max(a, c), key = lo * 4096 + hi;
+      let v = half.get(key);
+      if (v === undefined) half.set(key, (v = b.vert([0, 1, 2].map((q) => (M[lo * 3 + q] + M[hi * 3 + q]) / 2), [0, 0, -1], [BONE.HEAD, REGION.SKIN, 0, 1], [lo, 1, hi + 1])));
+      return v;
+    };
+    for (let t = 0; t < idx.length; t += 3) {
+      const V = [base + idx[t], base + idx[t + 1], base + idx[t + 2]], m = [mid(idx[t], idx[t + 1]), mid(idx[t + 1], idx[t + 2]), mid(idx[t + 2], idx[t])];
+      const one = m.findIndex((x) => x >= 0);
+      if (m[0] >= 0 && m[1] >= 0 && m[2] >= 0) b.idx.push(V[0], m[0], m[2], m[0], V[1], m[1], m[2], m[1], V[2], m[0], m[1], m[2]);
+      else if (one < 0) b.idx.push(V[0], V[1], V[2]);
+      else b.idx.push(V[one], m[one], V[(one + 2) % 3], m[one], V[(one + 1) % 3], V[(one + 2) % 3]); // (at the edge of the fine part: no corner left hanging)
+    }
+  } else for (const i of idx) b.idx.push(base + i);
+  // The hair; close by, over it, two thin layers of loose strands on every other corner (`aMorph.z` 1 and 2): render.js lifts them off the hair and
+  // paint.js leaves only some locks of them, so the outline of a head of hair is broken and the eye looks into it.
+  for (let layer = 0; layer <= (close ? HAIR_LAYERS : 0); layer++) {
+    const h = hairIndex(layer ? 1 : lod), num = new Map();
+    for (let t = 0; t < h.length; t += 3) {
+      // (a triangle over the line where the strands' numbers start again goes on counting: its corners there are written twice)
+      // (no loose strands along the two front edges of what hangs: the coarser layer would stand beside the lock as a strip of its own)
+      if (layer && [h[t], h[t + 1], h[t + 2]].some((i) => i >= LOOSE_FROM && i < LOOSE_TO && ((i - LOOSE_FROM) % CURTAIN.cols === 0 || (i - LOOSE_FROM) % CURTAIN.cols === CURTAIN.cols - 1))) continue;
+      const s = [hairStrand(h[t]), hairStrand(h[t + 1]), hairStrand(h[t + 2])], top = Math.max(s[0][0], s[1][0], s[2][0]);
+      for (let q = 0; q < 3; q++) {
+        const [u0, d, round] = s[q], i = h[t + q], on = top - u0 > round * 0.5, key = on ? i + 0.5 : i;
+        let v = num.get(key);
+        if (v === undefined) { v = b.vert([0, 0.2, 0], [0, 1, 0], [BONE.HEAD, REGION.HAIR, 0, 1], [i, 2, layer], null, [0, 0, on ? u0 + round : u0, d]); num.set(key, v); }
+        b.idx.push(v);
+      }
     }
   }
   if (lod === 0) glasses(b);
@@ -398,11 +433,12 @@ const hatGrid = (lod) => (lod === 0 ? { su: 24, sv: 14, warp: 0.3 } : { su: 10, 
 
 /**
  * @param {0|1} lod
+ * @param {boolean} [plain] without what only the street's shader can draw: the corners between two of the face, the loose strands (`plainPerson`)
  * @returns {ReturnType<import('./model.js').buildFigure> & {ext: Float32Array}}
  */
-export function buildPerson(lod) {
+export function buildPerson(lod, plain = false) {
   const b = new Cloth();
-  head(b, lod);
+  head(b, lod, lod === 0 && !plain);
   hats(b, lod, hatGrid(lod), onSkull());
   trunk(b, lod);
   collar(b, lod);
@@ -428,25 +464,32 @@ const PLAIN = [];
  * @returns {ReturnType<typeof buildPerson>} the arrays that do not differ from one person to the next are shared: read only
  */
 export function plainPerson(lod, face, style, hat = false) {
-  const f = PLAIN[lod] || (PLAIN[lod] = buildPerson(lod));
+  const f = PLAIN[lod] || (PLAIN[lod] = buildPerson(lod, true));
   const { data } = shapeTable();
   const position = f.position.slice(), normal = f.normal.slice(), info = f.info.slice(), morph = f.morph.slice();
   const size = [0, 1, 2].map((c) => data[(face * TABLE_W + SIZE_COL) * 4 + c]), mid = [0, 0.183, -0.008];
   const drop = new Uint8Array(f.vertices);
+  // (the packed normal and shade: shapes.js packNormal)
+  const corner = (row, col) => {
+    const o = (row * TABLE_W + col) * 4, w = data[o + 3], a = (Math.floor(w / 65536) / 255) * 2 - 1, e = ((Math.floor(w / 256) % 256) / 255) * 2 - 1, z = 1 - Math.abs(a) - Math.abs(e);
+    const n = z < 0 ? [(1 - Math.abs(e)) * (a >= 0 ? 1 : -1), (1 - Math.abs(a)) * (e >= 0 ? 1 : -1), z] : [a, e, z], l = Math.hypot(...n) || 1;
+    return { p: [data[o], data[o + 1], data[o + 2]], n: n.map((v) => v / l), shade: (w % 256) / 255 };
+  };
   for (let i = 0; i < f.vertices; i++) {
     const mask = info[i * 4 + 2];
     if (info[i * 4] !== BONE.HEAD) continue;
     if (mask === FEAT.BEANIE || mask === FEAT.CAP || mask === FEAT.PEAKED) for (let c = 0; c < 3; c++) position[i * 3 + c] = mid[c] + (position[i * 3 + c] - mid[c]) * size[c];
     if (mask !== 0) continue;
     const strand = info[i * 4 + 1] === REGION.HAIR;
-    if (strand && style < 0) { drop[i] = 1; continue; }
-    const o = ((strand ? HAIR_ROW + style * 2 + (hat ? 1 : 0) : face) * TABLE_W + Math.round(morph[i * 3])) * 4;
-    for (let c = 0; c < 3; c++) position[i * 3 + c] = strand ? mid[c] + (data[o + c] - mid[c]) * size[c] : data[o + c];
-    // (the packed normal and shade: shapes.js packNormal)
-    const w = data[o + 3], a = (Math.floor(w / 65536) / 255) * 2 - 1, e = ((Math.floor(w / 256) % 256) / 255) * 2 - 1, z = 1 - Math.abs(a) - Math.abs(e);
-    const n = z < 0 ? [(1 - Math.abs(e)) * (a >= 0 ? 1 : -1), (1 - Math.abs(a)) * (e >= 0 ? 1 : -1), z] : [a, e, z], l = Math.hypot(...n) || 1;
-    for (let c = 0; c < 3; c++) { normal[i * 3 + c] = n[c] / l; morph[i * 3 + c] = 0; }
-    info[i * 4 + 3] = (w % 256) / 255;
+    if (strand && style < 0) { drop[i] = 1; continue; } // (no hair on a shaven head)
+    const row = strand ? HAIR_ROW + style * 2 + (hat ? 1 : 0) : face;
+    const k = corner(row, Math.round(morph[i * 3]));
+    for (let c = 0; c < 3; c++) {
+      position[i * 3 + c] = strand ? mid[c] + (k.p[c] - mid[c]) * size[c] : k.p[c];
+      normal[i * 3 + c] = k.n[c];
+      morph[i * 3 + c] = 0;
+    }
+    info[i * 4 + 3] = k.shade;
     if (strand || style < 0 || info[i * 4 + 1] !== REGION.SKIN) continue;
     // (the shader of the street paints the scalp under the hair in its colour: here it keeps below the coarser hair instead)
     const P = [0, 1, 2].map((c) => position[i * 3 + c] - mid[c]), over = P[1] * 1000 - hairline(Math.abs(P[0]) * 1000, -P[2] * 1000, 0);

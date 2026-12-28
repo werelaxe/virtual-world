@@ -9,18 +9,24 @@
  * Plan, fitted to the OSM outline: a Latin cross, arms 31 m wide on the axis z = −1; the west arm to x = 46.5 with
  * its portico to x = 53; the south transept to z = −26.5 with its portico to z = −36; the east arm to x = −24.5
  * and the apse to −31.7; the north transept to z = 25.2, hidden behind the deep north portico (6 × 4 columns,
- * front at z = 37.8). The colonnade: four concentric rows on circles round (0, 72.5) of radii 44, 47.6, 51.2 and
- * 54.8 m (the outline's inner and outer edges are 43 and 55.3 m), 9 columns per row per wing at 5° from 24° to
- * 64° off the axis: 72 in the wings and 24 in the portico, 96 in all. Each wing ends in a gate pavilion on the
- * Nevsky building line (z = 79.3) with an arched passage and a relief on its attic.
+ * front at z = 37.8). The colonnade (`kazan/wing.js`): four concentric rows on circles round (0, 72.5) of radii
+ * 44, 47.1, 50.2 and 53.3 m, lines of columns every 5° from 24° off the axis. A wing does not end in a separate
+ * pavilion: from 67° its roof widens into a straight piece 14.2 m wide that reaches the square at z = 79.4 with two
+ * piers, a tall square-headed opening for the road and an attic with a long relief; 52 columns a wing, 24 in the
+ * portico (the plan of the ends is an estimate, see the dossier).
  *
- * Heights (columns 13 m [K], D 1.3 m [E], main cornice 22 m [S:O], cross 71.5 m [S:Q], dome ⌀ 17.7 m [S:W]; the
- * rest [E]): granite floor 1.5; order to 14.5; entablature to 17.4; balustrade to 18.5; body attic to 22; gable
- * roofs to 25.5; crossing podium to 30.5; drum (⌀ 19.2, 16 windows) to 47.5; attic to 50.5; ribbed dome to 60.5;
- * lantern, gilded cupola, ball and cross to 71.5.
+ * Heights (columns 13 m [K], D 1.45 m [E], main cornice 22 m [S:O], cross 71.5 m [S:Q], dome ⌀ 17.7 m [S:W]; the
+ * rest [E]): granite floor 1.5; order to 14.5; entablature to 17.4; balustrade to 18.5; attics of the passages to
+ * 20.9; body attic to 22; gable roofs to 25.5; crossing podium to 30.5; plain foot of the drum to 38; drum (⌀ 19.4,
+ * 16 windows) to 47, its entablature to 49; the ring of round windows 50.2 to 53.8; ribbed dome to 61; lantern to
+ * 66; gilded ball and cross to 71.5.
+ *
+ * Photo surfaces (docs/photos.md, atlas `kazan.webp`): the north doors in their stone portal, three of the four
+ * square reliefs of the north front, and the relief of the east attic (drawn by the east wing, which shares the
+ * atlas). Stand-ins by code where no free photograph was found: the west attic relief, the Annunciation.
  *
  * The cathedral is three models that share `kazan/parts.js`: this one (the body with its porticos, the pylons by
- * the north portico, the drum and dome) and the two wings of the colonnade with their gate pavilions and the
+ * the north portico, the drum and dome) and the two wings of the colonnade with the passages at their ends and the
  * generals (`kazan-colonnade-west.js`, `kazan-colonnade-east.js`), so that each loads its near level by its own
  * distance. This model replaces the OSM relation, colonnade included.
  */
@@ -36,9 +42,15 @@ export const meta = {
   radius: 56,
   height: 71.5,
   // the map's fence before the portico has no type and came out as chain-link; the real one is a movable steel barrier
-  clear: [{ x: 0, z: 38, r: 18.5, props: false, barriers: true }],
+  clear: [
+    { x: 0, z: 38, r: 18.5, props: false, barriers: true },
+    // the garden before the colonnade: its fence has no height on the map and came out as 317 m of spear bars 1.6 m high
+    // with stone posts; the real one is a lawn edging below the knee (not built yet), so the lawn lies open to the avenue
+    { x: 4, z: 103, r: 68, props: ['gate'], barriers: true },
+  ],
   // life.md §10.2: each column lit from its base, the dome washed; 3000 K
   flood: { color: '#FFE2B8', strength: 0.8 },
+  photos: true,
   studio: { detail: [-16, 9, 44, 30, 20, 8] },
 };
 

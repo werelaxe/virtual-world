@@ -80,12 +80,43 @@ const STONE_EXT = {
           embC *= 1.0 - 0.2 * smoothstep(0.5, 0.85, vwNoise2(vec2(embU * 2.7, embP.y * 0.35 + 9.0)));
           embC *= 0.8 + 0.2 * smoothstep(0.02, 0.4, embP.y - uEmbTop - 0.3 + 0.2 * (vwNoise2(vec2(embU * 1.1, 5.0)) - 0.5));
         }
-        // the foot of the wall: algae up to 0.35 m over the water, a paler tide line above it
-        float embHw = embP.y - uEmbWater + 0.07 * (vwNoise2(vec2(embU * 0.7, 3.0)) - 0.5);
-        float embAlgae = 1.0 - smoothstep(0.24, 0.4, embHw);
-        embC = mix(embC, vec3(0.102, 0.117, 0.065) * (0.8 + 0.4 * vwNoise2(vec2(embU * 2.0, embP.y * 6.0))), embAlgae * 0.88);
-        float embTide = smoothstep(0.36, 0.44, embHw) * (1.0 - smoothstep(0.5, 0.75, embHw));
-        embC = mix(embC, embC * 1.18 + 0.025, embTide * 0.55);
+        // The foot of the wall (street.md 7.1): dark and green with algae for 0.35 m over the water, an uneven
+        // edge; above it the stone that high water wets, darker than the dry wall up to the high-water mark, and a
+        // paler line of salts where that mark dries.
+        float embHw = embP.y - uEmbWater + 0.1 * (vwNoise2(vec2(embU * 0.7, 3.0)) - 0.5) + 0.04 * (vwNoise2(vec2(embU * 4.3, 1.0)) - 0.5);
+        float embFar = 1.0 - smoothstep(0.02, 0.1, embAa);
+        if (embKind < 1.5) {
+          // moss in the joints of the lower courses and in damp patches higher up
+          float embDamp = smoothstep(0.5, 0.78, vwNoise2(vec2(embU * 0.33, embP.y * 0.5) + vEmb.z * 5.0));
+          float embMossy = embJoint * max(1.0 - smoothstep(0.5, 1.3, embHw), embDamp * 0.7);
+          embC = mix(embC, vec3(0.085, 0.13, 0.045), embMossy * 0.7);
+          // rust that runs down from every mooring ring (rings stand half a pitch in, every 16 m: build.js)
+          float embRu = (fract(embU / 16.0) - 0.5) * 16.0;
+          float embRy = uEmbTop + 0.3 - 1.33 - (embKind > 0.5 ? 0.2 : 0.0) - embP.y;
+          // (never zero or less, as it would be far above a ring on a tall wall: smoothstep between equal edges is a NaN)
+          float embRw = max(0.02, 0.07 + 0.05 * embRy + 0.03 * vwNoise2(vec2(embU * 9.0, embP.y * 1.3)));
+          float embRust = (1.0 - smoothstep(embRw * 0.4, embRw, abs(embRu + 0.03 * sin(embP.y * 7.0)))) * smoothstep(-0.02, 0.06, embRy) * (1.0 - smoothstep(0.5, 1.9, embRy));
+          embC = mix(embC, vec3(0.2, 0.085, 0.035), embRust * 0.62 * embFar);
+          // a drain mouth in three of four stretches of 48 m (street.md 7.1: every 40-80 m), half way between two
+          // rings and just above the water: a dark hole in an iron rim, a wet run and slime below it
+          float embDc = floor(embU / 48.0);
+          float embDh = vwHash12(vec2(embDc, 5.0 + floor(vEmb.z * 64.0)));
+          if (embDh > 0.25) {
+            vec2 embDd = vec2(embU - (embDc * 48.0 + 32.0), embP.y - (uEmbWater + 0.62 + 0.3 * embDh));
+            float embDr = length(embDd);
+            float embRun = (1.0 - smoothstep(0.08, 0.2 - 0.1 * min(embDd.y, 0.0), abs(embDd.x + 0.02 * sin(embP.y * 9.0)))) * step(embDd.y, 0.0) * embFar;
+            embC = mix(embC, vec3(0.16, 0.075, 0.03), embRun * 0.6);
+            embC = mix(embC, vec3(0.2, 0.1, 0.05), (1.0 - smoothstep(0.19, 0.22, embDr)) * embFar);
+            embC = mix(embC, vec3(0.012, 0.012, 0.011), (1.0 - smoothstep(0.16, 0.18, embDr)) * embFar);
+          }
+        }
+        // (the band of 0.35 m is the bible's; the wet stone and the mark of high water above it are estimates)
+        float embWetZone = 1.0 - smoothstep(0.75, 1.0, embHw);
+        embC *= 1.0 - 0.24 * embWetZone;
+        float embAlgae = 1.0 - smoothstep(0.3, 0.48, embHw);
+        embC = mix(embC, vec3(0.085, 0.1, 0.052) * (0.75 + 0.5 * vwNoise2(vec2(embU * 2.0, embP.y * 6.0))), embAlgae * 0.9);
+        float embTide = smoothstep(0.9, 0.99, embHw) * (1.0 - smoothstep(1.0, 1.2, embHw));
+        embC = mix(embC, embC * 1.14 + 0.018, embTide * 0.5);
       } else if (embKind < 3.5) {
         // dressed granite: crowns, caps, pedestals
         embC *= 0.86 + 0.28 * vwNoise2(embP.xz * 6.0 + embP.y * 6.0);

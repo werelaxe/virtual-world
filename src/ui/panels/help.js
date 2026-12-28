@@ -53,7 +53,7 @@ export function createHelpPanel(app) {
     if (photoCredit.textContent || !lm || typeof lm.photoCredits !== 'function') return;
     lm.photoCredits().then(
       (c) => {
-        if (c) photoCredit.textContent = ` Мозаики и панно на знаменитых зданиях — по фотографиям с Викисклада: ${c.authors.join(', ')} (${c.licences.join(', ')}).`;
+        if (c) photoCredit.textContent = ` Мозаики, рельефы, двери и надписи на знаменитых зданиях — по фотографиям с Викисклада: ${c.authors.join(', ')} (${c.licences.join(', ')}).`;
       },
       () => {},
     );

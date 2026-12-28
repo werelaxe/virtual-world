@@ -34,6 +34,8 @@ import { wdEdge, wdSide, walkLane, createWalkStep } from '../nav/walk.js';
 import { EDGE, DE, CROSS, WALK } from '../nav/const.js';
 import { clearOfLanes } from '../nav/pavement.js';
 import { STRIDE, LAYOUT, KIND, ARM, makeLook, createLookInfo, strideOf } from './look.js';
+import { Steps } from './gait.js';
+import { ACT } from './rig.js';
 import { FEAT, REGION } from './model.js';
 import { Demand, ZONE, streetZone, sideFactor, metroFactor } from './demand.js';
 import { theCity } from '../../cities/index.js';
@@ -109,6 +111,33 @@ const _seats = [];
  * People per 1 000 m² of a square at the peak (life.md 6.2): by its name or by the landmark standing on it (its outline often
  * has no name), as the city module says (key `people`), 3 on any other.
  */
+/**
+ * Paved ground the walk data has no square for (city module `people.squaresMore`: `{name, ring}`, planar e, n): into the squares of the walk
+ * net, once. Without gates: nobody is routed across them, people stand and stroll there.
+ */
+function addSquares(walk, more) {
+  if (!walk || !more || walk.squaresMore) return;
+  walk.squaresMore = true;
+  for (const m of more) {
+    const ring = new Float32Array(m.ring.length * 2);
+    const bbox = [Infinity, Infinity, -Infinity, -Infinity];
+    let area = 0;
+    for (let k = 0; k < m.ring.length; k++) {
+      const x = m.ring[k][0];
+      const z = -m.ring[k][1];
+      const q = m.ring[(k + 1) % m.ring.length];
+      area += x * -q[1] - q[0] * z;
+      ring[k * 2] = x;
+      ring[k * 2 + 1] = z;
+      if (x < bbox[0]) bbox[0] = x;
+      if (z < bbox[1]) bbox[1] = z;
+      if (x > bbox[2]) bbox[2] = x;
+      if (z > bbox[3]) bbox[3] = z;
+    }
+    walk.squares.push({ name: m.name, rings: [ring], bbox, area: Math.abs(area) / 2, gates: new Int32Array(0), more: true });
+  }
+}
+
 const squarePeak = (name, lm) => {
   const { squares, squareLandmarks } = theCity().people;
   return squares[name] || (lm && squareLandmarks[lm.id]) || 3;
@@ -201,6 +230,15 @@ export class Crowd {
     this.vPref = new Float32Array(cap);
     this.vCap = new Float32Array(cap);
     this.phase = new Float32Array(cap);
+    /** Where the feet of those near the camera stand (gait.js): planted in the world, so that nothing slides when the pace or the way changes. */
+    this.steps = new Steps(cap);
+    // (a foot comes down on the ground that is there: the kerb, the hump of a bridge, a step; never a leap of more than a step's height)
+    this.steps.groundAt = (x, z, y) => {
+      const g = this._heightAt(x, z);
+      return g > y + 0.25 || g < y - 0.25 ? y : g;
+    };
+    /** The stride factor of the weather: short careful steps on ice and slush (life.md 6.3); the shader's `uPedStep`. */
+    this.stepK = 1;
     this.sit = new Float32Array(cap);
     this.baseLat = new Float32Array(cap);
     this.shift = new Float32Array(cap);
@@ -398,6 +436,7 @@ export class Crowd {
     const g = nav.streets;
     this.g = g;
     this.walk = nav.walk;
+    addSquares(this.walk, theCity().people.squaresMore);
     for (let i = 0; i < this.cap; i++) this.cursors.push(new WalkCursor(nav.walk));
     this.edgeZone = new Uint8Array(g.edgeCount).fill(255);
     this.edgeSideK = new Float32Array(g.edgeCount * 3).fill(1);
@@ -464,6 +503,8 @@ export class Crowd {
     W.temp = temp;
     W.rain = w && typeof w.rain === 'number' ? w.rain : 0;
     W.snow = w && typeof w.snow === 'number' ? w.snow : 0;
+    // on ice and slush: short careful steps, a fifth slower (life.md 6.3 [E]): snow falling or lying, or a thaw after frost in the winter months
+    this.stepK = W.snow > 0.1 || ((month > 10 || month < 3) && temp < 1.5) ? 0.82 : 1;
     W.sun = w && typeof w.sunshine === 'number' ? w.sunshine : 0.5;
     W.school = !this.demand.weekend && (month < 5 || month > 7);
     this.hour = hour;
@@ -861,6 +902,7 @@ export class Crowd {
     this.role[i] = 0;
     this.v[i] = 0;
     this.phase[i] = r.next();
+    this.steps.reset(i);
     this.walked[i] = 0;
     this.nextStop[i] = 40 + r.next() * 80;
     this.think[i] = r.next() * 0.5;
@@ -1960,6 +2002,8 @@ export class Crowd {
         if (f.photo) arms = ARM.PHOTO + 16 * ARM.PHOTO;
         else if ((arms & 15) === ARM.SWING) arms = this.rng.next() < 0.3 ? ARM.PHONE : this.rng.next() < 0.3 ? ARM.CROSSED + 16 * ARM.CROSSED : ARM.HANG + 16 * ARM.HANG;
         if (f.type === WHY.COSTUME) arms = this.armsWalk[i];
+        // (of those who stand and talk, half speak with a hand)
+        else if (f.type === WHY.TALK && (arms & 15) !== ARM.PHONE && (this.rec[i * STRIDE + L.SEED] * 23.7) % 1 < 0.5) arms = ARM.GESTURE + (arms & ~15);
         else if (f.type === WHY.LEAFLET) arms = ARM.HOLD + 16 * ARM.HANG; // a leaflet held out
         else if (f.type === WHY.SMOKE) arms = (this.rng.next() < 0.6 ? ARM.CUP : ARM.PHONE) + 16 * (this.rng.next() < 0.5 ? ARM.CROSSED : ARM.POCKETS);
         else if (f.type === WHY.RAIL) {
@@ -2312,6 +2356,9 @@ export class Crowd {
     const R2 = (this.radius + 25) * (this.radius + 25);
     const viewX = this._hasCam ? this.camX : this.px;
     const viewZ = this._hasCam ? this.camZ : this.pz;
+    // (feet are planned for the two levels near the camera, and a little beyond, so that they are in step when a person comes nearer)
+    // (on every preset that is all of them: 35 to 85 m; a hand-set greater distance leaves the furthest of them the plain walk of the phase)
+    const feet2 = Math.min((this.lodMid || 60) + 6, 96) ** 2;
     for (let i = 0; i < N; i++) {
       const m = this.mode[i];
       if (m === MODE.FREE) continue;
@@ -2347,9 +2394,15 @@ export class Crowd {
       // the gait
       if (m2 !== MODE.FREE && !skip) {
         const v = this.v[i];
-        if (v > 0.01) {
-          const S = strideOf(this.rec[i * STRIDE + L.H], v, this.rec[i * STRIDE + L.SEED]);
-          this.phase[i] = (this.phase[i] + (dtI * v) / S) % 1;
+        const o = i * STRIDE;
+        // (near the camera the feet are put down in the world, step by step, and what the body really does moves them: gait.js Steps; further
+        // off the walk is a function of the phase)
+        if (!far && fx * fx + fz * fz < feet2 && m2 !== MODE.SIT && this.act[i] !== ACT.BIKE && this.act[i] !== ACT.SCOOTER) {
+          const yw = this.yaw[i];
+          this.phase[i] = this.steps.advance(i, this.phase[i], dtI, this.x[i], this.y[i], this.z[i], yw, this.rec, o, -Math.sin(yw) * v, -Math.cos(yw) * v, this.stepK);
+        } else {
+          if (this.steps.ready[i]) this.steps.reset(i);
+          if (v > 0.01) this.phase[i] = (this.phase[i] + (dtI * v) / strideOf(this.rec[o + L.H], v, this.rec[o + L.SEED], this.rec[o + L.OLD], this.rec[o + L.CHILD], this.stepK)) % 1;
         }
         // head: the eyes are caught by the player who comes close, by the sight, by a shop window; else the thoughts wander.
         // (Not those who read a phone, play or paint. A glance at the player lasts a moment and not everyone gives one, but
@@ -2809,7 +2862,11 @@ export class Crowd {
         if (vCap < slow) vCap = slow;
       }
     } else this.squeezeT[i] = 0;
-    const goal = Math.min(target, vCap);
+    // what the hand holds and the weather (life.md 6.6 [E]): who reads a phone walks a fifth slower, in rain those without an umbrella hurry,
+    // on ice and slush everybody is a fifth slower
+    const hand = this.arms[i] & 15;
+    const pace = (hand === ARM.PHONE ? 0.8 : 1) * (this.weather.rain > 0.3 && hand !== ARM.UMBRELLA ? 1.12 : 1) * (this.stepK < 1 ? 0.8 : 1);
+    const goal = Math.min(target * pace, vCap);
     const v0 = this.v[i];
     const v = goal > v0 ? Math.min(goal, v0 + 1.1 * dt) : Math.max(goal, v0 - 3.2 * dt);
     this.v[i] = v;
@@ -2922,7 +2979,7 @@ export class Crowd {
     const hz = _sample.hz;
     this.hx[i] = hx;
     this.hz[i] = hz;
-    turnTo(this, i, Math.atan2(-hx, -hz), dt * 4);
+    turnTo(this, i, Math.atan2(-hx, -hz), dt * TURN_WALK, dt * 4);
     // decisions now and then
     this.think[i] -= dt;
     if (this.think[i] <= 0) {
@@ -3475,7 +3532,7 @@ export class Crowd {
     this.v[i] = Math.max(0, v0 - 3 * dt);
     if (this.v[i] > 0) c.advance(this.v[i] * dt);
     this._pose(i, c);
-    turnTo(this, i, this.tyaw[i], dt * 2.5);
+    turnTo(this, i, this.tyaw[i], dt * TURN_STAND);
     this.timer[i] -= dt;
     const ld = this.leader[i];
     let done = this.timer[i] <= 0;
@@ -3725,7 +3782,7 @@ export class Crowd {
         if (d2 < 144 && this.v[i] > 0.4 && nearest < 6) {
           // footsteps of the nearest walkers, on each heel strike
           const ph = this.phase[i];
-          const S = strideOf(this.rec[i * STRIDE + L.H], this.v[i], this.rec[i * STRIDE + L.SEED]);
+          const S = strideOf(this.rec[i * STRIDE + L.H], this.v[i], this.rec[i * STRIDE + L.SEED], this.rec[i * STRIDE + L.OLD], this.rec[i * STRIDE + L.CHILD], this.stepK);
           const prev = ph - (dt * this.v[i]) / S;
           if ((prev < 0 && ph >= 0) || (prev < 0.5 && ph >= 0.5)) {
             nearest++;
@@ -3790,6 +3847,8 @@ export class Crowd {
     const mid = this.lodMid || 60;
     const far = Math.max(mid, this.lodFar || 140);
     const D = this.drawDist;
+    if (R.step) R.step.value = this.stepK;
+    const rainLean = 0.05 * Math.min(1, Math.max(0, (this.weather.rain - 0.1) * 4));
     const rec = this.rec;
     const s = this._sphere;
     const lod0Cap = R.lods[0].capacity;
@@ -3819,12 +3878,15 @@ export class Crowd {
       out[p + L.Y] = this.y[i];
       out[p + L.Z] = this.z[i];
       out[p + L.YAW] = this.yaw[i];
+      if (lod < 2 && this.steps.ready[i] === 1) this.steps.write(i, out, p, this.x[i], this.y[i], this.z[i], this.yaw[i]);
       out[p + L.PHASE] = this.phase[i];
       out[p + L.SPEED] = this.mode[i] === MODE.SIT ? 0 : this.v[i];
       out[p + L.SIT] = this.act[i] > 0 ? this.act[i] : this.mode[i] === MODE.SIT ? this.sit[i] : 0;
       out[p + L.HEAD] = this.head[i];
       const arms = this.arms[i];
       out[p + L.ARMS] = arms;
+      // in rain, who walks without an umbrella leans into it
+      if (rainLean > 0 && (arms & 15) !== ARM.UMBRELLA) out[p + L.LEAN] = rec[o + L.LEAN] + rainLean * Math.min(1, this.v[i]);
       // a phone held up or at the ear is drawn in the right hand, whatever the look said
       const ra = arms & 15;
       // (a barker's raised hand holds a megaphone, not a phone)
@@ -3937,9 +3999,18 @@ export function headTurn(dx, dz, yaw) {
 }
 
 /** Turn the body yaw of agent `i` towards `target` by at most `rate` radians. */
-function turnTo(cr, i, target, rate) {
+/**
+ * How fast a body turns, rad/s: walking (a corner takes two steps, on which the feet step round: gait.js) and standing. scripts/people/gait-measure.mjs
+ * walks its scripts with the same numbers.
+ */
+export const TURN_WALK = 2.2;
+export const TURN_STAND = 1.8;
+
+/** Turn the body of `i` towards `target` by at most `rate`; `fast`: the rate for more than a quarter turn (nobody walks backwards round a corner). */
+function turnTo(cr, i, target, rate, fast = rate) {
   let d = target - cr.yaw[i];
   d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+  if (d > 1.6 || d < -1.6) rate = fast;
   cr.yaw[i] += d > rate ? rate : d < -rate ? -rate : d;
 }
 
